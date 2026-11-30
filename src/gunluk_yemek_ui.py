@@ -4,7 +4,11 @@ import json
 from pathlib import Path
 import time
 from src.rapor_utils import para_formatla_tr
-from src.yemek_utils import en_son_urun_birim_fiyati, yemek_sepeti_maliyet_hesapla
+from src.yemek_utils import (
+    en_son_urun_birim_fiyati,
+    giris_birim_fiyati_al,
+    yemek_sepeti_maliyet_hesapla,
+)
 from src.ui_kartlar import (
     bolum_basligi_goster,
     kpi_satiri_goster,
@@ -234,11 +238,11 @@ def _receteyi_bolume_uygula(
 
 
 def _uretim_kaydi_fisi_html(uretim_kaydi: dict) -> str:
-    """Günlük yemek üretim kaydı için yazdırılabilir A4 Mutfak Üretim Fişi HTML çıktısı üretir."""
-    uretim_id = html.escape(str(uretim_kaydi.get("uretim_id") or "-"))
+    """Günlük yemek üretim kaydı veya aktif plan için yazdırılabilir A4 Mutfak Üretim Fişi HTML çıktısı üretir."""
+    uretim_id = html.escape(str(uretim_kaydi.get("uretim_id") or "PLAN-TASLAK"))
     tarih_zaman = html.escape(str(uretim_kaydi.get("zaman") or uretim_kaydi.get("tarih") or "-"))
     kisi = int(uretim_kaydi.get("kisi_sayisi", 0) or 0)
-    numune = html.escape(str(uretim_kaydi.get("numune_durumu") or "-"))
+    numune = html.escape(str(uretim_kaydi.get("numune_durumu") or "Belirtilmedi"))
     toplam_maliyet = float(uretim_kaydi.get("toplam_maliyet", 0) or 0)
     toplam_kalori = float(uretim_kaydi.get("toplam_kalori", 0) or 0)
     kisi_basi_maliyet = toplam_maliyet / kisi if kisi > 0 else 0.0
@@ -255,6 +259,13 @@ def _uretim_kaydi_fisi_html(uretim_kaydi: dict) -> str:
         deger = str(uretim_kaydi.get(alan) or "").strip()
         if deger:
             menu_parcalari.append(f"<strong>{html.escape(etiket)}:</strong> {html.escape(deger)}")
+
+    for ozel_etiket, ozel_deger in (uretim_kaydi.get("ozel_bolumler") or {}).items():
+        if str(ozel_deger or "").strip():
+            menu_parcalari.append(
+                f"<strong>{html.escape(str(ozel_etiket))}:</strong> {html.escape(str(ozel_deger).strip())}"
+            )
+
     menu_ozeti_html = (
         " &nbsp;|&nbsp; ".join(menu_parcalari)
         if menu_parcalari
@@ -298,7 +309,7 @@ th{{background:#e2e8f0;font-weight:700}}
 .summary-box{{margin-top:14px;padding:12px;border:1px solid #cbd5e1;background:#f8fafc;border-radius:6px;font-size:13px;line-height:1.7}}
 .alerjen-band{{margin-top:10px;padding:8px 10px;border:1px solid #ef4444;background:#fef2f2;color:#991b1b;border-radius:6px;font-weight:700}}
 </style></head><body onload="window.print()">
-<h1>AZİZİYE AŞEVİ — GÜNLÜK MUTFAK ÜRETİM FİŞİ</h1>
+<h1>SEFAAŞEVİ — GÜNLÜK MUTFAK ÜRETİM FİŞİ</h1>
 <div class="meta">
   <strong>İşlem No:</strong> {uretim_id} &nbsp;|&nbsp;
   <strong>Tarih / Saat:</strong> {tarih_zaman} &nbsp;|&nbsp;
@@ -321,7 +332,7 @@ th{{background:#e2e8f0;font-weight:700}}
 
 def _uretim_kap_etiketi_html(uretim_kaydi: dict) -> str:
     """Günlük üretim kapları için ayrı menü satırlı dağıtım etiketi HTML çıktısı üretir."""
-    uretim_id = html.escape(str(uretim_kaydi.get("uretim_id") or "-"))
+    uretim_id = html.escape(str(uretim_kaydi.get("uretim_id") or "PLAN-TASLAK"))
     yemek_adi = html.escape(str(uretim_kaydi.get("yemek_adi") or "Sıcak Yemek Menüsü"))
     tarih = html.escape(str(uretim_kaydi.get("tarih") or "-"))
     kisi = int(uretim_kaydi.get("kisi_sayisi", 0) or 0)
@@ -344,6 +355,13 @@ def _uretim_kap_etiketi_html(uretim_kaydi: dict) -> str:
             menu_satirlari.append(
                 f"<div class='menu-satir'><strong>{html.escape(etiket)}:</strong> {html.escape(deger)}</div>"
             )
+
+    for ozel_etiket, ozel_deger in (uretim_kaydi.get("ozel_bolumler") or {}).items():
+        if str(ozel_deger or "").strip():
+            menu_satirlari.append(
+                f"<div class='menu-satir'><strong>{html.escape(str(ozel_etiket))}:</strong> {html.escape(str(ozel_deger).strip())}</div>"
+            )
+
     menu_detay_blogu = (
         f"<div class='menu-detay'>{''.join(menu_satirlari)}</div>"
         if menu_satirlari
@@ -373,7 +391,7 @@ body{{font-family:Arial,sans-serif;padding:20px;background:#fff;color:#0f172a}}
 .alerjen{{margin-top:8px;padding:7px 8px;background:#fee2e2;border:1.5px solid #ef4444;border-radius:6px;color:#991b1b;font-size:12px;font-weight:700}}
 </style></head><body onload="window.print()">
 <div class="etiket">
-  <div class="baslik">AZİZİYE AŞEVİ • SICAK YEMEK DAĞITIM ETİKETİ</div>
+  <div class="baslik">SEFAAŞEVİ • SICAK YEMEK DAĞITIM ETİKETİ</div>
   <div class="yemek">{yemek_adi}</div>
   {menu_detay_blogu}
   <div class="satir"><strong>Üretim Tarihi:</strong> {tarih} (Aynı gün tüketiniz)</div>
@@ -1172,7 +1190,7 @@ def gunluk_yemek_uretim_sayfasi(
                             st.markdown(
                                 f"**• {urun}** — `{_miktar_formatla_tr(istenen)} {birim}` • **{para_formatla_tr(item_maliyeti)}**"
                             )
-                            st.caption(f"Birim: {para_formatla_tr(son_birim_f)} | Kalori: {_sayi_formatla_tr(item_kalorisi)} kcal")
+                            st.caption(f"FIFO Tutar: {para_formatla_tr(item_maliyeti)} (Son Birim: {para_formatla_tr(son_birim_f)}) | Kalori: {_sayi_formatla_tr(item_kalorisi)} kcal")
                         with c_item_sil:
                             if not salt_okunur_modu:
                                 if st.button("❌", key=f"sil_item_{idx}"):
@@ -1307,48 +1325,80 @@ def gunluk_yemek_uretim_sayfasi(
 
                                 for item in st.session_state.sepet:
                                     urun = item["urun"]
-                                    istenen = item["miktar"]
+                                    istenen = float(item["miktar"])
                                     kalan_dusulecek = istenen
-                                    son_birim_f = en_son_urun_birim_fiyati(st.session_state.girisler, urun)
-                                    item_tutar = float(istenen) * son_birim_f
+                                    yedek_birim_f = en_son_urun_birim_fiyati(st.session_state.girisler, urun)
+                                    item_tutar = 0.0
                                     item_partiler = []
                                     paket_id = item.get("paket_id")
                                     fatura_id = item.get("fatura_id")
 
-                                    ilgili_g = [g for g in st.session_state.girisler if g.get("urun", "").strip().upper() == urun.strip().upper() and g.get("kalan", 0) > 0]
+                                    ilgili_g = [g for g in st.session_state.girisler if g.get("urun", "").strip().upper() == urun.strip().upper() and float(g.get("kalan", 0) or 0) > 0]
 
                                     if paket_id and fatura_id:
                                         ilgili_g = [g for g in ilgili_g if g["id"] == fatura_id]
 
                                     for g in ilgili_g:
-                                        if kalan_dusulecek <= 0:
+                                        if kalan_dusulecek <= 1e-9:
                                             break
+
+                                        parti_birim_f = giris_birim_fiyati_al(g)
+                                        if parti_birim_f <= 0:
+                                            parti_birim_f = yedek_birim_f
 
                                         if paket_id and g["id"] == fatura_id:
                                             if "paket_durumlari" not in g:
                                                 g["paket_durumlari"] = {}
-                                            mevcut_paket = g["paket_durumlari"].get(paket_id, float(g.get("paket_miktari", 0)))
+                                            mevcut_paket = float(g["paket_durumlari"].get(paket_id, float(g.get("paket_miktari", 0))) or 0)
 
                                             dusulecek = min(kalan_dusulecek, mevcut_paket)
                                             g["paket_durumlari"][paket_id] = mevcut_paket - dusulecek
                                             g["kalan"] = float(g["kalan"]) - dusulecek
 
                                             kalan_dusulecek -= dusulecek
+                                            parti_tutar = dusulecek * parti_birim_f
+                                            item_tutar += parti_tutar
 
                                             dusulen_kayitlar.append({"id": g["id"], "miktar": dusulecek, "paket_id": paket_id})
-                                            item_partiler.append({"fatura_id": g["id"], "dusulen_miktar": dusulecek, "paket_id": paket_id})
+                                            item_partiler.append({
+                                                "fatura_id": g["id"],
+                                                "dusulen_miktar": dusulecek,
+                                                "birim_fiyat": parti_birim_f,
+                                                "tutar": parti_tutar,
+                                                "paket_id": paket_id,
+                                            })
                                         else:
                                             if float(g["kalan"]) >= kalan_dusulecek:
-                                                g["kalan"] = float(g["kalan"]) - kalan_dusulecek
-                                                dusulen_kayitlar.append({"id": g["id"], "miktar": kalan_dusulecek, "paket_id": None})
-                                                item_partiler.append({"fatura_id": g["id"], "dusulen_miktar": kalan_dusulecek, "paket_id": None})
-                                                kalan_dusulecek = 0
+                                                dusulecek = kalan_dusulecek
+                                                g["kalan"] = float(g["kalan"]) - dusulecek
+                                                parti_tutar = dusulecek * parti_birim_f
+                                                item_tutar += parti_tutar
+                                                dusulen_kayitlar.append({"id": g["id"], "miktar": dusulecek, "paket_id": None})
+                                                item_partiler.append({
+                                                    "fatura_id": g["id"],
+                                                    "dusulen_miktar": dusulecek,
+                                                    "birim_fiyat": parti_birim_f,
+                                                    "tutar": parti_tutar,
+                                                    "paket_id": None,
+                                                })
+                                                kalan_dusulecek = 0.0
                                             else:
                                                 dusulen = float(g["kalan"])
                                                 g["kalan"] = 0.0
+                                                parti_tutar = dusulen * parti_birim_f
+                                                item_tutar += parti_tutar
                                                 dusulen_kayitlar.append({"id": g["id"], "miktar": dusulen, "paket_id": None})
-                                                item_partiler.append({"fatura_id": g["id"], "dusulen_miktar": dusulen, "paket_id": None})
+                                                item_partiler.append({
+                                                    "fatura_id": g["id"],
+                                                    "dusulen_miktar": dusulen,
+                                                    "birim_fiyat": parti_birim_f,
+                                                    "tutar": parti_tutar,
+                                                    "paket_id": None,
+                                                })
                                                 kalan_dusulecek -= dusulen
+
+                                    if kalan_dusulecek > 1e-9:
+                                        item_tutar += kalan_dusulecek * yedek_birim_f
 
                                     arsiv_malzemeler.append(
                                         {
@@ -1395,6 +1445,11 @@ def gunluk_yemek_uretim_sayfasi(
                                 gercek_toplam_maliyet = sum(
                                     float(m.get("tutar", 0) or 0) for m in arsiv_malzemeler
                                 )
+                                aktif_ozel_bolumler = {
+                                    o_ad: st.session_state["ozel_menu_degerleri"].get(f"ozel_{o_ad}", "").strip()
+                                    for o_ad in st.session_state.get("ozel_menu_bolumleri", [])
+                                    if st.session_state["ozel_menu_degerleri"].get(f"ozel_{o_ad}", "").strip()
+                                }
 
                                 arsiv_obj = {
                                     "uretim_id": uretim_islem_id,
@@ -1405,6 +1460,7 @@ def gunluk_yemek_uretim_sayfasi(
                                     "menu_yardimci_yemek": yardimci_yemek_ad.strip() if yardimci_yemek_ad.strip() else None,
                                     "menu_corba": corba_ad.strip() if corba_ad.strip() else None,
                                     "menu_tatli_meyve_yogurt": tatli_meyve_yogurt_ad.strip() if tatli_meyve_yogurt_ad.strip() else None,
+                                    "ozel_bolumler": aktif_ozel_bolumler,
                                     "kisi_sayisi": kisi_sayisi,
                                     "numune_durumu": numune_durumu,
                                     "malzemeler": arsiv_malzemeler,
@@ -1435,6 +1491,7 @@ def gunluk_yemek_uretim_sayfasi(
                                     "menu_yardimci_yemek": yardimci_yemek_ad.strip() if yardimci_yemek_ad.strip() else None,
                                     "menu_corba": corba_ad.strip() if corba_ad.strip() else None,
                                     "menu_tatli_meyve_yogurt": tatli_meyve_yogurt_ad.strip() if tatli_meyve_yogurt_ad.strip() else None,
+                                    "ozel_bolumler": aktif_ozel_bolumler,
                                     "dusulen_kayitlar": dusulen_kayitlar,
                                     "arsiv_objesi": arsiv_obj,
                                     "eklenen_loglar": eklenen_loglar,
@@ -1466,6 +1523,70 @@ def gunluk_yemek_uretim_sayfasi(
                             "yemek_maliyet_raporu",
                             "yemek_sayfasi",
                         )
+
+                        taslak_malzemeler = []
+                        for t_idx, t_item in enumerate(st.session_state.sepet):
+                            t_urun = str(t_item.get("urun", "")).strip()
+                            t_mik = float(t_item.get("miktar", 0) or 0)
+                            t_birim = next(
+                                (
+                                    g.get("birim", "Kg")
+                                    for g in st.session_state.girisler
+                                    if str(g.get("urun", "")).strip().upper() == t_urun.upper()
+                                ),
+                                "Kg",
+                            )
+                            taslak_malzemeler.append({
+                                "urun": t_urun,
+                                "miktar": t_mik,
+                                "birim": t_birim,
+                                "tutar": kalem_maliyetleri[t_idx],
+                                "kalori": urun_kalori_hesapla(t_urun, t_mik, t_birim),
+                            })
+
+                        taslak_belge_verisi = {
+                            "uretim_id": f"TASLAK-{uretim_tarih_str}",
+                            "tarih": uretim_tarih_str,
+                            "zaman": f"{uretim_tarih_str} (Planlama)",
+                            "yemek_adi": yemek_adi,
+                            "menu_ana_yemek": ana_yemek_ad.strip() or None,
+                            "menu_yardimci_yemek": yardimci_yemek_ad.strip() or None,
+                            "menu_corba": corba_ad.strip() or None,
+                            "menu_tatli_meyve_yogurt": tatli_meyve_yogurt_ad.strip() or None,
+                            "ozel_bolumler": {
+                                o_ad: st.session_state["ozel_menu_degerleri"].get(f"ozel_{o_ad}", "").strip()
+                                for o_ad in st.session_state.get("ozel_menu_bolumleri", [])
+                                if st.session_state["ozel_menu_degerleri"].get(f"ozel_{o_ad}", "").strip()
+                            },
+                            "kisi_sayisi": kisi_sayisi,
+                            "numune_durumu": numune_durumu or "Belirtilmedi",
+                            "malzemeler": taslak_malzemeler,
+                            "toplam_maliyet": anlik_sepet_maliyet,
+                            "toplam_kalori": anlik_sepet_kalori,
+                            "kisi_basi_kalori": kisi_basi_plan_kalori,
+                            "alerjenler": list(birlesik_alerjenler),
+                            "islem_yapan": st.session_state.get("aktif_kullanici", "-"),
+                        }
+
+                        c_taslak_f1, c_taslak_f2 = st.columns(2)
+                        with c_taslak_f1:
+                            st.download_button(
+                                "🖨️ Üretim Fişi (Taslak)",
+                                data=_uretim_kaydi_fisi_html(taslak_belge_verisi).encode("utf-8"),
+                                file_name=f"uretim_fisi_taslak_{uretim_tarih_str}.html",
+                                mime="text/html",
+                                key="btn_taslak_uretim_fisi_dl",
+                                use_container_width=True,
+                            )
+                        with c_taslak_f2:
+                            st.download_button(
+                                "🏷️ Kap Etiketi (Taslak)",
+                                data=_uretim_kap_etiketi_html(taslak_belge_verisi).encode("utf-8"),
+                                file_name=f"kap_etiketi_taslak_{uretim_tarih_str}.html",
+                                mime="text/html",
+                                key="btn_taslak_kap_etiketi_dl",
+                                use_container_width=True,
+                            )
                 else:
                     st.info("Henüz sepete malzeme eklenmedi. Soldan hazır reçete seçin veya manuel/QR malzeme ekleyin.")
 
@@ -1611,7 +1732,7 @@ def gunluk_yemek_uretim_sayfasi(
                             })
 
                 rapor_adi_etiketi = "yemek_uretim_raporu_arsiv"
-                baslik_etiketi = "Aziziye Aşevi - Yemek Üretim Raporu Arşivi"
+                baslik_etiketi = "Sefaaşevi - Yemek Üretim Raporu Arşivi"
 
                 excel_arsiv_data = tablo_to_excel_bytes(
                     excel_arsiv_listesi, baslik_etiketi

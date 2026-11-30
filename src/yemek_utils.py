@@ -1,8 +1,42 @@
 # src/yemek_utils.py
+import copy
 import datetime
 import math
 import statistics
 from decimal import Decimal, InvalidOperation
+
+
+def giris_birim_fiyati_al(giris):
+    """Stok giriş kaydının birim fiyatını güvenli şekilde döndürür."""
+    if not isinstance(giris, dict):
+        return 0.0
+
+    birim_f = giris.get("birim_fiyat")
+    if birim_f not in (None, ""):
+        try:
+            val = float(birim_f)
+            if math.isfinite(val) and val > 0:
+                return val
+        except (TypeError, ValueError):
+            pass
+
+    fiyat_ham = giris.get("fiyat")
+    if fiyat_ham not in (None, ""):
+        try:
+            fiyat_val = float(fiyat_ham)
+            if not math.isfinite(fiyat_val) or fiyat_val <= 0:
+                return 0.0
+            miktar_ham = giris.get("miktar")
+            if miktar_ham not in (None, ""):
+                miktar_val = float(miktar_ham)
+                if math.isfinite(miktar_val) and miktar_val > 0:
+                    return fiyat_val / miktar_val
+            return fiyat_val
+        except (TypeError, ValueError):
+            return 0.0
+
+    return 0.0
+
 
 def fire_partisi_etiketi(giris):
     """Fire seçicisinde stok girişini ürün, fatura ve kalan miktarla ayırt eder."""
@@ -12,6 +46,7 @@ def fire_partisi_etiketi(giris):
         f"Kalan: {giris.get('kalan', 0)} {giris.get('birim', '')} | "
         f"Tarih: {giris.get('tarih', '-')} | Kayıt: {giris.get('id', '-')}"
     )
+
 
 def fire_partisi_detayi(giris, miktar):
     """Seçilen stok girişinin fatura ve birim fiyat bilgileriyle fire tutarını hesaplar."""
@@ -27,16 +62,30 @@ def fire_partisi_detayi(giris, miktar):
     if miktar > kalan:
         raise ValueError("Fire miktarı seçilen fatura kaydındaki stoktan büyük olamaz.")
 
-    birim_fiyat = giris.get("birim_fiyat")
-    try:
-        if birim_fiyat in (None, ""):
-            giris_miktari = float(giris.get("miktar", 0) or 0)
-            toplam_fiyat = float(giris.get("fiyat", 0) or 0)
-            birim_fiyat = toplam_fiyat / giris_miktari if giris_miktari > 0 else toplam_fiyat
-        else:
-            birim_fiyat = float(birim_fiyat)
-    except (TypeError, ValueError) as hata:
-        raise ValueError("Seçilen fatura kaydının birim fiyatı geçersiz.") from hata
+    birim_fiyat = 0.0
+    birim_f = giris.get("birim_fiyat")
+    if birim_f not in (None, ""):
+        try:
+            val = float(birim_f)
+            if val > 0:
+                birim_fiyat = val
+        except (TypeError, ValueError) as hata:
+            raise ValueError("Seçilen fatura kaydının birim fiyatı geçersiz.") from hata
+
+    if birim_fiyat <= 0 and giris.get("fiyat") not in (None, ""):
+        try:
+            fiyat_val = float(giris.get("fiyat"))
+            miktar_ham = giris.get("miktar")
+            if miktar_ham not in (None, ""):
+                miktar_val = float(miktar_ham)
+                if miktar_val > 0:
+                    birim_fiyat = fiyat_val / miktar_val
+                else:
+                    birim_fiyat = fiyat_val
+            else:
+                birim_fiyat = fiyat_val
+        except (TypeError, ValueError) as hata:
+            raise ValueError("Seçilen fatura kaydının fiyatı geçersiz.") from hata
 
     return {
         "giris_id": str(giris.get("id", "")),
@@ -55,8 +104,7 @@ def dashboard_skt_sayilarini_hesapla(girisler, bugun=None):
         urun = str(giris.get("urun", "")).strip().upper()
         if not urun:
             continue
-            
-        # DÜZELTME 1: Sadece kalan stoğu 0'dan büyük olanları hesaba kat
+
         try:
             kalan = float(giris.get("kalan", 0) or 0)
         except (TypeError, ValueError):
@@ -71,25 +119,23 @@ def dashboard_skt_sayilarini_hesapla(girisler, bugun=None):
             skt_tarihi = datetime.datetime.strptime(str(skt), "%Y-%m-%d").date()
         except (TypeError, ValueError):
             continue
-            
+
         urun_sktleri.setdefault(urun, []).append(skt_tarihi)
 
     skt_kirmizi = 0
     skt_turuncu = 0
-    
-    for urun, skt_tarihleri in urun_sktleri.items():
-        # Ürünün birden fazla partisi varsa, en yakın (en erken) SKT tarihini baz al
+
+    for _, skt_tarihleri in urun_sktleri.items():
         en_yakin_skt = min(skt_tarihleri)
         kalan_gun = (en_yakin_skt - bugun).days
-        
-        # DÜZELTME 2: 0 gün kaldığında (yani süresi bugün bittiğinde) kırmızıya geçer
+
         if kalan_gun < 0:
             skt_kirmizi += 1
-        # DÜZELTME 3: 0 ile 7 gün arası (7 dahil) turuncu sayar
         elif 0 <= kalan_gun <= 7:
             skt_turuncu += 1
 
     return skt_kirmizi, skt_turuncu
+
 
 def qr_paket_kalanini_hesapla(giris, sepet, paket_id):
     """QR paketin mevcut kalanından bu üretim sepetinde planlanan miktarı düşer."""
@@ -108,6 +154,7 @@ def qr_paket_kalanini_hesapla(giris, sepet, paket_id):
     except (AttributeError, TypeError, ValueError) as hata:
         raise ValueError("QR paket miktar bilgisi geçersiz.") from hata
     return max(0.0, kalan)
+
 
 def qr_acik_paketleri_bul(girisler, sepet, urun):
     """Ürünün kayıtlı veya mevcut üretim sepetinde açılmış paketlerini bulur."""
@@ -144,12 +191,14 @@ def qr_acik_paketleri_bul(girisler, sepet, urun):
                 })
     return acik_paketler
 
+
 def qr_paket_secim_engeli(girisler, sepet, urun, secilen_paket_id):
     """Açık paket varken önce onu bitirmeyi zorunlu kılar."""
     acik_paketler = qr_acik_paketleri_bul(girisler, sepet, urun)
     if acik_paketler and acik_paketler[0]["paket_id"] != secilen_paket_id:
         return acik_paketler[0]
     return None
+
 
 def qr_kod_degerleri(giris):
     """Stok girişindeki her paket için ayrı QR değeri, dökme stok için tek ID üretir."""
@@ -172,6 +221,7 @@ def qr_kod_degerleri(giris):
 
     paket_sayisi = int(toplam_miktar // paket_miktari)
     return [f"{giris_id}-P{sira}" for sira in range(1, paket_sayisi + 1)]
+
 
 def yemek_sepeti_stok_hatalari(girisler, sepet):
     """Üretim sepetindeki tüm miktarların mevcut stoktan karşılanabildiğini doğrular."""
@@ -224,9 +274,7 @@ def yemek_sepeti_stok_hatalari(girisler, sepet):
                     paket_miktari = float(giris.get("paket_miktari", 0) or 0)
                     paket_kalan = paket_kalanlari.get(
                         (kayit_id, str(paket_id)),
-                        float(durumlar.get(
-                            paket_id, paket_miktari
-                        ) or 0),
+                        float(durumlar.get(paket_id, paket_miktari) or 0),
                     )
                 except (TypeError, ValueError) as hata:
                     raise ValueError(f"{urun} paket stok bilgisi geçersiz.") from hata
@@ -272,6 +320,7 @@ def yemek_sepeti_stok_hatalari(girisler, sepet):
 
     return hatalar
 
+
 def yemek_menu_alanlari():
     return (
         ("ana_yemek", "Ana Yemek"),
@@ -280,8 +329,10 @@ def yemek_menu_alanlari():
         ("tatli_meyve_yogurt", "Tatlı / Meyve / Yoğurt"),
     )
 
+
 def _malzeme_kullanim_anahtari(urun_adi):
     return "".join(str(urun_adi or "").split()).upper()
+
 
 def _menu_adlari_eslesiyor(solan_ad, sag_ad):
     sol = _malzeme_kullanim_anahtari(solan_ad)
@@ -297,6 +348,7 @@ def _menu_adlari_eslesiyor(solan_ad, sag_ad):
             sag = sag[: -len(ek)]
     return bool(sol) and sol == sag
 
+
 def yemek_menu_ogelerini_temizle(menu_ogeleri):
     if not isinstance(menu_ogeleri, dict):
         return {alan: "" for alan, _ in yemek_menu_alanlari()}
@@ -304,6 +356,7 @@ def yemek_menu_ogelerini_temizle(menu_ogeleri):
         alan: str(menu_ogeleri.get(alan, "") or "").strip()
         for alan, _ in yemek_menu_alanlari()
     }
+
 
 def yemek_menu_ogelerini_kayittan_al(kayit):
     menu_ogeleri = yemek_menu_ogelerini_temizle(kayit.get("menu_ogeleri"))
@@ -341,12 +394,14 @@ def yemek_menu_ogelerini_kayittan_al(kayit):
             menu_ogeleri["ana_yemek"] = eski_ad
     return menu_ogeleri
 
+
 def yemek_arsiv_menu_kolonlari(kayit):
     menu_ogeleri = yemek_menu_ogelerini_kayittan_al(kayit)
     return {
         etiket: menu_ogeleri[alan] or "-"
         for alan, etiket in yemek_menu_alanlari()
     }
+
 
 def yemek_kaydi_menu_ogelerini_guncelle(kayit, menu_ogeleri):
     temiz_menu = yemek_menu_ogelerini_temizle(menu_ogeleri)
@@ -357,6 +412,7 @@ def yemek_kaydi_menu_ogelerini_guncelle(kayit, menu_ogeleri):
         deger for deger in temiz_menu.values() if deger
     )
     return True
+
 
 def yemek_malzeme_kullanim_istatistikleri(
     arsiv, menu_ogeleri, kisi_sayisi, referans_tarihi=None, referans_zamani=None
@@ -458,6 +514,7 @@ def yemek_malzeme_kullanim_istatistikleri(
         istatistik["ust_sinir"] = (ortalama + tolerans) * bugunku_kisi
     return istatistikler
 
+
 def yemek_malzeme_kullanim_uyarilari(
     istatistikler, sepet, kisi_sayisi, birimler=None
 ):
@@ -503,22 +560,9 @@ def yemek_malzeme_kullanim_uyarilari(
             )
     return uyarilar
 
-def giris_birim_fiyati_al(giris):
-    """Stok giriş kaydının birim fiyatını güvenli şekilde döndürür."""
-    if not isinstance(giris, dict):
-        return 0.0
-    for alan in ("birim_fiyat", "fiyat"):
-        deger = giris.get(alan)
-        try:
-            if deger not in (None, "") and float(deger) > 0:
-                return float(deger)
-        except (TypeError, ValueError):
-            continue
-    return 0.0
-
 
 def en_son_urun_birim_fiyati(girisler, urun):
-    """Yeni Mal Alımı kayıtlarında ilgili ürün için en son girilen kaydın birim fiyatını döndürür."""
+    """Mal Alımı kayıtlarında ilgili ürün için en son kaydın birim fiyatını döndürür."""
     aranan = str(urun or "").strip().upper()
     if not aranan or not girisler:
         return 0.0
@@ -541,12 +585,87 @@ def en_son_urun_birim_fiyati(girisler, urun):
     return adaylar[-1][2]
 
 
-def yemek_sepeti_maliyet_hesapla(girisler, sepet):
-    """Sepetteki her kalemin ve toplam sepetin maliyetini ürünün en son mal alımı birim fiyatıyla hesaplar."""
+def _parti_fifo_anahtari(giris, sira):
+    tarih_str = str(giris.get("tarih", "") or "")
+    return (tarih_str, sira)
+
+
+def fifo_kalem_maliyeti_hesapla(girisler, urun, miktar, simule_kalanlar=None):
+    """İstenen miktarı FIFO partilerinden kendi birim fiyatlarıyla maliyetlendirir."""
+    aranan = str(urun or "").strip().upper()
+    try:
+        istenen = float(miktar or 0)
+    except (TypeError, ValueError):
+        istenen = 0.0
+
+    if not aranan or istenen <= 0:
+        return 0.0, []
+
+    kalan_haritasi = simule_kalanlar if isinstance(simule_kalanlar, dict) else {}
+    adaylar = []
+    for idx, g in enumerate(girisler or []):
+        if not isinstance(g, dict):
+            continue
+        if str(g.get("urun", "")).strip().upper() != aranan:
+            continue
+        kayit_id = str(g.get("id", f"idx-{idx}"))
+        if kayit_id in kalan_haritasi:
+            mevcut_kalan = kalan_haritasi[kayit_id]
+        else:
+            try:
+                mevcut_kalan = float(g.get("kalan", 0) or 0)
+            except (TypeError, ValueError):
+                mevcut_kalan = 0.0
+        if mevcut_kalan > 0:
+            adaylar.append((_parti_fifo_anahtari(g, idx), kayit_id, mevcut_kalan, giris_birim_fiyati_al(g)))
+
+    adaylar.sort(key=lambda x: x[0])
+
+    kalan_istek = istenen
+    toplam_tutar = 0.0
+    parcalar = []
+
+    for _, kayit_id, mevcut_kalan, birim_f in adaylar:
+        if kalan_istek <= 1e-9:
+            break
+        dusulecek = min(kalan_istek, mevcut_kalan)
+        if dusulecek <= 0:
+            continue
+        kalan_haritasi[kayit_id] = mevcut_kalan - dusulecek
+        tutar = dusulecek * birim_f
+        toplam_tutar += tutar
+        kalan_istek -= dusulecek
+        parcalar.append({
+            "giris_id": kayit_id,
+            "miktar": dusulecek,
+            "birim_fiyat": birim_f,
+            "tutar": tutar,
+        })
+
+    if kalan_istek > 1e-9:
+        yedek_fiyat = en_son_urun_birim_fiyati(girisler, aranan)
+        ek_tutar = kalan_istek * yedek_fiyat
+        toplam_tutar += ek_tutar
+        parcalar.append({
+            "giris_id": "",
+            "miktar": kalan_istek,
+            "birim_fiyat": yedek_fiyat,
+            "tutar": ek_tutar,
+        })
+
+    return toplam_tutar, parcalar
+
+
+def yemek_sepeti_fifo_maliyet_hesapla(girisler, sepet):
+    """Sepetteki her kalemin ve toplam sepetin maliyetini FIFO parti birim fiyatlarıyla hesaplar."""
     kalem_maliyetleri = []
     toplam_maliyet = 0.0
+    simule_kalanlar = {}
 
-    for item in sepet:
+    for item in sepet or []:
+        if not isinstance(item, dict):
+            kalem_maliyetleri.append(0.0)
+            continue
         urun = str(item.get("urun", "")).strip().upper()
         try:
             istenen = float(item.get("miktar", 0) or 0)
@@ -557,9 +676,151 @@ def yemek_sepeti_maliyet_hesapla(girisler, sepet):
             kalem_maliyetleri.append(0.0)
             continue
 
-        son_birim_fiyat = en_son_urun_birim_fiyati(girisler, urun)
-        item_tutar = istenen * son_birim_fiyat
+        item_tutar, _ = fifo_kalem_maliyeti_hesapla(
+            girisler or [], urun, istenen, simule_kalanlar=simule_kalanlar
+        )
         kalem_maliyetleri.append(item_tutar)
         toplam_maliyet += item_tutar
 
     return kalem_maliyetleri, toplam_maliyet
+
+
+def yemek_sepeti_maliyet_hesapla(girisler, sepet):
+    """Sepetteki her kalemin ve toplam sepetin maliyetini FIFO parti fiyatlarıyla döndürür."""
+    return yemek_sepeti_fifo_maliyet_hesapla(girisler, sepet)
+
+
+def _kalem_maliyeti_kayitli_partiden_veya_fifo(
+    girisler, urun, miktar, kayitli_partiler=None, simule_kalanlar=None
+):
+    """Kayıtlı parti bilgisi varsa onu, yoksa FIFO partilerini kullanarak tutar hesaplar."""
+    giris_haritasi = {
+        str(g.get("id")): g
+        for g in (girisler or [])
+        if isinstance(g, dict) and g.get("id") is not None
+    }
+    yedek_fiyat = en_son_urun_birim_fiyati(girisler, urun)
+
+    if isinstance(kayitli_partiler, list) and kayitli_partiler:
+        toplam = 0.0
+        parca_sayisi = 0
+        for p in kayitli_partiler:
+            if not isinstance(p, dict):
+                continue
+            try:
+                p_miktar = float(p.get("dusulen_miktar", p.get("miktar", 0)) or 0)
+            except (TypeError, ValueError):
+                p_miktar = 0.0
+            if p_miktar <= 0:
+                continue
+            parca_sayisi += 1
+            f_id = str(p.get("fatura_id") or p.get("giris_id") or "")
+            giris = giris_haritasi.get(f_id)
+            birim_f = giris_birim_fiyati_al(giris) if giris else 0.0
+            if birim_f <= 0 and p.get("birim_fiyat") not in (None, ""):
+                try:
+                    p_birim = float(p.get("birim_fiyat"))
+                    if math.isfinite(p_birim) and p_birim > 0:
+                        birim_f = p_birim
+                except (TypeError, ValueError):
+                    pass
+            if birim_f <= 0:
+                birim_f = yedek_fiyat
+            toplam += p_miktar * birim_f
+        if parca_sayisi > 0:
+            return toplam
+
+    tutar, _ = fifo_kalem_maliyeti_hesapla(
+        girisler or [], urun, miktar, simule_kalanlar=simule_kalanlar
+    )
+    return tutar
+
+
+def gecmis_kayitlari_fifo_ile_guncelle(
+    girisler, kullanim_loglari=None, uretim_arsivi=None
+):
+    """Geçmiş kullanım/fire logları ve üretim arşivi tutarlarını FIFO/parti birim fiyatlarıyla yeniden hesaplar."""
+    giris_listesi = list(girisler or [])
+    guncel_loglar = copy.deepcopy(list(kullanim_loglari or []))
+    guncel_arsiv = copy.deepcopy(list(uretim_arsivi or []))
+
+    log_simule_kalanlar = {}
+    guncellenen_log_sayisi = 0
+
+    for log in guncel_loglar:
+        if not isinstance(log, dict):
+            continue
+        tur = str(log.get("tur", "")).strip()
+        if not (
+            tur == "Fire/Zayiat"
+            or tur.lower().startswith("iade")
+            or tur.lower().startswith("günlük kullanım")
+            or tur.lower().startswith("gunluk kullanim")
+        ):
+            continue
+        urun = str(log.get("urun", "")).strip()
+        try:
+            miktar = float(log.get("miktar", 0) or 0)
+        except (TypeError, ValueError):
+            miktar = 0.0
+        if not urun or miktar <= 0:
+            continue
+
+        yeni_tutar = _kalem_maliyeti_kayitli_partiden_veya_fifo(
+            giris_listesi,
+            urun,
+            miktar,
+            kayitli_partiler=log.get("partiler"),
+            simule_kalanlar=log_simule_kalanlar,
+        )
+        eski_tutar = float(log.get("tutar", 0) or 0)
+        log["tutar"] = yeni_tutar
+        if abs(yeni_tutar - eski_tutar) > 1e-6:
+            guncellenen_log_sayisi += 1
+
+    arsiv_simule_kalanlar = {}
+    guncellenen_arsiv_sayisi = 0
+
+    for kayit in guncel_arsiv:
+        if not isinstance(kayit, dict):
+            continue
+        malzemeler = kayit.get("malzemeler")
+        if not isinstance(malzemeler, list) or not malzemeler:
+            continue
+
+        toplam_maliyet = 0.0
+        kayit_degisti = False
+        for malzeme in malzemeler:
+            if not isinstance(malzeme, dict):
+                continue
+            urun = str(malzeme.get("urun", "")).strip()
+            try:
+                miktar = float(malzeme.get("miktar", 0) or 0)
+            except (TypeError, ValueError):
+                miktar = 0.0
+            if not urun or miktar <= 0:
+                continue
+            yeni_kalem_tutar = _kalem_maliyeti_kayitli_partiden_veya_fifo(
+                giris_listesi,
+                urun,
+                miktar,
+                kayitli_partiler=malzeme.get("partiler"),
+                simule_kalanlar=arsiv_simule_kalanlar,
+            )
+            eski_kalem_tutar = float(malzeme.get("tutar", 0) or 0)
+            malzeme["tutar"] = yeni_kalem_tutar
+            toplam_maliyet += yeni_kalem_tutar
+            if abs(yeni_kalem_tutar - eski_kalem_tutar) > 1e-6:
+                kayit_degisti = True
+
+        eski_toplam = float(kayit.get("toplam_maliyet", 0) or 0)
+        kayit["toplam_maliyet"] = toplam_maliyet
+        if kayit_degisti or abs(toplam_maliyet - eski_toplam) > 1e-6:
+            guncellenen_arsiv_sayisi += 1
+
+    return {
+        "kullanim_loglari": guncel_loglar,
+        "yemek_uretim_arsivi": guncel_arsiv,
+        "guncellenen_log_sayisi": guncellenen_log_sayisi,
+        "guncellenen_arsiv_sayisi": guncellenen_arsiv_sayisi,
+    }

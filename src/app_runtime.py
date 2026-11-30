@@ -1161,59 +1161,6 @@ def dinamik_test_verisi_koleksiyonlarini_al():
 
     return birlesik
 
-def test_silme_stoku_iade_et(girisler, silinen_kayitlar):
-    """Silinen test kayıtlarına bağlı stok miktarlarını `girisler` listesine iade eder."""
-    guncel_girisler = [dict(g) if isinstance(g, dict) else g for g in (girisler or [])]
-    iade_edilen_adet = 0
-
-    for kayit in silinen_kayitlar or []:
-        if not isinstance(kayit, dict):
-            continue
-        urun_adi = str(
-            kayit.get("urun")
-            or kayit.get("urun_adi")
-            or kayit.get("ad")
-            or ""
-        ).strip()
-        if not urun_adi:
-            continue
-
-        miktar_ham = kayit.get("miktar")
-        if miktar_ham is None:
-            continue
-        try:
-            miktar = float(str(miktar_ham).replace(",", "."))
-        except (TypeError, ValueError):
-            continue
-        if miktar <= 0:
-            continue
-
-        for giris in guncel_girisler:
-            if not isinstance(giris, dict):
-                continue
-            g_urun = str(
-                giris.get("urun")
-                or giris.get("urun_adi")
-                or giris.get("ad")
-                or ""
-            ).strip()
-            if g_urun.lower() == urun_adi.lower():
-                mevcut = giris.get("miktar", giris.get("kalan_miktar", 0))
-                try:
-                    mevcut_sayi = float(str(mevcut).replace(",", "."))
-                except (TypeError, ValueError):
-                    mevcut_sayi = 0.0
-                yeni_deger = mevcut_sayi + miktar
-                if "miktar" in giris:
-                    giris["miktar"] = yeni_deger
-                elif "kalan_miktar" in giris:
-                    giris["kalan_miktar"] = yeni_deger
-                else:
-                    giris["miktar"] = yeni_deger
-                iade_edilen_adet += 1
-                break
-
-    return guncel_girisler, iade_edilen_adet
 
 def _uretim_kayitlari_ayni_islem_mi(arsiv_kayit, log_kayit):
     if not isinstance(arsiv_kayit, dict) or not isinstance(log_kayit, dict):
@@ -2528,6 +2475,11 @@ elif menu == "Kullanım Takibi":
         tablo_to_excel_bytes, tablo_to_html_pdf_bytes, ortak_indirme_alani,
         ozel_html_tablo_goster,
     )
+    if yonetici_modu:
+        st.markdown("---")
+        from src.veri_yonetimi import stok_mutabakat_paneli_goster
+        stok_mutabakat_paneli_goster(st, ozel_html_tablo_goster)
+        
 elif menu == "Kapsamlı Envanter ve Hareket Raporu":
     kapsamli_envanter_rapor_sayfasi(
         st, misafir_modu, st.session_state.get("girisler", []),
@@ -2786,7 +2738,6 @@ if st.session_state.aktif_menu == "Kullanıcı Ayarları":
         test_verilerini_temizle_fn=test_verilerini_temizle,
     )
 # --- Aziziye Aşevi Faz 1: Yan Menü ve Sayfa Maskeleme Entegrasyonu ---
-SAYFA_ANAHTARI_YEMEK_RECETELERI = "yemek_receteleri"
 MENU_GRUBU_URETIM_MUTFAK = "🍲 Üretim & Mutfak"
 
 

@@ -5,6 +5,7 @@ from src.ui_kartlar import (
     kpi_satiri_goster,
     sayfa_ust_banner_goster,
 )
+from src.yemek_utils import en_son_urun_birim_fiyati, giris_birim_fiyati_al
 
 
 def _iade_kayit_mi(log_kaydi):
@@ -15,6 +16,22 @@ def _iade_kayit_mi(log_kaydi):
 
 def _fire_kayit_mi(log_kaydi):
     return str(log_kaydi.get("tur", "")).strip() == "Fire/Zayiat"
+
+
+def _fifo_dusum_maliyeti_hesapla(aktif_girisler, dusulen_kayitlar, yedek_birim_fiyat=0.0):
+    """FIFO ile düşülen partilerin kendi birim fiyatlarından toplam tutarı hesaplar."""
+    giris_haritasi = {str(g.get("id")): g for g in (aktif_girisler or []) if g.get("id") is not None}
+    toplam_tutar = 0.0
+    for item in dusulen_kayitlar or []:
+        miktar = float(item.get("miktar", 0) or 0)
+        if miktar <= 0:
+            continue
+        giris = giris_haritasi.get(str(item.get("id")))
+        birim_f = giris_birim_fiyati_al(giris) if giris else 0.0
+        if birim_f <= 0:
+            birim_f = float(yedek_birim_fiyat or 0.0)
+        toplam_tutar += miktar * birim_f
+    return toplam_tutar
 
 
 def fire_zayiat_sayfasi(
@@ -160,16 +177,13 @@ def fire_zayiat_sayfasi(
                         g for g in ilgili_girisler if float(g.get("kalan", 0)) > 0
                     ]
 
-                    en_son_fiyat = 0.0
-                    if ilgili_girisler:
-                        en_son_kayit = max(
-                            ilgili_girisler, key=lambda x: str(x.get("tarih", ""))
-                        )
-                        en_son_fiyat = float(en_son_kayit.get("fiyat", 0.0))
+                    en_son_fiyat = en_son_urun_birim_fiyati(
+                        st.session_state.girisler, secilen_gercek_urun
+                    )
 
                     st.info(
                         f"Güncel Toplam Stok ({secilen_gercek_urun}): {toplam_stok} | "
-                        f"Baz Alınan Birim Fiyat: {en_son_fiyat:,.2f} ₺"
+                        f"Son Alım Birim Fiyatı: {en_son_fiyat:,.2f} ₺ (Düşümde FIFO parti fiyatı uygulanır)"
                     )
 
                     fire_miktari = st.number_input(
@@ -202,7 +216,11 @@ def fire_zayiat_sayfasi(
                                 aktif_ilgili_girisler, fire_miktari
                             )
 
-                            toplam_zarar = fire_miktari * en_son_fiyat
+                            toplam_zarar = _fifo_dusum_maliyeti_hesapla(
+                                aktif_ilgili_girisler,
+                                dusulen_kayitlar,
+                                yedek_birim_fiyat=en_son_fiyat,
+                            )
                             dusulen_idler = {
                                 str(item.get("id")) for item in dusulen_kayitlar
                             }
@@ -402,12 +420,9 @@ def fire_zayiat_sayfasi(
                         g for g in ilgili_iade_girisler if float(g.get("kalan", 0)) > 0
                     ]
 
-                    en_son_iade_fiyat = 0.0
-                    if ilgili_iade_girisler:
-                        en_son_iade_kayit = max(
-                            ilgili_iade_girisler, key=lambda x: str(x.get("tarih", ""))
-                        )
-                        en_son_iade_fiyat = float(en_son_iade_kayit.get("fiyat", 0.0))
+                    en_son_iade_fiyat = en_son_urun_birim_fiyati(
+                        st.session_state.girisler, secilen_iade_urun
+                    )
 
                     skt_bilgileri = sorted(
                         list(
@@ -426,7 +441,7 @@ def fire_zayiat_sayfasi(
 
                     st.info(
                         f"Güncel Toplam Stok ({secilen_iade_urun}): {toplam_iade_stok} | "
-                        f"Baz Alınan Birim Fiyat: {en_son_iade_fiyat:,.2f} ₺{skt_metni}"
+                        f"Son Alım Birim Fiyatı: {en_son_iade_fiyat:,.2f} ₺ (Düşümde FIFO parti fiyatı uygulanır){skt_metni}"
                     )
 
                     iade_miktari = st.number_input(
@@ -468,7 +483,11 @@ def fire_zayiat_sayfasi(
                             dusulen_kayitlar = fifo_miktar_dus_detayli(
                                 aktif_iade_girisler, iade_miktari
                             )
-                            toplam_iade_tutar = iade_miktari * en_son_iade_fiyat
+                            toplam_iade_tutar = _fifo_dusum_maliyeti_hesapla(
+                                aktif_iade_girisler,
+                                dusulen_kayitlar,
+                                yedek_birim_fiyat=en_son_iade_fiyat,
+                            )
                             dusulen_idler = {
                                 str(item.get("id")) for item in dusulen_kayitlar
                             }

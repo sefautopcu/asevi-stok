@@ -40,10 +40,6 @@ from src.tedarikciler_sql import (
     tedarikciler_sql_kaydet,
     tedarikciler_sql_oku,
 )
-from src.tedarikciler_sql import (
-    tedarikciler_sql_kaydet,
-    tedarikciler_sql_oku,
-)
 from src.arac_seferleri_sql import (
     arac_seferleri_sql_kaydet,
     arac_seferleri_sql_oku,
@@ -378,14 +374,25 @@ def yemek_uretim_arsivini_kaydet(veri):
     else:
         supabase_veri_kaydet("yemek_uretim_arsivi", veri)
 
+
 def test_silme_stoku_iade_et(girisler, silinen_kayitlar):
-    """Silinen test kayıtlarına bağlı stok miktarlarını `girisler` listesine iade eder."""
+    """Silinen test kayıtlarına bağlı stok miktarlarını `girisler` listesindeki `kalan` bakiyesine iade eder."""
     guncel_girisler = [dict(g) if isinstance(g, dict) else g for g in (girisler or [])]
     iade_edilen_adet = 0
 
+    # İç içe malzeme listesi olan üretim arşivi kayıtlarını düz kalemlere aç
+    duz_kalemler = []
     for kayit in silinen_kayitlar or []:
         if not isinstance(kayit, dict):
             continue
+        if isinstance(kayit.get("malzemeler"), list) and kayit["malzemeler"]:
+            for m in kayit["malzemeler"]:
+                if isinstance(m, dict):
+                    duz_kalemler.append(m)
+        else:
+            duz_kalemler.append(kayit)
+
+    for kayit in duz_kalemler:
         urun_adi = str(
             kayit.get("urun")
             or kayit.get("urun_adi")
@@ -399,36 +406,40 @@ def test_silme_stoku_iade_et(girisler, silinen_kayitlar):
         if miktar_ham is None:
             continue
         try:
-            miktar = float(str(miktar_ham).replace(",", "."))
+            iade_miktari = float(str(miktar_ham).replace(",", "."))
         except (TypeError, ValueError):
             continue
-        if miktar <= 0:
+        if iade_miktari <= 0:
             continue
 
-        for giris in guncel_girisler:
-            if not isinstance(giris, dict):
-                continue
-            g_urun = str(
-                giris.get("urun")
-                or giris.get("urun_adi")
-                or giris.get("ad")
-                or ""
-            ).strip()
-            if g_urun.lower() == urun_adi.lower():
-                mevcut = giris.get("miktar", giris.get("kalan_miktar", 0))
-                try:
-                    mevcut_sayi = float(str(mevcut).replace(",", "."))
-                except (TypeError, ValueError):
-                    mevcut_sayi = 0.0
-                yeni_deger = mevcut_sayi + miktar
-                if "miktar" in giris:
-                    giris["miktar"] = yeni_deger
-                elif "kalan_miktar" in giris:
-                    giris["kalan_miktar"] = yeni_deger
-                else:
-                    giris["miktar"] = yeni_deger
-                iade_edilen_adet += 1
+        # Önce parti bazlı kayıt varsa partilere dağıt, yoksa en yeni partiden başlayarak `kalan` bakiyesine ekle
+        kalan_iade = iade_miktari
+        eslesen_girisler = [
+            g for g in guncel_girisler
+            if isinstance(g, dict)
+            and str(g.get("urun") or g.get("urun_adi") or g.get("ad") or "").strip().lower() == urun_adi.lower()
+        ]
+
+        # Son kullanılan partilere öncelik vermek için ters sırada dolaş
+        for giris in reversed(eslesen_girisler):
+            if kalan_iade <= 1e-9:
                 break
+            mevcut_kalan = float(str(giris.get("kalan", 0) or 0).replace(",", "."))
+            toplam_alim = float(str(giris.get("miktar", mevcut_kalan) or mevcut_kalan).replace(",", "."))
+            bos_kapasite = max(toplam_alim - mevcut_kalan, 0.0)
+
+            if bos_kapasite > 0:
+                eklenecek = min(kalan_iade, bos_kapasite)
+                giris["kalan"] = round(mevcut_kalan + eklenecek, 4)
+                kalan_iade -= eklenecek
+                iade_edilen_adet += 1
+
+        # Tüm partiler dolu olduğu halde hala iade miktarı kaldıysa en son partinin `kalan` alanına ekle
+        if kalan_iade > 1e-9 and eslesen_girisler:
+            son_giris = eslesen_girisler[-1]
+            mevcut_kalan = float(str(son_giris.get("kalan", 0) or 0).replace(",", "."))
+            son_giris["kalan"] = round(mevcut_kalan + kalan_iade, 4)
+            iade_edilen_adet += 1
 
     return guncel_girisler, iade_edilen_adet
 
@@ -452,15 +463,6 @@ def tedarikcileri_kaydet(veri):
     else:
         supabase_veri_kaydet("tedarikciler", veri)
 
-def tedarikcileri_kaydet(veri):
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
-        return
-    sql_ok, _ = tedarikciler_sql_kaydet(veri, url, basliklar_fn, session_fn)
-    if sql_ok:
-        supabase_veri_kaydet("tedarikciler", veri, zorla=True)
-    else:
-        supabase_veri_kaydet("tedarikciler", veri)
 
 def arac_seferlerini_yukle():
     url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
@@ -534,6 +536,7 @@ def yemek_receteleri_listesini_kaydet(veri):
     if url and anahtar:
         supabase_veri_kaydet("yemek_receteleri", liste, zorla=True)
 
+
 def haftalik_menu_yukle():
     url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
     if url and anahtar:
@@ -554,6 +557,7 @@ def haftalik_menu_kaydet(veri):
     else:
         supabase_veri_kaydet("haftalik_menu", veri)
 
+
 def rota_teslimat_yukle():
     url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
     if url and anahtar:
@@ -573,6 +577,7 @@ def rota_teslimat_kaydet(veri):
         supabase_veri_kaydet("rota_teslimat", veri, zorla=True)
     else:
         supabase_veri_kaydet("rota_teslimat", veri)
+
 
 def denetim_izi_yukle():
     url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
@@ -622,7 +627,6 @@ def denetim_kaydi_ekle(
         },
         sira=mevcut_id_sayisi,
     )
-    # Benzersiz ID garantisi
     mevcut_idler = {str(k.get("id") or "") for k in liste if isinstance(k, dict)}
     sayac = mevcut_id_sayisi
     while yeni_satir["id"] in mevcut_idler:
@@ -633,6 +637,7 @@ def denetim_kaydi_ekle(
     if maks_kayit and len(guncel) > maks_kayit:
         guncel = guncel[:maks_kayit]
     return guncel
+
 
 def sabah_brifingi_yukle():
     url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
@@ -695,3 +700,184 @@ def sabah_brifingi_uyarisi_olustur(
         sira=sira,
     )
     return [yeni_satir] + liste
+# =========================================================================
+# STOK & MALİYET MUTABAKAT DENETLEYİCİSİ
+# =========================================================================
+
+def _mutabakat_fatura_alim_tutari(g: dict) -> float:
+    try:
+        if g.get("birim_fiyat") is not None:
+            return float(g.get("fiyat") or 0.0)
+        return float(g.get("fiyat") or 0.0) * float(g.get("miktar") or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _mutabakat_guncel_stok_tutari(g: dict) -> float:
+    try:
+        kalan = float(g.get("kalan") or 0.0)
+        if kalan <= 0:
+            return 0.0
+        if g.get("birim_fiyat") is not None:
+            birim_f = float(g.get("birim_fiyat") or 0.0)
+        else:
+            birim_f = float(g.get("fiyat") or 0.0)
+        return kalan * birim_f
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def stok_mutabakat_analizi_yap(
+    girisler: list,
+    kullanim_loglari: list,
+    yemek_uretim_arsivi: list,
+    silinen_urun_loglari: list | None = None,
+) -> dict:
+    """
+    Toplam Mal Alımı ile (Güncel Stok + Üretim + Fire + Toplu Sarfiyat) arasındaki
+    farkın hangi işlem türlerinden ve satırlardan kaynaklandığını hesaplar.
+    """
+    girisler = girisler or []
+    kullanim_loglari = kullanim_loglari or []
+    yemek_uretim_arsivi = yemek_uretim_arsivi or []
+    silinen_urun_loglari = silinen_urun_loglari or []
+
+    toplam_alim = sum(_mutabakat_fatura_alim_tutari(g) for g in girisler)
+    guncel_stok = sum(_mutabakat_guncel_stok_tutari(g) for g in girisler)
+
+    # 1. Günlük Yemek Üretimi Arşivi
+    uretim_toplam = 0.0
+    for u in yemek_uretim_arsivi:
+        maliyet = float(u.get("toplam_maliyet") or 0.0)
+        if maliyet == 0.0 and u.get("malzemeler"):
+            maliyet = sum(float(m.get("tutar") or 0.0) for m in u.get("malzemeler", []))
+        uretim_toplam += maliyet
+
+    # 2. Kullanım Loglarını Türlerine Göre Ayır
+    fire_toplam = 0.0
+    toplu_sarfiyat_toplam = 0.0
+    gunluk_kullanim_log_toplam = 0.0
+    qr_ve_diger_kayitlar = []
+    iade_kayitlari = []
+
+    for l in kullanim_loglari:
+        tur = str(l.get("tur") or "").strip()
+        tur_kucuk = tur.lower()
+        tutar = float(l.get("tutar") or 0.0)
+
+        if tur == "Fire/Zayiat":
+            fire_toplam += tutar
+        elif "Toplu Sarfiyat" in tur:
+            toplu_sarfiyat_toplam += tutar
+        elif tur_kucuk.startswith("günlük kullanım"):
+            gunluk_kullanim_log_toplam += tutar
+        elif tur_kucuk in {
+            "iade", "i̇ade", "iade edilen",
+            "ürün iadesi", "urun iadesi",
+            "tedarikçi iadesi", "tedarikci iadesi",
+        }:
+            iade_kayitlari.append(l)
+        else:
+            qr_ve_diger_kayitlar.append(l)
+
+    iade_toplam = sum(float(x.get("tutar") or 0.0) for x in iade_kayitlari)
+    qr_ve_diger_toplam = sum(float(x.get("tutar") or 0.0) for x in qr_ve_diger_kayitlar)
+
+    # 3. Silinen Ürün Logları
+    silinen_toplam = 0.0
+    for s in silinen_urun_loglari:
+        silinen_toplam += float(s.get("tutar") or s.get("silinen_tutar") or 0.0)
+
+    # 4. Günlük Üretim Arşivi ile Günlük Kullanım Logları Arasındaki Sapma
+    uretim_arsiv_log_farki = gunluk_kullanim_log_toplam - uretim_toplam
+
+    # 5. Fatura Satır İçi Tutar Tutarsızlıkları (miktar * birim_fiyat != fiyat)
+    fatura_sapmalari = []
+    fatura_sapma_toplam = 0.0
+    for g in girisler:
+        if g.get("birim_fiyat") is not None:
+            beklenen = round(float(g.get("miktar") or 0.0) * float(g.get("birim_fiyat") or 0.0), 2)
+            kayitli = round(float(g.get("fiyat") or 0.0), 2)
+            fark = round(kayitli - beklenen, 2)
+            if abs(fark) >= 0.01:
+                fatura_sapma_toplam += fark
+                fatura_sapmalari.append({
+                    "ID": g.get("id", "-"),
+                    "Fatura No": g.get("fatura_no", "-"),
+                    "Ürün": g.get("urun", "-"),
+                    "Kayıtlı Tutar": kayitli,
+                    "Hesaplanan (Miktar×Birim)": beklenen,
+                    "Fark": fark,
+                })
+
+    dort_kalem_toplam = guncel_stok + uretim_toplam + fire_toplam + toplu_sarfiyat_toplam
+    aciklanmayan_fark = round(toplam_alim - dort_kalem_toplam, 2)
+    aciklanan_alt_kalemler = round(
+        iade_toplam + qr_ve_diger_toplam + silinen_toplam + uretim_arsiv_log_farki + fatura_sapma_toplam,
+        2,
+    )
+    kalan_izsiz_fark = round(aciklanmayan_fark - aciklanan_alt_kalemler, 2)
+
+    return {
+        "toplam_alim": round(toplam_alim, 2),
+        "guncel_stok": round(guncel_stok, 2),
+        "uretim_toplam": round(uretim_toplam, 2),
+        "fire_toplam": round(fire_toplam, 2),
+        "toplu_sarfiyat_toplam": round(toplu_sarfiyat_toplam, 2),
+        "aciklanmayan_fark": aciklanmayan_fark,
+        "alt_kalemler": {
+            "QR Sarfiyat ve Diğer Loglar": round(qr_ve_diger_toplam, 2),
+            "Tedarikçi İadeleri": round(iade_toplam, 2),
+            "Silinen Ürün Kayıtları": round(silinen_toplam, 2),
+            "Üretim Arşivi ↔ Log Farkı": round(uretim_arsiv_log_farki, 2),
+            "Fatura Satır Tutarsızlıkları": round(fatura_sapma_toplam, 2),
+        },
+        "kalan_izsiz_fark": kalan_izsiz_fark,
+        "detay_qr_diger": qr_ve_diger_kayitlar,
+        "detay_iadeler": iade_kayitlari,
+        "detay_fatura_sapmalari": fatura_sapmalari,
+    }
+
+
+def stok_mutabakat_paneli_goster(st, ozel_html_tablo_goster):
+    """Streamlit ekranında fark dökümünü tablo halinde gösterir."""
+    sonuc = stok_mutabakat_analizi_yap(
+        st.session_state.get("girisler", []),
+        st.session_state.get("kullanim_loglari", []),
+        st.session_state.get("yemek_uretim_arsivi", []),
+        st.session_state.get("silinen_urun_loglari", []),
+    )
+
+    st.markdown("### 🧮 Stok & Maliyet Mutabakat Analizi")
+    ozet_satirlar = [
+        {"Kalem": "Toplam Mal Alımı", "Tutar": f"{sonuc['toplam_alim']:,.2f} ₺"},
+        {"Kalem": "(-) Güncel Stok Değeri", "Tutar": f"{sonuc['guncel_stok']:,.2f} ₺"},
+        {"Kalem": "(-) Günlük Yemek Üretimi", "Tutar": f"{sonuc['uretim_toplam']:,.2f} ₺"},
+        {"Kalem": "(-) Fire / Zayiat", "Tutar": f"{sonuc['fire_toplam']:,.2f} ₺"},
+        {"Kalem": "(-) Toplu Stok Düşümü", "Tutar": f"{sonuc['toplu_sarfiyat_toplam']:,.2f} ₺"},
+        {"Kalem": "= İncelenen Fark", "Tutar": f"{sonuc['aciklanmayan_fark']:,.2f} ₺"},
+    ]
+    for ad, deger in sonuc["alt_kalemler"].items():
+        ozet_satirlar.append({"Kalem": f"↳ {ad}", "Tutar": f"{deger:,.2f} ₺"})
+    ozet_satirlar.append(
+        {"Kalem": "⚠️ Kayıtsız / Manuel Stok Düzeltme Farkı", "Tutar": f"{sonuc['kalan_izsiz_fark']:,.2f} ₺"}
+    )
+    ozel_html_tablo_goster(ozet_satirlar)
+
+    if sonuc["detay_qr_diger"]:
+        with st.expander(f"📋 QR Sarfiyat & Diğer Log Kayıtları ({len(sonuc['detay_qr_diger'])} adet)"):
+            ozel_html_tablo_goster([
+                {
+                    "Tarih": k.get("tarih", "-"),
+                    "Tür": k.get("tur", "-"),
+                    "Ürün": k.get("urun", "-"),
+                    "Miktar": k.get("miktar", 0),
+                    "Tutar": f"{float(k.get('tutar') or 0):,.2f} ₺",
+                    "İşlemi Yapan": k.get("islem_yapan", "-"),
+                }
+                for k in sonuc["detay_qr_diger"]
+            ])
+
+    if sonuc["detay_fatura_sapmalari"]:
+        with st.expander(f"⚠️ Fatura Satır Tutarsızlıkları ({len(sonuc['detay_fatura_sapmalari'])} adet)"):
+            ozel_html_tablo_goster(sonuc["detay_fatura_sapmalari"])

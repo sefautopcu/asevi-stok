@@ -1,6 +1,7 @@
 # src/operasyonel_analiz_ui.py
 from __future__ import annotations
 
+import calendar
 import datetime
 import re
 from html import escape as html_escape
@@ -75,7 +76,9 @@ def _sayi(deger: Any, varsayilan: float = 0.0) -> float:
         return varsayilan
 
 
-def tr_para_formatla(tutar: Any) -> str:
+def tr_para_formatla(tutar: Any, maskeli: bool = False) -> str:
+    if maskeli:
+        return "*** ₺"
     deger = _sayi(tutar, 0.0)
     isaret = "-" if deger < 0 else ""
     mutlak = abs(deger)
@@ -84,7 +87,9 @@ def tr_para_formatla(tutar: Any) -> str:
     return f"{isaret}{tam_tr},{ondalik} ₺"
 
 
-def tr_kisa_para_formatla(tutar: Any) -> str:
+def tr_kisa_para_formatla(tutar: Any, maskeli: bool = False) -> str:
+    if maskeli:
+        return "***"
     deger = _sayi(tutar, 0.0)
     mutlak = abs(deger)
     isaret = "-" if deger < 0 else ""
@@ -165,7 +170,7 @@ def kayitlari_tarihe_gore_filtrele(
 
 
 def _giris_satir_birim_fiyati(g: dict[str, Any]) -> float:
-    """guncel_stok_ui.py ile birebir aynı birim fiyat formülü (Güncel Stok Değeri: 437.754,22 ₺)."""
+    """guncel_stok_ui.py ile birebir aynı birim fiyat formülü."""
     if g.get("birim_fiyat") is not None:
         return _sayi(g.get("birim_fiyat"), 0.0)
     if g.get("fiyat") is not None:
@@ -178,7 +183,7 @@ def _giris_satir_birim_fiyati(g: dict[str, Any]) -> float:
 
 
 def _giris_satir_alim_tutari(g: dict[str, Any]) -> float:
-    """mal_alim_ui.py ile birebir aynı satır alım tutarı formülü (Toplam Alım Tutarı: 855.577,71 ₺)."""
+    """mal_alim_ui.py ile birebir aynı satır alım tutarı formülü."""
     if g.get("birim_fiyat") is not None:
         return _sayi(g.get("fiyat"), 0.0)
     if g.get("fiyat") is not None:
@@ -209,6 +214,7 @@ def _uc_deger_bul(
     para_mi: bool = False,
     ondalik: int = 2,
     ek_bilgi_fn=None,
+    fiyat_maskeli: bool = False,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     gecerliler = [
         o for o in ogeler
@@ -223,7 +229,7 @@ def _uc_deger_bul(
     def _paketle(oge: dict[str, Any]) -> dict[str, Any]:
         ham = _sayi(oge.get(deger_anahtari))
         if para_mi:
-            formatli = tr_para_formatla(ham)
+            formatli = tr_para_formatla(ham, maskeli=fiyat_maskeli)
         else:
             formatli = f"{tr_sayi_formatla(ham, ondalik)} {birim}".strip()
         return {
@@ -251,13 +257,13 @@ def _yuzde_degisim_hesapla(mevcut: float, onceki: float) -> tuple[float, str, st
 
 # =========================================================================
 # 1. REÇETE VE YEMEK UÇ DEĞER HESAPLAMALARI
-#    (yemek_receteleri_sql.py sözlük yapısı ve birim dönüşümleriyle tam uyumlu)
 # =========================================================================
 def analiz_recete_uc_degerleri(
     receteler: list[dict[str, Any]] | None,
     son_fiyat_saglayici=None,
     test_kayitlarini_gizle: bool = True,
     uretim_arsivi: list[dict[str, Any]] | None = None,
+    fiyat_maskeli: bool = False,
 ) -> dict[str, Any]:
     ham_liste = [r for r in (receteler or []) if isinstance(r, dict)]
     gizlenen_test_sayisi = 0
@@ -428,13 +434,17 @@ def analiz_recete_uc_degerleri(
 
     cesit_max, cesit_min = _uc_deger_bul(satirlar, "malzeme_cesidi", birim="kalem", ondalik=0)
     miktar_max, miktar_min = _uc_deger_bul(satirlar, "porsiyon_miktar", birim="birim/porsiyon", ondalik=3)
-    maliyet_max, maliyet_min = _uc_deger_bul(satirlar, "porsiyon_maliyet", para_mi=True)
+    maliyet_max, maliyet_min = _uc_deger_bul(
+        satirlar, "porsiyon_maliyet", para_mi=True, fiyat_maskeli=fiyat_maskeli
+    )
     kalori_max, kalori_min = _uc_deger_bul(satirlar, "porsiyon_kalori", birim="kcal", ondalik=1)
 
     kcal_ekonomi_min, kcal_ekonomi_max = None, None
     kcal_gecerli = [s for s in satirlar if s.get("bin_kcal_maliyet") is not None]
     if kcal_gecerli:
-        kcal_ekonomi_max, kcal_ekonomi_min = _uc_deger_bul(kcal_gecerli, "bin_kcal_maliyet", para_mi=True)
+        kcal_ekonomi_max, kcal_ekonomi_min = _uc_deger_bul(
+            kcal_gecerli, "bin_kcal_maliyet", para_mi=True, fiyat_maskeli=fiyat_maskeli
+        )
 
     rev_max, rev_min = _uc_deger_bul(satirlar, "revizyon_sayisi", birim="revizyon", ondalik=0)
 
@@ -456,8 +466,8 @@ def analiz_recete_uc_degerleri(
                 "durum": durum,
                 "renk": renk,
                 "adet": f"{s['malzeme_cesidi']} kalem" if s["malzeme_cesidi"] > 0 else "Üretim Kaydı",
-                "pay": f"%{tr_sayi_formatla(pay, 1)}",
-                "tutar": tr_para_formatla(s["porsiyon_maliyet"]),
+                "pay": "***" if fiyat_maskeli else f"%{tr_sayi_formatla(pay, 1)}",
+                "tutar": tr_para_formatla(s["porsiyon_maliyet"], maskeli=fiyat_maskeli),
             }
         )
 
@@ -465,10 +475,10 @@ def analiz_recete_uc_degerleri(
         {
             "Yemek Adı": s["ad"],
             "Malzeme Çeşidi": s["malzeme_cesidi"],
-            "Porsiyon Maliyeti": tr_para_formatla(s["porsiyon_maliyet"]),
+            "Porsiyon Maliyeti": tr_para_formatla(s["porsiyon_maliyet"], maskeli=fiyat_maskeli),
             "Porsiyon Kalori (kcal)": tr_sayi_formatla(s["porsiyon_kalori"], 1),
             "1.000 kcal Maliyeti": (
-                tr_para_formatla(s["bin_kcal_maliyet"])
+                tr_para_formatla(s["bin_kcal_maliyet"], maskeli=fiyat_maskeli)
                 if s["bin_kcal_maliyet"] is not None
                 else "-"
             ),
@@ -477,7 +487,7 @@ def analiz_recete_uc_degerleri(
         for s in sirali
     ]
 
-    seri = [{"etiket": s["ad"][:10], "deger": s["porsiyon_maliyet"]} for s in sirali]
+    seri = [{"etiket": s["ad"][:10], "deger": 0.0 if fiyat_maskeli else s["porsiyon_maliyet"]} for s in sirali]
 
     return {
         "malzeme_cesidi": (cesit_max, cesit_min),
@@ -502,10 +512,19 @@ def analiz_uretim_uc_degerleri(
     uretim_arsivi: list[dict[str, Any]] | None,
     baslangic: datetime.date | None = None,
     bitis: datetime.date | None = None,
+    fiyat_maskeli: bool = False,
 ) -> dict[str, Any]:
     filtreli = kayitlari_tarihe_gore_filtrele(uretim_arsivi, baslangic, bitis)
     if not filtreli:
-        return {"tablo": [], "rozetli_satirlar": [], "gunluk_seri": []}
+        return {
+            "tablo": [],
+            "rozetli_satirlar": [],
+            "gunluk_seri": [],
+            "genel_porsiyon": 0.0,
+            "genel_maliyet": 0.0,
+            "genel_kalori": 0.0,
+            "ort_kisi_kalori": 0.0,
+        }
 
     yemek_ozet: dict[str, dict[str, Any]] = {}
     gun_ozet: dict[str, dict[str, float]] = {}
@@ -539,9 +558,10 @@ def analiz_uretim_uc_degerleri(
         grp["toplam_kalori"] += kalori
 
         if tarih_str:
-            g_grp = gun_ozet.setdefault(tarih_str, {"porsiyon": 0.0, "maliyet": 0.0})
+            g_grp = gun_ozet.setdefault(tarih_str, {"porsiyon": 0.0, "maliyet": 0.0, "kalori": 0.0})
             g_grp["porsiyon"] += porsiyon
             g_grp["maliyet"] += maliyet
+            g_grp["kalori"] += kalori
 
         parti_kayitlari.append(
             {
@@ -554,20 +574,31 @@ def analiz_uretim_uc_degerleri(
     for y in yemek_listesi:
         p = y["toplam_porsiyon"]
         y["birim_maliyet"] = (y["toplam_maliyet"] / p) if p > 0 else 0.0
+        y["birim_kalori"] = (y["toplam_kalori"] / p) if p > 0 else 0.0
 
-    gun_listesi = [{"ad": t, "porsiyon": v["porsiyon"], "maliyet": v["maliyet"]} for t, v in sorted(gun_ozet.items())]
+    gun_listesi = [
+        {"ad": t, "porsiyon": v["porsiyon"], "maliyet": v["maliyet"], "kalori": v["kalori"]}
+        for t, v in sorted(gun_ozet.items())
+    ]
 
     hacim_max, hacim_min = _uc_deger_bul(yemek_listesi, "toplam_porsiyon", birim="porsiyon", ondalik=0)
     siklik_max, siklik_min = _uc_deger_bul(yemek_listesi, "uretim_sayisi", birim="kez", ondalik=0)
-    harcama_max, harcama_min = _uc_deger_bul(yemek_listesi, "toplam_maliyet", para_mi=True)
-    birim_maliyet_max, birim_maliyet_min = _uc_deger_bul(yemek_listesi, "birim_maliyet", para_mi=True)
+    harcama_max, harcama_min = _uc_deger_bul(
+        yemek_listesi, "toplam_maliyet", para_mi=True, fiyat_maskeli=fiyat_maskeli
+    )
+    birim_maliyet_max, birim_maliyet_min = _uc_deger_bul(
+        yemek_listesi, "birim_maliyet", para_mi=True, fiyat_maskeli=fiyat_maskeli
+    )
     kalori_max, kalori_min = _uc_deger_bul(yemek_listesi, "toplam_kalori", birim="kcal", ondalik=0)
     gun_max, gun_min = _uc_deger_bul(gun_listesi, "porsiyon", birim="porsiyon", ondalik=0)
     parti_max, parti_min = _uc_deger_bul(parti_kayitlari, "porsiyon", birim="porsiyon", ondalik=0)
 
     sirali = sorted(yemek_listesi, key=lambda x: x["toplam_porsiyon"], reverse=True)
-    genel_porsiyon = sum(y["toplam_porsiyon"] for y in sirali) or 1.0
+    genel_porsiyon = sum(y["toplam_porsiyon"] for y in sirali)
+    bolen_porsiyon = genel_porsiyon or 1.0
     genel_maliyet = sum(y["toplam_maliyet"] for y in sirali)
+    genel_kalori = sum(y["toplam_kalori"] for y in sirali)
+    ort_kisi_kalori = (genel_kalori / genel_porsiyon) if genel_porsiyon > 0 else 0.0
 
     rozetli_satirlar = []
     for idx, y in enumerate(sirali):
@@ -577,15 +608,15 @@ def analiz_uretim_uc_degerleri(
             durum, renk = "En Az Üretilen", "amber"
         else:
             durum, renk = "Aktif Üretim", "blue"
-        pay = (y["toplam_porsiyon"] / genel_porsiyon) * 100.0
+        pay = (y["toplam_porsiyon"] / bolen_porsiyon) * 100.0
         rozetli_satirlar.append(
             {
                 "kaynak": y["ad"],
                 "durum": durum,
                 "renk": renk,
-                "adet": tr_sayi_formatla(y["toplam_porsiyon"], 0),
+                "adet": f"{tr_sayi_formatla(y['toplam_porsiyon'], 0)} pors. · {tr_sayi_formatla(y['birim_kalori'], 0)} kcal",
                 "pay": f"%{tr_sayi_formatla(pay, 1)}",
-                "tutar": tr_para_formatla(y["toplam_maliyet"]),
+                "tutar": tr_para_formatla(y["toplam_maliyet"], maskeli=fiyat_maskeli),
             }
         )
 
@@ -594,8 +625,9 @@ def analiz_uretim_uc_degerleri(
             "Yemek Adı": y["ad"],
             "Üretim Sıklığı": y["uretim_sayisi"],
             "Toplam Porsiyon": tr_sayi_formatla(y["toplam_porsiyon"], 0),
-            "Toplam Maliyet": tr_para_formatla(y["toplam_maliyet"]),
-            "Ort. Porsiyon Maliyeti": tr_para_formatla(y["birim_maliyet"]),
+            "Toplam Maliyet": tr_para_formatla(y["toplam_maliyet"], maskeli=fiyat_maskeli),
+            "Ort. Porsiyon Maliyeti": tr_para_formatla(y["birim_maliyet"], maskeli=fiyat_maskeli),
+            "Ort. Porsiyon Kalori (kcal)": tr_sayi_formatla(y["birim_kalori"], 1),
             "Toplam Kalori (kcal)": tr_sayi_formatla(y["toplam_kalori"], 0),
         }
         for y in sirali
@@ -605,7 +637,8 @@ def analiz_uretim_uc_degerleri(
         {
             "etiket": g["ad"][5:],
             "porsiyon": g["porsiyon"],
-            "maliyet": g["maliyet"],
+            "maliyet": 0.0 if fiyat_maskeli else g["maliyet"],
+            "kalori": g["kalori"],
         }
         for g in gun_listesi[-30:]
     ]
@@ -618,8 +651,10 @@ def analiz_uretim_uc_degerleri(
         "toplam_kalori": (kalori_max, kalori_min),
         "gunluk_zirve": (gun_max, gun_min),
         "parti_olcegi": (parti_max, parti_min),
-        "genel_porsiyon": sum(y["toplam_porsiyon"] for y in sirali),
+        "genel_porsiyon": genel_porsiyon,
         "genel_maliyet": genel_maliyet,
+        "genel_kalori": genel_kalori,
+        "ort_kisi_kalori": ort_kisi_kalori,
         "gunluk_seri": gunluk_seri,
         "rozetli_satirlar": rozetli_satirlar,
         "tablo": tablo,
@@ -627,8 +662,7 @@ def analiz_uretim_uc_degerleri(
 
 
 # =========================================================================
-# 3. DEPO, STOK, SKT VE FİRE UÇ DEĞER HESAPLAMALARI
-#    (guncel_stok_ui.py: 437.754,22 ₺ ve mal_alim_ui.py: 855.577,71 ₺ ile eşit)
+# 3. DEPO, STOK, SKT, DEPO DAĞILIMI VE EN ÇOK TÜKETİLEN MALZEMELER
 # =========================================================================
 def analiz_depo_stok_uc_degerleri(
     girisler: list[dict[str, Any]] | None,
@@ -636,26 +670,45 @@ def analiz_depo_stok_uc_degerleri(
     baslangic: datetime.date | None = None,
     bitis: datetime.date | None = None,
     bugun: datetime.date | None = None,
+    fiyat_maskeli: bool = False,
 ) -> dict[str, Any]:
     stok_listesi = [g for g in (girisler or []) if isinstance(g, dict)]
     log_filtreli = kayitlari_tarihe_gore_filtrele(kullanim_loglari, baslangic, bitis)
     referans_gun = bugun or datetime.date.today()
 
     if not stok_listesi and not log_filtreli:
-        return {"tablo": [], "rozetli_satirlar": [], "toplam_deger": 0.0, "toplam_alim_tutari": 0.0}
+        return {
+            "tablo": [],
+            "rozetli_satirlar": [],
+            "depo_dagilimi_satirlar": [],
+            "en_cok_tuketilen_satirlar": [],
+            "toplam_deger": 0.0,
+            "toplam_alim_tutari": 0.0,
+        }
 
     urun_ozet: dict[str, dict[str, Any]] = {}
+    depo_ozet: dict[str, dict[str, Any]] = {}
     skt_kayitlari: list[dict[str, Any]] = []
     kumulatif_alim_tutari = 0.0
 
     for g in stok_listesi:
         urun = str(g.get("urun") or g.get("urun_adi") or "İsimsiz Ürün").strip()
+        depo = str(g.get("depo") or "Genel Depo").strip()
         birim = str(g.get("birim") or "birim").strip()
         kalan = max(_sayi(g.get("kalan") if g.get("kalan") is not None else g.get("miktar"), 0.0), 0.0)
 
         satir_bf = _giris_satir_birim_fiyati(g)
         parti_degeri = kalan * satir_bf
         kumulatif_alim_tutari += _giris_satir_alim_tutari(g)
+
+        d_grp = depo_ozet.setdefault(
+            depo,
+            {"ad": depo, "parti_sayisi": 0, "stok_degeri": 0.0, "urunler": set()},
+        )
+        if kalan > 0:
+            d_grp["parti_sayisi"] += 1
+            d_grp["stok_degeri"] += parti_degeri
+            d_grp["urunler"].add(urun)
 
         grp = urun_ozet.setdefault(
             urun,
@@ -666,6 +719,7 @@ def analiz_depo_stok_uc_degerleri(
                 "son_birim_fiyat": 0.0,
                 "toplam_stok_degeri": 0.0,
                 "tuketim_miktari": 0.0,
+                "tuketim_tutari": 0.0,
                 "fire_miktari": 0.0,
             },
         )
@@ -689,6 +743,7 @@ def analiz_depo_stok_uc_degerleri(
         if not urun:
             continue
         miktar = abs(_sayi(lg.get("miktar"), 0.0))
+        tutar = abs(_sayi(lg.get("tutar") or lg.get("maliyet"), 0.0))
         tur = str(lg.get("tur") or "").strip().casefold()
         grp = urun_ozet.setdefault(
             urun,
@@ -699,6 +754,7 @@ def analiz_depo_stok_uc_degerleri(
                 "son_birim_fiyat": 0.0,
                 "toplam_stok_degeri": 0.0,
                 "tuketim_miktari": 0.0,
+                "tuketim_tutari": 0.0,
                 "fire_miktari": 0.0,
             },
         )
@@ -706,14 +762,19 @@ def analiz_depo_stok_uc_degerleri(
             grp["fire_miktari"] += miktar
         else:
             grp["tuketim_miktari"] += miktar
+            grp["tuketim_tutari"] += tutar
 
     urun_listesi = list(urun_ozet.values())
     fiyatli_urunler = [u for u in urun_listesi if u["son_birim_fiyat"] > 0]
     stoklu_urunler = [u for u in urun_listesi if u["kalan_miktar"] > 0]
     fireli_urunler = [u for u in urun_listesi if u["fire_miktari"] > 0]
 
-    birim_fiyat_max, birim_fiyat_min = _uc_deger_bul(fiyatli_urunler, "son_birim_fiyat", para_mi=True)
-    stok_deger_max, stok_deger_min = _uc_deger_bul(stoklu_urunler, "toplam_stok_degeri", para_mi=True)
+    birim_fiyat_max, birim_fiyat_min = _uc_deger_bul(
+        fiyatli_urunler, "son_birim_fiyat", para_mi=True, fiyat_maskeli=fiyat_maskeli
+    )
+    stok_deger_max, stok_deger_min = _uc_deger_bul(
+        stoklu_urunler, "toplam_stok_degeri", para_mi=True, fiyat_maskeli=fiyat_maskeli
+    )
     miktar_max, miktar_min = _uc_deger_bul(
         stoklu_urunler,
         "kalan_miktar",
@@ -738,6 +799,57 @@ def analiz_depo_stok_uc_degerleri(
     toplam_depo_degeri = sum(u["toplam_stok_degeri"] for u in sirali)
     bolen = toplam_depo_degeri or 1.0
 
+    # Depo bazlı dağılım satırları
+    sirali_depolar = sorted(depo_ozet.values(), key=lambda x: x["stok_degeri"], reverse=True)
+    toplam_parti = sum(d["parti_sayisi"] for d in sirali_depolar) or 1
+    depo_dagilimi_satirlar = []
+    for idx, d in enumerate(sirali_depolar):
+        pay = (
+            (d["parti_sayisi"] / toplam_parti) * 100.0
+            if fiyat_maskeli
+            else (d["stok_degeri"] / bolen) * 100.0
+        )
+        depo_dagilimi_satirlar.append(
+            {
+                "kaynak": d["ad"],
+                "durum": "Ana Depo" if idx == 0 else "Aktif Depo",
+                "renk": "green" if idx == 0 else "blue",
+                "adet": f"{len(d['urunler'])} çeşit · {d['parti_sayisi']} parti",
+                "pay": f"%{tr_sayi_formatla(pay, 1)}",
+                "tutar": (
+                    f"{d['parti_sayisi']} parti"
+                    if fiyat_maskeli
+                    else tr_para_formatla(d["stok_degeri"])
+                ),
+            }
+        )
+
+    # En çok tüketilen ilk 10 malzeme satırları
+    tuketilenler = sorted(
+        [u for u in urun_listesi if u["tuketim_miktari"] > 0],
+        key=lambda x: x["tuketim_miktari"],
+        reverse=True,
+    )[:10]
+    toplam_tuketim_miktari = sum(u["tuketim_miktari"] for u in tuketilenler) or 1.0
+    en_cok_tuketilen_satirlar = []
+    for idx, u in enumerate(tuketilenler):
+        pay = (u["tuketim_miktari"] / toplam_tuketim_miktari) * 100.0
+        tahmini_tutar = (
+            u["tuketim_tutari"]
+            if u["tuketim_tutari"] > 0
+            else u["tuketim_miktari"] * u["son_birim_fiyat"]
+        )
+        en_cok_tuketilen_satirlar.append(
+            {
+                "kaynak": u["ad"],
+                "durum": f"#{idx + 1} Tüketim" if idx < 3 else "Yüksek Devir",
+                "renk": "amber" if idx == 0 else ("green" if idx < 3 else "blue"),
+                "adet": f"{tr_sayi_formatla(u['tuketim_miktari'], 2)} {u['birim']}",
+                "pay": f"%{tr_sayi_formatla(pay, 1)}",
+                "tutar": tr_para_formatla(tahmini_tutar, maskeli=fiyat_maskeli),
+            }
+        )
+
     rozetli_satirlar = []
     for idx, u in enumerate(sirali):
         if idx == 0:
@@ -753,8 +865,8 @@ def analiz_depo_stok_uc_degerleri(
                 "durum": durum,
                 "renk": renk,
                 "adet": f"{tr_sayi_formatla(u['kalan_miktar'], 1)} {u['birim']}",
-                "pay": f"%{tr_sayi_formatla(pay, 1)}",
-                "tutar": tr_para_formatla(u["toplam_stok_degeri"]),
+                "pay": "***" if fiyat_maskeli else f"%{tr_sayi_formatla(pay, 1)}",
+                "tutar": tr_para_formatla(u["toplam_stok_degeri"], maskeli=fiyat_maskeli),
             }
         )
 
@@ -763,8 +875,8 @@ def analiz_depo_stok_uc_degerleri(
             "Ürün Adı": u["ad"],
             "Birim": u["birim"],
             "Kalan Stok": tr_sayi_formatla(u["kalan_miktar"], 2),
-            "Son Birim Fiyat": tr_para_formatla(u["son_birim_fiyat"]),
-            "Toplam Stok Değeri": tr_para_formatla(u["toplam_stok_degeri"]),
+            "Son Birim Fiyat": tr_para_formatla(u["son_birim_fiyat"], maskeli=fiyat_maskeli),
+            "Toplam Stok Değeri": tr_para_formatla(u["toplam_stok_degeri"], maskeli=fiyat_maskeli),
             "Dönem Tüketimi": tr_sayi_formatla(u["tuketim_miktari"], 2),
             "Dönem Firesi": tr_sayi_formatla(u["fire_miktari"], 2),
         }
@@ -780,6 +892,8 @@ def analiz_depo_stok_uc_degerleri(
         "fire_durumu": (fire_max, fire_min),
         "toplam_deger": toplam_depo_degeri,
         "toplam_alim_tutari": kumulatif_alim_tutari,
+        "depo_dagilimi_satirlar": depo_dagilimi_satirlar,
+        "en_cok_tuketilen_satirlar": en_cok_tuketilen_satirlar,
         "rozetli_satirlar": rozetli_satirlar,
         "tablo": tablo,
     }
@@ -806,7 +920,7 @@ def analiz_dagitim_personel_uc_degerleri(
 
     rota_ozet: dict[str, float] = {}
     for r in rota_f:
-        bolge = str(r.get("rota") or r.get("mahalle") or r.get("adres") or "Genel Rota").strip()
+        bolge = str(r.get("rota") or r.get("rota_adi") or r.get("mahalle") or r.get("adres") or "Genel Rota").strip()
         porsiyon = _sayi(r.get("porsiyon") or r.get("kisi_sayisi"), 1.0)
         rota_ozet[bolge] = rota_ozet.get(bolge, 0.0) + porsiyon
     if not rota_ozet:
@@ -893,14 +1007,14 @@ def analiz_dagitim_personel_uc_degerleri(
 
 
 # =========================================================================
-# 5. AYLIK VE YILLIK KARŞILAŞTIRMA HESAPLAMALARI
-#    (mal_alim_ui.py Toplam Alım Tutarı 855.577,71 ₺ ile birebir uyumlu)
+# 5. AYLIK VE YILLIK KARŞILAŞTIRMA HESAPLAMALARI (KALORİ DAHİL)
 # =========================================================================
 def analiz_aylik_yillik_karsilastirma(
     uretim_arsivi: list[dict[str, Any]] | None,
     girisler: list[dict[str, Any]] | None,
     kullanim_loglari: list[dict[str, Any]] | None = None,
     referans_tarih: datetime.date | None = None,
+    fiyat_maskeli: bool = False,
 ) -> dict[str, Any]:
     bugun = referans_tarih or datetime.date.today()
     bu_yil = bugun.year
@@ -916,14 +1030,16 @@ def analiz_aylik_yillik_karsilastirma(
     yillik_ozet: dict[int, dict[str, float]] = {}
 
     def _donem_al(yil: int, ay: int) -> tuple[dict[str, float], dict[str, float]]:
-        a = aylik_ozet.setdefault(
-            (yil, ay),
-            {"porsiyon": 0.0, "uretim_maliyet": 0.0, "uretim_gun": 0.0, "alim_tutar": 0.0, "fire_miktar": 0.0},
-        )
-        y = yillik_ozet.setdefault(
-            yil,
-            {"porsiyon": 0.0, "uretim_maliyet": 0.0, "uretim_gun": 0.0, "alim_tutar": 0.0, "fire_miktar": 0.0},
-        )
+        sablon = {
+            "porsiyon": 0.0,
+            "uretim_maliyet": 0.0,
+            "toplam_kalori": 0.0,
+            "uretim_gun": 0.0,
+            "alim_tutar": 0.0,
+            "fire_miktar": 0.0,
+        }
+        a = aylik_ozet.setdefault((yil, ay), dict(sablon))
+        y = yillik_ozet.setdefault(yil, dict(sablon))
         return a, y
 
     for k in uretim_arsivi or []:
@@ -934,12 +1050,18 @@ def analiz_aylik_yillik_karsilastirma(
         maliyet = _sayi(k.get("toplam_maliyet") or k.get("maliyet"), 0.0)
         if maliyet <= 0 and porsiyon > 0:
             maliyet = _sayi(k.get("kisi_basi_maliyet"), 0.0) * porsiyon
+        kalori = _sayi(k.get("toplam_kalori"), 0.0)
+        if kalori <= 0 and porsiyon > 0:
+            kalori = _sayi(k.get("kisi_basi_kalori") or k.get("kalori"), 0.0) * porsiyon
+
         a, y = _donem_al(t.year, t.month)
         a["porsiyon"] += porsiyon
         a["uretim_maliyet"] += maliyet
+        a["toplam_kalori"] += kalori
         a["uretim_gun"] += 1.0
         y["porsiyon"] += porsiyon
         y["uretim_maliyet"] += maliyet
+        y["toplam_kalori"] += kalori
         y["uretim_gun"] += 1.0
 
     for g in girisler or []:
@@ -962,22 +1084,18 @@ def analiz_aylik_yillik_karsilastirma(
             a["fire_miktar"] += miktar
             y["fire_miktar"] += miktar
 
-    bu_ay_veri = aylik_ozet.get(
-        (bu_yil, bu_ay),
-        {"porsiyon": 0.0, "uretim_maliyet": 0.0, "uretim_gun": 0.0, "alim_tutar": 0.0, "fire_miktar": 0.0},
-    )
-    gecen_ay_veri = aylik_ozet.get(
-        (gecen_ay_yil, gecen_ay),
-        {"porsiyon": 0.0, "uretim_maliyet": 0.0, "uretim_gun": 0.0, "alim_tutar": 0.0, "fire_miktar": 0.0},
-    )
-    bu_yil_veri = yillik_ozet.get(
-        bu_yil,
-        {"porsiyon": 0.0, "uretim_maliyet": 0.0, "uretim_gun": 0.0, "alim_tutar": 0.0, "fire_miktar": 0.0},
-    )
-    gecen_yil_veri = yillik_ozet.get(
-        gecen_yil,
-        {"porsiyon": 0.0, "uretim_maliyet": 0.0, "uretim_gun": 0.0, "alim_tutar": 0.0, "fire_miktar": 0.0},
-    )
+    bos_veri = {
+        "porsiyon": 0.0,
+        "uretim_maliyet": 0.0,
+        "toplam_kalori": 0.0,
+        "uretim_gun": 0.0,
+        "alim_tutar": 0.0,
+        "fire_miktar": 0.0,
+    }
+    bu_ay_veri = aylik_ozet.get((bu_yil, bu_ay), dict(bos_veri))
+    gecen_ay_veri = aylik_ozet.get((gecen_ay_yil, gecen_ay), dict(bos_veri))
+    bu_yil_veri = yillik_ozet.get(bu_yil, dict(bos_veri))
+    gecen_yil_veri = yillik_ozet.get(gecen_yil, dict(bos_veri))
 
     son_12_ay_seri: list[dict[str, Any]] = []
     cur_y, cur_m = bu_yil, bu_ay
@@ -990,28 +1108,32 @@ def analiz_aylik_yillik_karsilastirma(
         else:
             cur_m -= 1
     for y_k, m_k in reversed(gecici_aylar):
-        v = aylik_ozet.get((y_k, m_k), {"porsiyon": 0.0, "uretim_maliyet": 0.0, "alim_tutar": 0.0})
+        v = aylik_ozet.get((y_k, m_k), dict(bos_veri))
         son_12_ay_seri.append(
             {
                 "etiket": f"{AY_ADLARI_TR[m_k][:3]} {str(y_k)[2:]}",
                 "ay_tam": f"{AY_ADLARI_TR[m_k]} {y_k}",
                 "porsiyon": v["porsiyon"],
-                "maliyet": v["uretim_maliyet"],
-                "alim": v["alim_tutar"],
+                "maliyet": 0.0 if fiyat_maskeli else v["uretim_maliyet"],
+                "kalori": v["toplam_kalori"],
+                "alim": 0.0 if fiyat_maskeli else v["alim_tutar"],
             }
         )
 
     aylik_tablo: list[dict[str, Any]] = []
     for (y_k, m_k), v in sorted(aylik_ozet.items(), reverse=True):
         ort_porsiyon = (v["uretim_maliyet"] / v["porsiyon"]) if v["porsiyon"] > 0 else 0.0
+        ort_kalori = (v["toplam_kalori"] / v["porsiyon"]) if v["porsiyon"] > 0 else 0.0
         aylik_tablo.append(
             {
                 "Dönem (Ay/Yıl)": f"{AY_ADLARI_TR[m_k]} {y_k}",
                 "Üretim Kaydı": int(v["uretim_gun"]),
                 "Toplam Porsiyon": tr_sayi_formatla(v["porsiyon"], 0),
-                "Üretim Maliyeti": tr_para_formatla(v["uretim_maliyet"]),
-                "Ort. Porsiyon Maliyeti": tr_para_formatla(ort_porsiyon),
-                "Depo Alım Tutarı": tr_para_formatla(v["alim_tutar"]),
+                "Toplam Kalori (kcal)": tr_sayi_formatla(v["toplam_kalori"], 0),
+                "Ort. Kişi Kalori": f"{tr_sayi_formatla(ort_kalori, 0)} kcal",
+                "Üretim Maliyeti": tr_para_formatla(v["uretim_maliyet"], maskeli=fiyat_maskeli),
+                "Ort. Porsiyon Maliyeti": tr_para_formatla(ort_porsiyon, maskeli=fiyat_maskeli),
+                "Depo Alım Tutarı": tr_para_formatla(v["alim_tutar"], maskeli=fiyat_maskeli),
                 "Fire Miktarı": tr_sayi_formatla(v["fire_miktar"], 1),
             }
         )
@@ -1019,14 +1141,17 @@ def analiz_aylik_yillik_karsilastirma(
     yillik_tablo: list[dict[str, Any]] = []
     for y_k, v in sorted(yillik_ozet.items(), reverse=True):
         ort_porsiyon = (v["uretim_maliyet"] / v["porsiyon"]) if v["porsiyon"] > 0 else 0.0
+        ort_kalori = (v["toplam_kalori"] / v["porsiyon"]) if v["porsiyon"] > 0 else 0.0
         yillik_tablo.append(
             {
                 "Yıl": str(y_k),
                 "Üretim Kaydı": int(v["uretim_gun"]),
                 "Toplam Porsiyon": tr_sayi_formatla(v["porsiyon"], 0),
-                "Yıllık Üretim Maliyeti": tr_para_formatla(v["uretim_maliyet"]),
-                "Ort. Porsiyon Maliyeti": tr_para_formatla(ort_porsiyon),
-                "Yıllık Depo Alımı": tr_para_formatla(v["alim_tutar"]),
+                "Toplam Kalori (kcal)": tr_sayi_formatla(v["toplam_kalori"], 0),
+                "Ort. Kişi Kalori": f"{tr_sayi_formatla(ort_kalori, 0)} kcal",
+                "Yıllık Üretim Maliyeti": tr_para_formatla(v["uretim_maliyet"], maskeli=fiyat_maskeli),
+                "Ort. Porsiyon Maliyeti": tr_para_formatla(ort_porsiyon, maskeli=fiyat_maskeli),
+                "Yıllık Depo Alımı": tr_para_formatla(v["alim_tutar"], maskeli=fiyat_maskeli),
                 "Yıllık Fire": tr_sayi_formatla(v["fire_miktar"], 1),
             }
         )
@@ -1105,6 +1230,7 @@ def _svg_ana_dot_matrix_grafik(
     aktif_renk: str = "#2563eb",
     sutun_sayisi: int = 44,
     satir_sayisi: int = 12,
+    fiyat_maskeli: bool = False,
 ) -> str:
     ham_liste = list(seri[-sutun_sayisi:]) if seri else []
     etiketler = [str(x.get("etiket") or "") for x in ham_liste]
@@ -1132,7 +1258,11 @@ def _svg_ana_dot_matrix_grafik(
         oran = kademe / 3.0
         y_val = ust_tavan * oran
         y_pos = 10 + grafik_h - (oran * grafik_h)
-        etiket_str = tr_kisa_para_formatla(y_val) if para_mi else tr_sayi_formatla(y_val, 0)
+        etiket_str = (
+            tr_kisa_para_formatla(y_val, maskeli=fiyat_maskeli)
+            if para_mi
+            else tr_sayi_formatla(y_val, 0)
+        )
         ogeler.append(
             f'<text x="{sol_bosluk - 10}" y="{y_pos:.1f}" text-anchor="end" '
             f'fill="#64748b" font-size="11" font-family="Plus Jakarta Sans, sans-serif">{html_escape(etiket_str)}</text>'
@@ -1449,34 +1579,11 @@ def operasyonel_analiz_sayfasi(
 ) -> None:
     st.header(f"📊 {sayfa_basligi}")
     st.caption(
-        "Reçete, üretim, depo/stok, dağıtım ve personel modüllerindeki tüm en yüksek / en düşük "
+        "Reçete, üretim, kalori, depo/stok, dağıtım ve personel modüllerindeki tüm en yüksek / en düşük "
         "operasyonel uç değerleri ve aylık/yıllık karşılaştırmaları tek ekranda inceleyin."
     )
 
-    bugun = datetime.date.today()
-    col_donem, col_bas, col_bit = st.columns([1.4, 1, 1])
-    with col_donem:
-        donem_secimi = st.selectbox(
-            "Analiz Dönemi",
-            ["Tüm Zamanlar", "Bugün", "Son 7 Gün", "Bu Ay", "Son 3 Ay", "Özel Tarih Aralığı"],
-            key="analiz_donem_secimi",
-        )
-
-    baslangic: datetime.date | None = None
-    bitis: datetime.date | None = None
-    if donem_secimi == "Bugün":
-        baslangic, bitis = bugun, bugun
-    elif donem_secimi == "Son 7 Gün":
-        baslangic, bitis = bugun - datetime.timedelta(days=7), bugun
-    elif donem_secimi == "Bu Ay":
-        baslangic, bitis = bugun.replace(day=1), bugun
-    elif donem_secimi == "Son 3 Ay":
-        baslangic, bitis = bugun - datetime.timedelta(days=90), bugun
-    elif donem_secimi == "Özel Tarih Aralığı":
-        with col_bas:
-            baslangic = st.date_input("Başlangıç Tarihi", value=bugun.replace(day=1), key="analiz_bas_tarih")
-        with col_bit:
-            bitis = st.date_input("Bitiş Tarihi", value=bugun, key="analiz_bit_tarih")
+    fiyat_maskeli = "Fiyat" in (aktif_k_maskeleri or [])
 
     girisler = st.session_state.get("girisler", [])
     if "yemek_receteleri" not in st.session_state:
@@ -1490,6 +1597,73 @@ def operasyonel_analiz_sayfasi(
     personeller = st.session_state.get("personeller", [])
     personel_izinleri = st.session_state.get("personel_izinleri", [])
 
+    bugun = datetime.date.today()
+    mevcut_yillar = {bugun.year}
+    for kaynak in (girisler, uretim_arsivi, kullanim_loglari, dagitim_loglari, rota_teslimat, arac_seferleri):
+        for kayit in kaynak or []:
+            if isinstance(kayit, dict):
+                t_kayit = _kayit_tarihi_bul(kayit)
+                if t_kayit:
+                    mevcut_yillar.add(t_kayit.year)
+
+    col_donem, col_bas, col_bit = st.columns([1.4, 1, 1])
+    with col_donem:
+        donem_secimi = st.selectbox(
+            "Analiz Dönemi",
+            [
+                "Tüm Zamanlar",
+                "Belirli Yıl / Ay Seçimi",
+                "Bugün",
+                "Son 7 Gün",
+                "Bu Ay",
+                "Son 3 Ay",
+                "Özel Tarih Aralığı",
+            ],
+            key="analiz_donem_secimi",
+        )
+
+    baslangic: datetime.date | None = None
+    bitis: datetime.date | None = None
+    aktif_donem_etiket = donem_secimi
+
+    if donem_secimi == "Bugün":
+        baslangic, bitis = bugun, bugun
+    elif donem_secimi == "Son 7 Gün":
+        baslangic, bitis = bugun - datetime.timedelta(days=7), bugun
+    elif donem_secimi == "Bu Ay":
+        baslangic, bitis = bugun.replace(day=1), bugun
+    elif donem_secimi == "Son 3 Ay":
+        baslangic, bitis = bugun - datetime.timedelta(days=90), bugun
+    elif donem_secimi == "Belirli Yıl / Ay Seçimi":
+        with col_bas:
+            secilen_yil = st.selectbox(
+                "Yıl",
+                sorted(mevcut_yillar, reverse=True),
+                key="analiz_secilen_yil",
+            )
+        with col_bit:
+            secilen_ay = st.selectbox(
+                "Ay",
+                ["Tüm Aylar"] + list(range(1, 13)),
+                format_func=lambda x: "Tüm Aylar" if x == "Tüm Aylar" else AY_ADLARI_TR[int(x)],
+                key="analiz_secilen_ay",
+            )
+        if secilen_ay == "Tüm Aylar":
+            baslangic = datetime.date(int(secilen_yil), 1, 1)
+            bitis = datetime.date(int(secilen_yil), 12, 31)
+            aktif_donem_etiket = f"{secilen_yil} Yılı"
+        else:
+            ay_int = int(secilen_ay)
+            son_gun = calendar.monthrange(int(secilen_yil), ay_int)[1]
+            baslangic = datetime.date(int(secilen_yil), ay_int, 1)
+            bitis = datetime.date(int(secilen_yil), ay_int, son_gun)
+            aktif_donem_etiket = f"{AY_ADLARI_TR[ay_int]} {secilen_yil}"
+    elif donem_secimi == "Özel Tarih Aralığı":
+        with col_bas:
+            baslangic = st.date_input("Başlangıç Tarihi", value=bugun.replace(day=1), key="analiz_bas_tarih")
+        with col_bit:
+            bitis = st.date_input("Bitiş Tarihi", value=bugun, key="analiz_bit_tarih")
+
     son_fiyat_fn = lambda u: en_son_fiyat_fn(girisler, u)
 
     test_gizle = st.session_state.get("analiz_recete_test_gizle", True)
@@ -1498,18 +1672,25 @@ def operasyonel_analiz_sayfasi(
         son_fiyat_saglayici=son_fiyat_fn,
         test_kayitlarini_gizle=test_gizle,
         uretim_arsivi=uretim_arsivi,
+        fiyat_maskeli=fiyat_maskeli,
     )
-    uretim_sonuc = analiz_uretim_uc_degerleri(uretim_arsivi, baslangic, bitis)
-    depo_sonuc = analiz_depo_stok_uc_degerleri(girisler, kullanim_loglari, baslangic, bitis, bugun)
+    uretim_sonuc = analiz_uretim_uc_degerleri(
+        uretim_arsivi, baslangic, bitis, fiyat_maskeli=fiyat_maskeli
+    )
+    depo_sonuc = analiz_depo_stok_uc_degerleri(
+        girisler, kullanim_loglari, baslangic, bitis, bugun, fiyat_maskeli=fiyat_maskeli
+    )
     lojistik_sonuc = analiz_dagitim_personel_uc_degerleri(
         dagitim_loglari, arac_seferleri, rota_teslimat, personeller, personel_izinleri, baslangic, bitis
     )
     donem_karsilastirma = analiz_aylik_yillik_karsilastirma(
-        uretim_arsivi, girisler, kullanim_loglari, referans_tarih=bugun
+        uretim_arsivi, girisler, kullanim_loglari, referans_tarih=bugun, fiyat_maskeli=fiyat_maskeli
     )
 
     toplam_porsiyon = _sayi(uretim_sonuc.get("genel_porsiyon"), 0.0)
     toplam_uretim_maliyet = _sayi(uretim_sonuc.get("genel_maliyet"), 0.0)
+    toplam_kalori = _sayi(uretim_sonuc.get("genel_kalori"), 0.0)
+    ort_kisi_kalori = _sayi(uretim_sonuc.get("ort_kisi_kalori"), 0.0)
     toplam_stok_degeri = _sayi(depo_sonuc.get("toplam_deger"), 0.0)
     gunluk_seri = uretim_sonuc.get("gunluk_seri", [])
     butce_kullanim_yuzdesi = (
@@ -1521,22 +1702,22 @@ def operasyonel_analiz_sayfasi(
     _ust_kpi_kartlari_goster(
         st,
         kart1={
-            "baslik": "Toplam Üretim Hacmi",
-            "rozet": f"↑ {recete_sonuc.get('aktif_recete_sayisi', 0)} Menü",
-            "deger": tr_sayi_formatla(toplam_porsiyon, 0),
-            "alt_metin": f"{donem_secimi} içinde üretilen toplam porsiyon",
+            "baslik": "Toplam Üretim & Kalori",
+            "rozet": f"Ort. {tr_sayi_formatla(ort_kisi_kalori, 0)} kcal",
+            "deger": f"{tr_sayi_formatla(toplam_porsiyon, 0)} Pors.",
+            "alt_metin": f"{aktif_donem_etiket} · Toplam {tr_sayi_formatla(toplam_kalori, 0)} kcal",
             "seri": [g["porsiyon"] for g in gunluk_seri],
         },
         kart2={
             "baslik": "Dönem Üretim Maliyeti",
-            "deger": tr_para_formatla(toplam_uretim_maliyet),
+            "deger": tr_para_formatla(toplam_uretim_maliyet, maskeli=fiyat_maskeli),
             "vurgu": f"{len(uretim_sonuc.get('tablo', []))} çeşit",
             "alt_metin": "yemek üretim harcaması",
             "seri": [g["maliyet"] for g in gunluk_seri],
         },
         kart3={
             "baslik": "Güncel Depo Stok Değeri",
-            "deger": tr_para_formatla(toplam_stok_degeri),
+            "deger": tr_para_formatla(toplam_stok_degeri, maskeli=fiyat_maskeli),
             "alt_metin": f"Tüketim / Stok dengesi: %{tr_sayi_formatla(butce_kullanim_yuzdesi, 0)}",
             "yuzde": butce_kullanim_yuzdesi,
         },
@@ -1551,8 +1732,10 @@ def operasyonel_analiz_sayfasi(
             [
                 "Günlük Üretim Maliyeti (₺)",
                 "Günlük Üretim Porsiyonu",
+                "Günlük Üretilen Kalori (kcal)",
                 "Son 12 Ay Üretim Maliyeti (₺)",
                 "Son 12 Ay Üretim Porsiyonu",
+                "Son 12 Ay Toplam Kalori (kcal)",
                 "Reçete Porsiyon Maliyetleri (₺)",
             ],
             label_visibility="collapsed",
@@ -1560,14 +1743,24 @@ def operasyonel_analiz_sayfasi(
         )
 
     if grafik_metrigi == "Günlük Üretim Maliyeti (₺)":
-        ana_svg = _svg_ana_dot_matrix_grafik(gunluk_seri, "maliyet", para_mi=True, aktif_renk="#2563eb")
+        ana_svg = _svg_ana_dot_matrix_grafik(
+            gunluk_seri, "maliyet", para_mi=True, aktif_renk="#2563eb", fiyat_maskeli=fiyat_maskeli
+        )
         g_aciklama = "Günlük Mutfak Üretim Maliyeti (₺)"
     elif grafik_metrigi == "Günlük Üretim Porsiyonu":
         ana_svg = _svg_ana_dot_matrix_grafik(gunluk_seri, "porsiyon", para_mi=False, aktif_renk="#10b981")
         g_aciklama = "Günlük Üretilen Sıcak Yemek (Porsiyon)"
+    elif grafik_metrigi == "Günlük Üretilen Kalori (kcal)":
+        ana_svg = _svg_ana_dot_matrix_grafik(gunluk_seri, "kalori", para_mi=False, aktif_renk="#f59e0b")
+        g_aciklama = "Günlük Üretilen Toplam Enerji (kcal)"
     elif grafik_metrigi == "Son 12 Ay Üretim Maliyeti (₺)":
         ana_svg = _svg_ana_dot_matrix_grafik(
-            donem_karsilastirma.get("son_12_ay_seri", []), "maliyet", para_mi=True, aktif_renk="#2563eb", sutun_sayisi=24
+            donem_karsilastirma.get("son_12_ay_seri", []),
+            "maliyet",
+            para_mi=True,
+            aktif_renk="#2563eb",
+            sutun_sayisi=24,
+            fiyat_maskeli=fiyat_maskeli,
         )
         g_aciklama = "Aylık Mutfak Üretim Maliyeti Trendi (₺)"
     elif grafik_metrigi == "Son 12 Ay Üretim Porsiyonu":
@@ -1575,8 +1768,15 @@ def operasyonel_analiz_sayfasi(
             donem_karsilastirma.get("son_12_ay_seri", []), "porsiyon", para_mi=False, aktif_renk="#10b981", sutun_sayisi=24
         )
         g_aciklama = "Aylık Üretilen Sıcak Yemek Trendi (Porsiyon)"
+    elif grafik_metrigi == "Son 12 Ay Toplam Kalori (kcal)":
+        ana_svg = _svg_ana_dot_matrix_grafik(
+            donem_karsilastirma.get("son_12_ay_seri", []), "kalori", para_mi=False, aktif_renk="#f59e0b", sutun_sayisi=24
+        )
+        g_aciklama = "Aylık Toplam Kalori Üretim Trendi (kcal)"
     else:
-        ana_svg = _svg_ana_dot_matrix_grafik(recete_sonuc.get("seri", []), "deger", para_mi=True, aktif_renk="#3b82f6")
+        ana_svg = _svg_ana_dot_matrix_grafik(
+            recete_sonuc.get("seri", []), "deger", para_mi=True, aktif_renk="#3b82f6", fiyat_maskeli=fiyat_maskeli
+        )
         g_aciklama = "Reçete Bazlı Porsiyon Maliyet Dağılımı (₺)"
 
     grafik_kutu_html = _html_sikistir(
@@ -1604,8 +1804,8 @@ def operasyonel_analiz_sayfasi(
     sekme_recete, sekme_uretim, sekme_depo, sekme_lojistik, sekme_donem = st.tabs(
         [
             "🍲 Reçete & Yemek Analizi",
-            "🔥 Günlük Üretim Analizi",
-            "📦 Depo & Stok Uç Değerleri",
+            "🔥 Günlük Üretim & Kalori",
+            "📦 Depo, Stok & Tüketim",
             "🚐 Dağıtım, Sefer & Personel",
             "📅 Aylık & Yıllık Karşılaştırma",
         ]
@@ -1714,11 +1914,11 @@ def operasyonel_analiz_sayfasi(
             )
             _ikili_kiyaslama_karti_goster(
                 st,
-                "Günlük Üretim Yoğunluğu",
-                "En Yoğun Üretim Yapılan Gün",
-                uretim_sonuc.get("gunluk_zirve", (None, None))[0],
-                "En Sakin Üretim Yapılan Gün",
-                uretim_sonuc.get("gunluk_zirve", (None, None))[1],
+                "Dönem Toplam Enerji / Kalori Üretimi",
+                "En Yüksek Kalori Üretilen Yemek",
+                uretim_sonuc.get("toplam_kalori", (None, None))[0],
+                "En Düşük Kalori Üretilen Yemek",
+                uretim_sonuc.get("toplam_kalori", (None, None))[1],
             )
         with c2:
             _ikili_kiyaslama_karti_goster(
@@ -1739,18 +1939,18 @@ def operasyonel_analiz_sayfasi(
             )
             _ikili_kiyaslama_karti_goster(
                 st,
-                "Tek Parti / Kazan Ölçeği",
-                "Tek Seferde En Büyük Parti Üretimi",
-                uretim_sonuc.get("parti_olcegi", (None, None))[0],
-                "Tek Seferde En Küçük Parti Üretimi",
-                uretim_sonuc.get("parti_olcegi", (None, None))[1],
+                "Günlük Üretim Yoğunluğu",
+                "En Yoğun Üretim Yapılan Gün",
+                uretim_sonuc.get("gunluk_zirve", (None, None))[0],
+                "En Sakin Üretim Yapılan Gün",
+                uretim_sonuc.get("gunluk_zirve", (None, None))[1],
             )
 
         _rozetli_performans_tablosu_goster(
             st,
-            "Dönemsel Üretim Katkı ve Harcama Tablosu",
+            "Dönemsel Üretim Katkı, Kalori ve Harcama Tablosu",
             uretim_sonuc.get("rozetli_satirlar", []),
-            ("YEMEK ADI", "ÜRETİM DURUMU", "PORSİYON", "ÜRETİM PAYI", "TOPLAM HARCAMA"),
+            ("YEMEK ADI", "ÜRETİM DURUMU", "PORSİYON & KALORİ", "ÜRETİM PAYI", "TOPLAM HARCAMA"),
         )
         if uretim_sonuc.get("tablo"):
             ortak_indirme_alani(
@@ -1814,6 +2014,22 @@ def operasyonel_analiz_sayfasi(
                     depo_sonuc.get("fire_durumu", (None, None))[0],
                     "En Az Fire Kaydı Olan Ürün",
                     depo_sonuc.get("fire_durumu", (None, None))[1],
+                )
+
+            d_col1, d_col2 = st.columns(2)
+            with d_col1:
+                _rozetli_performans_tablosu_goster(
+                    st,
+                    "Depo Bazlı Envanter Dağılımı",
+                    depo_sonuc.get("depo_dagilimi_satirlar", []),
+                    ("DEPO ADI", "SINIF", "ÇEŞİT & PARTİ", "ENVANTER PAYI", "DEPO DEĞERİ"),
+                )
+            with d_col2:
+                _rozetli_performans_tablosu_goster(
+                    st,
+                    f"En Çok Tüketilen İlk 10 Malzeme ({aktif_donem_etiket})",
+                    depo_sonuc.get("en_cok_tuketilen_satirlar", []),
+                    ("MALZEME ADI", "DEVİR", "TÜKETİM MİKTARI", "TÜKETİM PAYI", "TAHMİNİ TUTAR"),
                 )
 
             _rozetli_performans_tablosu_goster(
@@ -1906,14 +2122,25 @@ def operasyonel_analiz_sayfasi(
                 p_metin,
                 p_yon,
             )
+            _, k_metin, k_yon = _yuzde_degisim_hesapla(bu_ay["toplam_kalori"], gecen_ay["toplam_kalori"])
+            _donem_karsilastirma_karti_goster(
+                st,
+                "Aylık Toplam Kalori Üretimi",
+                donem_karsilastirma["bu_ay_etiket"],
+                f"{tr_sayi_formatla(bu_ay['toplam_kalori'], 0)} kcal",
+                donem_karsilastirma["gecen_ay_etiket"],
+                f"{tr_sayi_formatla(gecen_ay['toplam_kalori'], 0)} kcal",
+                k_metin,
+                k_yon,
+            )
             _, a_metin, a_yon = _yuzde_degisim_hesapla(bu_ay["alim_tutar"], gecen_ay["alim_tutar"])
             _donem_karsilastirma_karti_goster(
                 st,
                 "Aylık Depo Mal Alım Tutarı",
                 donem_karsilastirma["bu_ay_etiket"],
-                tr_para_formatla(bu_ay["alim_tutar"]),
+                tr_para_formatla(bu_ay["alim_tutar"], maskeli=fiyat_maskeli),
                 donem_karsilastirma["gecen_ay_etiket"],
-                tr_para_formatla(gecen_ay["alim_tutar"]),
+                tr_para_formatla(gecen_ay["alim_tutar"], maskeli=fiyat_maskeli),
                 a_metin,
                 a_yon,
             )
@@ -1923,9 +2150,9 @@ def operasyonel_analiz_sayfasi(
                 st,
                 "Aylık Mutfak Üretim Maliyeti",
                 donem_karsilastirma["bu_ay_etiket"],
-                tr_para_formatla(bu_ay["uretim_maliyet"]),
+                tr_para_formatla(bu_ay["uretim_maliyet"], maskeli=fiyat_maskeli),
                 donem_karsilastirma["gecen_ay_etiket"],
-                tr_para_formatla(gecen_ay["uretim_maliyet"]),
+                tr_para_formatla(gecen_ay["uretim_maliyet"], maskeli=fiyat_maskeli),
                 m_metin,
                 m_yon,
             )
@@ -1957,14 +2184,25 @@ def operasyonel_analiz_sayfasi(
                 yp_metin,
                 yp_yon,
             )
+            _, yk_metin, yk_yon = _yuzde_degisim_hesapla(bu_yil["toplam_kalori"], gecen_yil["toplam_kalori"])
+            _donem_karsilastirma_karti_goster(
+                st,
+                "Yıllık Toplam Kalori Üretimi",
+                donem_karsilastirma["bu_yil_etiket"],
+                f"{tr_sayi_formatla(bu_yil['toplam_kalori'], 0)} kcal",
+                donem_karsilastirma["gecen_yil_etiket"],
+                f"{tr_sayi_formatla(gecen_yil['toplam_kalori'], 0)} kcal",
+                yk_metin,
+                yk_yon,
+            )
             _, ya_metin, ya_yon = _yuzde_degisim_hesapla(bu_yil["alim_tutar"], gecen_yil["alim_tutar"])
             _donem_karsilastirma_karti_goster(
                 st,
                 "Yıllık Depo Mal Alım Tutarı",
                 donem_karsilastirma["bu_yil_etiket"],
-                tr_para_formatla(bu_yil["alim_tutar"]),
+                tr_para_formatla(bu_yil["alim_tutar"], maskeli=fiyat_maskeli),
                 donem_karsilastirma["gecen_yil_etiket"],
-                tr_para_formatla(gecen_yil["alim_tutar"]),
+                tr_para_formatla(gecen_yil["alim_tutar"], maskeli=fiyat_maskeli),
                 ya_metin,
                 ya_yon,
             )
@@ -1974,9 +2212,9 @@ def operasyonel_analiz_sayfasi(
                 st,
                 "Yıllık Mutfak Üretim Maliyeti",
                 donem_karsilastirma["bu_yil_etiket"],
-                tr_para_formatla(bu_yil["uretim_maliyet"]),
+                tr_para_formatla(bu_yil["uretim_maliyet"], maskeli=fiyat_maskeli),
                 donem_karsilastirma["gecen_yil_etiket"],
-                tr_para_formatla(gecen_yil["uretim_maliyet"]),
+                tr_para_formatla(gecen_yil["uretim_maliyet"], maskeli=fiyat_maskeli),
                 ym_metin,
                 ym_yon,
             )
