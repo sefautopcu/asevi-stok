@@ -22,6 +22,21 @@ KATEGORI_RENKLERI = {
 }
 
 
+def _tr_sayi(deger, ondalik=2):
+    """Sayıyı Türkçe biçimde (binlik nokta, ondalık virgül: ***.***,**) formatlar."""
+    try:
+        sayi = float(deger or 0)
+    except (TypeError, ValueError):
+        sayi = 0.0
+    ham = f"{sayi:,.{ondalik}f}"
+    return ham.replace(",", "_").replace(".", ",").replace("_", ".")
+
+
+def _tr_para(deger, ondalik=2):
+    """Para tutarını Türkçe biçimde (***.***,** ₺) formatlar."""
+    return f"{_tr_sayi(deger, ondalik=ondalik)} ₺"
+
+
 def _sayfa_maskeli_mi(aktif_k_maskeleri):
     """Kullanıcı bazlı sayfa maskeleme / gizleme kontrolünü yapar."""
     if not isinstance(aktif_k_maskeleri, list):
@@ -174,22 +189,22 @@ def tedarikci_rehberi_sayfasi(
     k1, k2, k3, k4 = st.columns(4)
     with k1:
         st.markdown(
-            _kpi_karti_html("🏢", "Toplam Firma", toplam_sayi, "Rehbere kayıtlı tüm tedarikçiler", "#38bdf8"),
+            _kpi_karti_html("🏢", "Toplam Firma", _tr_sayi(toplam_sayi, 0), "Rehbere kayıtlı tüm tedarikçiler", "#38bdf8"),
             unsafe_allow_html=True,
         )
     with k2:
         st.markdown(
-            _kpi_karti_html("✅", "Aktif Tedarikçi", aktif_sayi, "Mal alımında seçilebilir firmalar", "#10b981"),
+            _kpi_karti_html("✅", "Aktif Tedarikçi", _tr_sayi(aktif_sayi, 0), "Mal alımında seçilebilir firmalar", "#10b981"),
             unsafe_allow_html=True,
         )
     with k3:
         st.markdown(
-            _kpi_karti_html("⏸️", "Pasif / Arşiv", pasif_sayi, "Geçici olarak durdurulan firmalar", "#f43f5e"),
+            _kpi_karti_html("⏸️", "Pasif / Arşiv", _tr_sayi(pasif_sayi, 0), "Geçici olarak durdurulan firmalar", "#f43f5e"),
             unsafe_allow_html=True,
         )
     with k4:
         st.markdown(
-            _kpi_karti_html("🗂️", "Tedarik Kategorisi", kategori_sayi, "Aktif çalışılan ürün grupları", "#f59e0b"),
+            _kpi_karti_html("🗂️", "Tedarik Kategorisi", _tr_sayi(kategori_sayi, 0), "Aktif çalışılan ürün grupları", "#f59e0b"),
             unsafe_allow_html=True,
         )
 
@@ -278,7 +293,7 @@ def tedarikci_rehberi_sayfasi(
         if not filtrelenmis:
             st.info("📭 Kriterlere uygun kayıtlı tedarikçi bulunmuyor. 'Yeni Tedarikçi Ekle' sekmesinden firma ekleyebilirsiniz.")
         else:
-            st.caption(f"Gösterilen kayıt sayısı: **{len(filtrelenmis)}** / {toplam_sayi}")
+            st.caption(f"Gösterilen kayıt sayısı: **{_tr_sayi(len(filtrelenmis), 0)}** / {_tr_sayi(toplam_sayi, 0)}")
             if gorunum_tipi == "Kartlar":
                 for kayit in filtrelenmis:
                     st.markdown(_firma_karti_html(kayit), unsafe_allow_html=True)
@@ -454,11 +469,11 @@ def tedarikci_rehberi_sayfasi(
 
             a1, a2, a3 = st.columns(3)
             with a1:
-                st.metric("🧾 Toplam Fatura Sayısı", istatistik["fatura_sayisi"])
+                st.metric("🧾 Toplam Fatura Sayısı", _tr_sayi(istatistik["fatura_sayisi"], 0))
             with a2:
-                st.metric("💰 Toplam Alım Tutarı", f"{istatistik['toplam_tutar']:,.2f} ₺")
+                st.metric("💰 Toplam Alım Tutarı", _tr_para(istatistik["toplam_tutar"]))
             with a3:
-                st.metric("📦 Tedarik Edilen Ürün Çeşidi", len(istatistik["urun_ozeti"]))
+                st.metric("📦 Tedarik Edilen Ürün Çeşidi", _tr_sayi(len(istatistik["urun_ozeti"]), 0))
 
             if not istatistik["urun_ozeti"]:
                 st.info(
@@ -469,10 +484,10 @@ def tedarikci_rehberi_sayfasi(
                 analiz_tablo = [
                     {
                         "Ürün Adı": u["urun"],
-                        "Alım Sayısı": u["alim_sayisi"],
-                        "Toplam Miktar": f"{u['toplam_miktar']:,.2f} {u['birim']}",
-                        "Son Birim Fiyat": f"{u['son_birim_fiyat']:,.2f} ₺",
-                        "Toplam Tutar": f"{u['toplam_tutar']:,.2f} ₺",
+                        "Alım Sayısı": _tr_sayi(u["alim_sayisi"], 0),
+                        "Toplam Miktar": f"{_tr_sayi(u['toplam_miktar'])} {u['birim']}",
+                        "Son Birim Fiyat": _tr_para(u["son_birim_fiyat"]),
+                        "Toplam Tutar": _tr_para(u["toplam_tutar"]),
                         "Son Alım Tarihi": u["son_tarih"] or "-",
                     }
                     for u in istatistik["urun_ozeti"]

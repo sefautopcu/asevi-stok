@@ -97,12 +97,20 @@ def tedarikci_alim_istatistikleri(firma_adi, girisler):
         except (TypeError, ValueError):
             miktar = 0.0
 
-        try:
-            birim_fiyat = float(g.get("birim_fiyat") or g.get("fiyat") or 0)
-        except (TypeError, ValueError):
-            birim_fiyat = 0.0
+        if g.get("birim_fiyat") is not None:
+            try:
+                birim_fiyat = float(g.get("birim_fiyat") or 0)
+                satir_tutar = float(g.get("fiyat") or (miktar * birim_fiyat))
+            except (TypeError, ValueError):
+                birim_fiyat = 0.0
+                satir_tutar = 0.0
+        else:
+            try:
+                birim_fiyat = float(g.get("fiyat") or 0)
+            except (TypeError, ValueError):
+                birim_fiyat = 0.0
+            satir_tutar = miktar * birim_fiyat
 
-        satir_tutar = miktar * birim_fiyat
         toplam_tutar += satir_tutar
 
         urun = str(g.get("urun", "-")).strip().upper()
