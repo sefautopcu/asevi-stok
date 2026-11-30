@@ -1614,48 +1614,84 @@ if not st.session_state.oturum_aktif:
             </section>
             <section class="login-feature-grid">
                 <article class="login-feature-card">
-                    <div class="login-feature-icon" style="width:42px;height:42px;border-radius:12px;background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.38);box-shadow:0 0 16px rgba(16,185,129,0.16);display:inline-flex;align-items:center;justify-content:center;">
-                        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+                    <div>
+                        <div class="login-feature-top">
+                            <div class="login-feature-icon" style="background:rgba(16,185,129,0.14);border-color:rgba(16,185,129,0.38);">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+                            </div>
+                            <span class="login-feature-badge">FIFO &amp; Parti</span>
+                        </div>
+                        <h4>Stok Yönetimi</h4>
+                        <p>Fatura bazlı giriş, anlık kalan bakiye ve kritik eşik uyarıları</p>
                     </div>
-                    <h4>Stok Yönetimi</h4>
-                    <p>Fatura bazlı giriş, anlık kalan, kritik seviye uyarıları</p>
+                    <div class="login-feature-footer">Otomatik SKT &amp; Depo Takibi</div>
                 </article>
                 <article class="login-feature-card">
-                    <div class="login-feature-icon" style="width:42px;height:42px;border-radius:12px;background:rgba(251,191,36,0.14);border:1px solid rgba(251,191,36,0.38);box-shadow:0 0 16px rgba(251,191,36,0.16);display:inline-flex;align-items:center;justify-content:center;">
-                        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16a1 1 0 0 1 1 1v2a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6v-2a1 1 0 0 1 1-1Z"/><path d="M8 7c0-1.5 1-2 1-3.5"/><path d="M12 7c0-1.5 1-2 1-3.5"/><path d="M16 7c0-1.5 1-2 1-3.5"/></svg>
+                    <div>
+                        <div class="login-feature-top">
+                            <div class="login-feature-icon" style="background:rgba(251,191,36,0.14);border-color:rgba(251,191,36,0.38);">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16a1 1 0 0 1 1 1v2a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6v-2a1 1 0 0 1 1-1Z"/><path d="M8 7c0-1.5 1-2 1-3.5"/><path d="M12 7c0-1.5 1-2 1-3.5"/><path d="M16 7c0-1.5 1-2 1-3.5"/></svg>
+                            </div>
+                            <span class="login-feature-badge">BOM &amp; Kalori</span>
+                        </div>
+                        <h4>Yemek Üretimi</h4>
+                        <p>Kişi başı maliyet, kalori hesabı, alerjen uyarısı ve kap etiketi</p>
                     </div>
-                    <h4>Yemek Üretimi</h4>
-                    <p>Kişi başı maliyet, kalori ve porsiyon hesabı</p>
+                    <div class="login-feature-footer">Dinamik Reçete &amp; Üretim Fişi</div>
                 </article>
                 <article class="login-feature-card">
-                    <div class="login-feature-icon" style="width:42px;height:42px;border-radius:12px;background:rgba(244,63,94,0.14);border:1px solid rgba(244,63,94,0.38);box-shadow:0 0 16px rgba(244,63,94,0.16);display:inline-flex;align-items:center;justify-content:center;">
-                        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#f43f5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                    <div>
+                        <div class="login-feature-top">
+                            <div class="login-feature-icon" style="background:rgba(244,63,94,0.14);border-color:rgba(244,63,94,0.38);">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#f43f5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                            </div>
+                            <span class="login-feature-badge">Kayıp Analizi</span>
+                        </div>
+                        <h4>Fire &amp; Zayiat</h4>
+                        <p>Parti bazlı fire tutarı, depolama kaybı ve kök neden analizi</p>
                     </div>
-                    <h4>Fire &amp; Zayiat</h4>
-                    <p>Parti bazlı fire tutarı ve neden analizi</p>
+                    <div class="login-feature-footer">Maliyet Etki &amp; Denetim İzi</div>
                 </article>
                 <article class="login-feature-card">
-                    <div class="login-feature-icon" style="width:42px;height:42px;border-radius:12px;background:rgba(56,189,248,0.14);border:1px solid rgba(56,189,248,0.38);box-shadow:0 0 16px rgba(56,189,248,0.16);display:inline-flex;align-items:center;justify-content:center;">
-                        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M17 17h4v4h-4z"/><path d="M21 14v.01"/></svg>
+                    <div>
+                        <div class="login-feature-top">
+                            <div class="login-feature-icon" style="background:rgba(56,189,248,0.14);border-color:rgba(56,189,248,0.38);">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M17 17h4v4h-4z"/><path d="M21 14v.01"/></svg>
+                            </div>
+                            <span class="login-feature-badge">Anlık Barkod</span>
+                        </div>
+                        <h4>QR Sarfiyat</h4>
+                        <p>Kamera ile hızlı düşüm, açık paket kontrolü ve etiket basımı</p>
                     </div>
-                    <h4>QR Sarfiyat</h4>
-                    <p>QR ile hızlı düşüm ve paket takibi</p>
+                    <div class="login-feature-footer">Tek Dokunuşla Stok Düşümü</div>
                 </article>
                 <article class="login-feature-card">
-                    <div class="login-feature-icon" style="width:42px;height:42px;border-radius:12px;background:rgba(168,85,247,0.14);border:1px solid rgba(168,85,247,0.38);box-shadow:0 0 16px rgba(168,85,247,0.16);display:inline-flex;align-items:center;justify-content:center;">
-                        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#a855f7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                    <div>
+                        <div class="login-feature-top">
+                            <div class="login-feature-icon" style="background:rgba(168,85,247,0.14);border-color:rgba(168,85,247,0.38);">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#a855f7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                            </div>
+                            <span class="login-feature-badge">İK &amp; Rota</span>
+                        </div>
+                        <h4>Personel &amp; Dağıtım</h4>
+                        <p>İzin, mesai süresi, demirbaş zimmeti ve sıcak yemek sefer takibi</p>
                     </div>
-                    <h4>Personel</h4>
-                    <p>İzin, çalışma süresi ve demirbaş zimmet takibi</p>
+                    <div class="login-feature-footer">Hane Teslimat &amp; Araç Kaydı</div>
                 </article>
                 <article class="login-feature-card">
-                    <div class="login-feature-icon" style="width:42px;height:42px;border-radius:12px;background:rgba(52,211,153,0.14);border:1px solid rgba(52,211,153,0.38);box-shadow:0 0 16px rgba(52,211,153,0.16);display:inline-flex;align-items:center;justify-content:center;">
-                        <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                    <div>
+                        <div class="login-feature-top">
+                            <div class="login-feature-icon" style="background:rgba(52,211,153,0.14);border-color:rgba(52,211,153,0.38);">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                            </div>
+                            <span class="login-feature-badge">Otomasyon</span>
+                        </div>
+                        <h4>Raporlama</h4>
+                        <p>Günlük, haftalık ve aylık otomatik e-posta raporları ve KPI analizi</p>
                     </div>
-                    <h4>Raporlama</h4>
-                    <p>Günlük, haftalık ve aylık otomatik e-posta raporları</p>
+                    <div class="login-feature-footer">Excel &amp; PDF Dışa Aktarım</div>
                 </article>
-            </section>
+            </section>            
             """,
             unsafe_allow_html=True,
         )
@@ -1777,35 +1813,70 @@ if not st.session_state.oturum_aktif:
                                 st.error("Çok fazla hatalı deneme! Hesabınız geçici olarak kilitlendi.")
                             else:
                                 st.error(f"Hatalı şifre! Kalan deneme hakkınız: {kalan}")
-            # 5. MİSAFİR GİRİŞİ VE DESTEK BUTONLARI
+            # 5. MİSAFİR GİRİŞİ VE DESTEK BUTONLARI (LÜKS CAM TASARIM)
     with login_right.container(key="login-support"):
-        # Araya şık bir "veya" ayırıcı çizgisi ekleyelim
         st.markdown(
             """
-            <div style='display: flex; align-items: center; margin: 15px 0 25px 0;'>
-                <div style='flex: 1; height: 1px; background-color: rgba(255, 255, 255, 0.1);'></div>
-                <div style='padding: 0 15px; color: #64748b; font-size: 0.85rem;'>veya</div>
-                <div style='flex: 1; height: 1px; background-color: rgba(255, 255, 255, 0.1);'></div>
-            </div>
+            <div class="login-luxury-divider">Alternatif Erişim &amp; Destek</div>
             """,
-            unsafe_allow_html=True
+            unsafe_allow_html=True,
         )
 
-        # Butonları yan yana koymak için 2 sütun oluşturuyoruz
-        col_misafir, col_destek = st.columns(2)
+        col_misafir, col_destek = st.columns(2, gap="medium")
 
         with col_misafir:
             misafir_ayari = st.session_state.kullanicilar.get("misafir", varsayilan_misafir_kaydi())
             if misafir_ayari.get("buton_aktif", True):
-                # Buton metnini kısalttık ki yan yana şık dursun
-                if st.button("👁️ Misafir Girişi", use_container_width=True, type="secondary"):
+                st.markdown(
+                    """
+                    <div class="login-luxury-hint" style="border-left:3px solid #38bdf8;">
+                        <div>
+                            <div style="color:#38bdf8;font-size:0.66rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;">Salt Okunur Önizleme</div>
+                            <div><strong>Misafir Oturumu</strong> · Şifresiz inceleme</div>
+                        </div>
+                        <span style="color:#38bdf8;font-size:0.95rem;">✦</span>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                if st.button("👁️ Misafir Girişi Yap", use_container_width=True, type="secondary", key="btn_luxury_misafir"):
                     giris_logla("misafir", "misafir girişi")
                     oturumu_baslat("misafir")
 
         with col_destek:
-            if st.button("✉️ İletişim", use_container_width=True, type="secondary"):
-                st.info("✉️ İletişim için **sefaunaltopcu@gmail.com** adresini kullanabilirsiniz.")
+            st.markdown(
+                """
+                <div class="login-luxury-hint" style="border-left:3px solid #fbbf24;">
+                    <div>
+                        <div style="color:#fbbf24;font-size:0.66rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;">Sistem &amp; Yetki Desteği</div>
+                        <div><strong>Yönetici İletişim</strong> · Teknik yardım</div>
+                    </div>
+                    <span style="color:#fbbf24;font-size:0.95rem;">✉</span>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            if st.button("✉️ İletişim & Destek", use_container_width=True, type="secondary", key="btn_luxury_iletisim"):
+                st.session_state["login_iletisim_acik"] = not st.session_state.get("login_iletisim_acik", False)
 
+        if st.session_state.get("login_iletisim_acik"):
+            st.markdown(
+                """
+                <div style="margin-top:12px;padding:14px 16px;border-radius:14px;background:linear-gradient(145deg,rgba(15,23,42,0.96) 0%,rgba(30,41,59,0.88) 100%);border:1px solid rgba(251,191,36,0.38);box-shadow:0 12px 30px rgba(0,0,0,0.4);">
+                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+                        <span style="font-size:0.74rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#fbbf24;">Aziziye Aşevi Teknik Destek</span>
+                        <span style="font-size:0.70rem;color:#34d399;font-weight:700;">● Aktif Hat</span>
+                    </div>
+                    <div style="font-size:0.84rem;color:#f8fafc;margin-bottom:4px;">
+                        Hesap talebi, şifre sıfırlama ve teknik destek için e-posta adresi:
+                    </div>
+                    <div style="display:inline-block;padding:6px 12px;border-radius:9px;background:rgba(251,191,36,0.12);border:1px solid rgba(251,191,36,0.35);color:#fde68a;font-family:monospace;font-size:0.86rem;font-weight:700;">
+                        sefaunaltopcu@gmail.com
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
     # Giriş yapılmadıysa kodun devamını (ana sayfayı) durdur.
     st.stop()
 
