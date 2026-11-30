@@ -1,5 +1,6 @@
 # src/tedarikciler_ui.py
 import html
+import re
 import time
 from src.tedarikciler_sql import (
     TEDARIKCI_KATEGORILERI,
@@ -35,6 +36,14 @@ def _tr_sayi(deger, ondalik=2):
 def _tr_para(deger, ondalik=2):
     """Para tutarını Türkçe biçimde (***.***,** ₺) formatlar."""
     return f"{_tr_sayi(deger, ondalik=ondalik)} ₺"
+
+
+def _dosya_adi_temizle(metin):
+    """Dosya adı için güvenli ASCII/alt-çizgi formatı üretir."""
+    tr_map = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")
+    temiz = str(metin or "tedarikci").translate(tr_map).lower()
+    temiz = re.sub(r"[^a-z0-9]+", "_", temiz).strip("_")
+    return temiz[:60] or "tedarikci"
 
 
 def _sayfa_maskeli_mi(aktif_k_maskeleri):
@@ -492,4 +501,35 @@ def tedarikci_rehberi_sayfasi(
                     }
                     for u in istatistik["urun_ozeti"]
                 ]
+
+                rapor_satirlari = list(analiz_tablo) + [
+                    {
+                        "Ürün Adı": "GENEL TOPLAM",
+                        "Alım Sayısı": _tr_sayi(istatistik["fatura_sayisi"], 0),
+                        "Toplam Miktar": f"{_tr_sayi(len(istatistik['urun_ozeti']), 0)} Ürün Çeşidi",
+                        "Son Birim Fiyat": "-",
+                        "Toplam Tutar": _tr_para(istatistik["toplam_tutar"]),
+                        "Son Alım Tarihi": "-",
+                    }
+                ]
+                rapor_baslik = f"Aziziye Aşevi - {secilen_analiz_firma} Ürün Alım & Fiyat Analizi"
+                analiz_excel = tablo_to_excel_bytes(rapor_satirlari, rapor_baslik)
+                analiz_pdf = tablo_to_html_pdf_bytes(rapor_baslik, rapor_satirlari)
+                dosya_koku = f"tedarikci_alim_analizi_{_dosya_adi_temizle(secilen_analiz_firma)}"
+                anahtar_ek = _dosya_adi_temizle(secilen_analiz_firma)
+
+                col_analiz_bilgi, col_analiz_indir = st.columns([1.8, 2.2])
+                with col_analiz_bilgi:
+                    st.markdown("<div style='margin-top: 14px;'></div>", unsafe_allow_html=True)
+                    st.caption(
+                        f"**{html.escape(str(secilen_analiz_firma))}** firmasından alınan ürünlerin Excel veya PDF/HTML raporu:"
+                    )
+                with col_analiz_indir:
+                    ortak_indirme_alani(
+                        analiz_excel,
+                        analiz_pdf,
+                        dosya_koku,
+                        f"tedarikci_analiz_indir_{anahtar_ek}",
+                    )
+
                 ozel_html_tablo_goster(analiz_tablo)
