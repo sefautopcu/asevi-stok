@@ -40,6 +40,28 @@ def _temiz_html(blok: str) -> str:
     return "\n".join(satir.strip() for satir in blok.splitlines() if satir.strip())
 
 
+def _sayi_formatla_tr(deger: float, ondalik: int = 0) -> str:
+    """Sayıyı Türkçe binlik (.) ve ondalık (,) ayıracıyla formatlar."""
+    val = float(deger or 0.0)
+    if ondalik <= 0:
+        return f"{round(val):,}".replace(",", ".")
+    bicim = f"{val:,.{ondalik}f}"
+    tam, kesir = bicim.split(".")
+    return f"{tam.replace(',', '.')},{kesir}"
+
+
+def _miktar_formatla_tr(miktar: float) -> str:
+    """Miktarı gereksiz sıfırlar olmadan Türkçe formatlar (Örn: 90 -> '90', 0.2 -> '0,2')."""
+    val = round(float(miktar or 0.0), 3)
+    if val.is_integer():
+        return f"{int(val):,}".replace(",", ".")
+    metin = f"{val:,.3f}".rstrip("0").rstrip(".")
+    if "." in metin:
+        tam, kesir = metin.split(".")
+        return f"{tam.replace(',', '.')},{kesir}"
+    return metin.replace(",", ".")
+
+
 def _sonraki_recete_kodunu_uret(kayitli_receteler: List[Dict[str, Any]]) -> str:
     """Mevcut REC-XXX kodlarını tarayıp bir sonraki sıradaki kodu (ör. REC-001) üretir."""
     en_buyuk = 0
@@ -157,10 +179,11 @@ def _mutfak_uretim_fisi_html(recete: Dict[str, Any]) -> str:
         brut = float(k.get("miktar", 0) or 0)
         fire = float(k.get("fire_orani", 0) or 0)
         net = round(brut * (1.0 - fire / 100.0), 3)
+        birim_esc = html.escape(str(k.get("birim", "kg")))
         satir_html.append(
             f"<tr><td>{i}</td><td>{html.escape(str(k.get('urun_adi', '-')))}</td>"
-            f"<td>{brut:.3f} {html.escape(str(k.get('birim', 'kg')))}</td>"
-            f"<td>%{fire:.0f}</td><td>{net:.3f} {html.escape(str(k.get('birim', 'kg')))}</td>"
+            f"<td>{_miktar_formatla_tr(brut)} {birim_esc}</td>"
+            f"<td>%{_sayi_formatla_tr(fire)}</td><td>{_miktar_formatla_tr(net)} {birim_esc}</td>"
             f"<td>{html.escape(str(k.get('kaynak', 'STOK')))}</td></tr>"
         )
 
@@ -176,7 +199,7 @@ th{{background:#e2e8f0}}
 .box{{margin-top:14px;padding:10px;border:1px solid #cbd5e1;background:#f8fafc;font-size:13px}}
 </style></head><body onload="window.print()">
 <h1>AZİZİYE AŞEVİ — MUTFAK ÜRETİM REÇETE FİŞİ</h1>
-<div class="meta"><strong>Reçete:</strong> {kod} • {ad} ({kat}) | <strong>Revizyon:</strong> Rev:{rev_no:02d} | <strong>Standart:</strong> {porsiyon:.0f} Porsiyon | <strong>Tarih:</strong> {tarih}</div>
+<div class="meta"><strong>Reçete:</strong> {kod} • {ad} ({kat}) | <strong>Revizyon:</strong> Rev:{rev_no:02d} | <strong>Standart:</strong> {_sayi_formatla_tr(porsiyon)} Porsiyon | <strong>Tarih:</strong> {tarih}</div>
 <table><thead><tr><th>#</th><th>Malzeme</th><th>Brüt Miktar</th><th>Fire</th><th>Net Miktar</th><th>Kaynak</th></tr></thead>
 <tbody>{''.join(satir_html)}</tbody></table>
 <div class="box"><strong>Hazırlık &amp; Pişirme Talimatı:</strong> {notlar}<br><br>
@@ -208,7 +231,7 @@ body{{font-family:Arial,sans-serif;padding:20px}}
 <div class="baslik">AZİZİYE AŞEVİ • SICAK YEMEK DAĞITIM ETİKETİ</div>
 <div class="yemek">{ad} ({kod})</div>
 <div class="satir"><strong>Üretim Tarihi:</strong> {tarih} (Aynı gün tüketiniz)</div>
-<div class="satir"><strong>1 Porsiyon Enerji:</strong> {kalori:.1f} kcal | <strong>Net Gramaj:</strong> {gram:.0f} g</div>
+<div class="satir"><strong>1 Porsiyon Enerji:</strong> {_sayi_formatla_tr(kalori, 1)} kcal | <strong>Net Gramaj:</strong> {_sayi_formatla_tr(gram)} g</div>
 <div class="alerjen">⚠️ ALERJEN UYARISI: {html.escape(alerjenler)}</div>
 </div></body></html>"""
 
@@ -234,9 +257,9 @@ def _recete_ozet_rozeti_goster(
     alerjenler = list(recete.get("alerjenler") or [])
     kilitli_mi = bool(recete.get("maliyet_kilidi", False))
 
-    kalori_metni = "🔒 Gizli" if kalori_gizli else f"{kalori_porsiyon:.1f} kcal"
-    maliyet_metni = "🔒 Gizli" if maliyet_gizli else f"{maliyet_porsiyon:.2f} TL{' 🔒' if kilitli_mi else ''}"
-    gram_metni = f"{gram_porsiyon:.0f} g" if gram_porsiyon > 0 else "-"
+    kalori_metni = "🔒 Gizli" if kalori_gizli else f"{_sayi_formatla_tr(kalori_porsiyon, 1)} kcal"
+    maliyet_metni = "🔒 Gizli" if maliyet_gizli else f"{_sayi_formatla_tr(maliyet_porsiyon, 2)} TL{' 🔒' if kilitli_mi else ''}"
+    gram_metni = f"{_sayi_formatla_tr(gram_porsiyon)} g" if gram_porsiyon > 0 else "-"
 
     durum_renk, durum_bg = _durum_rozeti_stili(durum)
     rozet = ikon_rozeti_html("mutfak", renk=durum_renk, boyut=38)
@@ -263,7 +286,7 @@ def _recete_ozet_rozeti_goster(
             </div>
         </div>
         <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:0.83rem;color:#cbd5e1;">
-            <span>Porsiyon: <strong style="color:#f8fafc;">{porsiyon:.0f}</strong></span>
+            <span>Porsiyon: <strong style="color:#f8fafc;">{_sayi_formatla_tr(porsiyon)}</strong></span>
             <span>Net Gramaj: <strong style="color:#38bdf8;">{gram_metni}</strong></span>
             <span>Kalori/Pors: <strong style="color:#10b981;">{kalori_metni}</strong></span>
             <span>Maliyet/Pors: <strong style="color:#fbbf24;">{maliyet_metni}</strong></span>
@@ -413,22 +436,22 @@ def yemek_receteleri_sayfasi(
             (
                 "rapor",
                 "Editör Canlı Kalori",
-                "🔒 Gizli" if kalori_gizli else f"{canli_ozet['toplam_kalori']:.0f} kcal",
-                "🔒 Gizli" if kalori_gizli else f"Porsiyon başı: {canli_ozet['porsiyon_basi_kalori']:.1f} kcal",
+                "🔒 Gizli" if kalori_gizli else f"{_sayi_formatla_tr(canli_ozet['toplam_kalori'])} kcal",
+                "🔒 Gizli" if kalori_gizli else f"Porsiyon başı: {_sayi_formatla_tr(canli_ozet['porsiyon_basi_kalori'], 1)} kcal",
                 "#38bdf8",
             ),
             (
                 "para",
                 "Editör Canlı Maliyet",
-                "🔒 Gizli" if maliyet_gizli else f"{canli_ozet['toplam_maliyet']:.2f} TL",
-                "🔒 Gizli" if maliyet_gizli else f"Porsiyon başı: {canli_ozet['porsiyon_basi_maliyet']:.2f} TL",
+                "🔒 Gizli" if maliyet_gizli else f"{_sayi_formatla_tr(canli_ozet['toplam_maliyet'], 2)} TL",
+                "🔒 Gizli" if maliyet_gizli else f"Porsiyon başı: {_sayi_formatla_tr(canli_ozet['porsiyon_basi_maliyet'], 2)} TL",
                 "#f59e0b",
             ),
             (
                 "stok",
                 "Porsiyon Net Gramaj",
-                f"{canli_ozet['porsiyon_basi_gram']:.0f} g",
-                f"Fire sonrası toplam: {canli_ozet['toplam_net_gram'] / 1000.0:.2f} kg",
+                f"{_sayi_formatla_tr(canli_ozet['porsiyon_basi_gram'])} g",
+                f"Fire sonrası toplam: {_miktar_formatla_tr(canli_ozet['toplam_net_gram'] / 1000.0)} kg",
                 "#a855f7",
             ),
         ],
@@ -469,7 +492,7 @@ def yemek_receteleri_sayfasi(
     if st.session_state.get("bom_satin_alma_uyari"):
         talepler = st.session_state.pop("bom_satin_alma_uyari")
         talep_metni = ", ".join(
-            f"{t['urun_adi']} ({t['talep_miktari']} {t['birim']})" for t in talepler
+            f"{t['urun_adi']} ({_miktar_formatla_tr(t['talep_miktari'])} {t['birim']})" for t in talepler
         )
         st.warning(f"🛒 Satın Alma Talebi Oluşturuldu: {talep_metni}")
 
@@ -860,9 +883,9 @@ def yemek_receteleri_sayfasi(
                             temiz_kalemler.append(
                                 {
                                     "Malzeme Adı": k.get("urun_adi", "-"),
-                                    "Brüt Miktar": round(brut, 3),
+                                    "Brüt Miktar": _miktar_formatla_tr(brut),
                                     "Fire (%)": f"%{fire:.0f}",
-                                    "Net Miktar": net,
+                                    "Net Miktar": _miktar_formatla_tr(net),
                                     "Birim": k.get("birim", "kg"),
                                     "Kaynak": k.get("kaynak", "STOK"),
                                 }
@@ -875,9 +898,9 @@ def yemek_receteleri_sayfasi(
                                 "Revizyon": f"Rev: {int(rv.get('revizyon_no', 1)):02d}",
                                 "Tarih": str(rv.get("tarih", "-"))[:19],
                                 "Yemek Adı": rv.get("yemek_adi", "-"),
-                                "Porsiyon": rv.get("porsiyon_sayisi", 100),
-                                "Toplam Maliyet": "🔒 Gizli" if maliyet_gizli else f"{float(rv.get('toplam_maliyet', 0)):.2f} TL",
-                                "Toplam Kalori": "🔒 Gizli" if kalori_gizli else f"{float(rv.get('toplam_kalori', 0)):.0f} kcal",
+                                "Porsiyon": _sayi_formatla_tr(rv.get("porsiyon_sayisi", 100)),
+                                "Toplam Maliyet": "🔒 Gizli" if maliyet_gizli else f"{_sayi_formatla_tr(rv.get('toplam_maliyet', 0), 2)} TL",
+                                "Toplam Kalori": "🔒 Gizli" if kalori_gizli else f"{_sayi_formatla_tr(rv.get('toplam_kalori', 0))} kcal",
                                 "Durum": rv.get("durum", "Arşivlendi (Eski Sürüm)"),
                             }
                             for rv in reversed(rev_gecmisi)

@@ -29,6 +29,28 @@ MENU_KISIM_ETIKETLERI = {
 _TASLAK_DOSYA_YOLU = Path("data/aktif_uretim_taslagi.json")
 
 
+def _sayi_formatla_tr(deger: float, ondalik: int = 0) -> str:
+    """Sayıyı Türkçe binlik (.) ve ondalık (,) ayıracıyla formatlar (Örn: 90.000 veya 1.080,5)."""
+    val = float(deger or 0.0)
+    if ondalik <= 0:
+        return f"{round(val):,}".replace(",", ".")
+    bicim = f"{val:,.{ondalik}f}"
+    tam, kesir = bicim.split(".")
+    return f"{tam.replace(',', '.')},{kesir}"
+
+
+def _miktar_formatla_tr(miktar: float) -> str:
+    """Miktarı gereksiz sıfırlar olmadan Türkçe formatlar (Örn: 90 -> '90', 0.2 -> '0,2', 1250.5 -> '1.250,5')."""
+    val = round(float(miktar or 0.0), 3)
+    if val.is_integer():
+        return f"{int(val):,}".replace(",", ".")
+    metin = f"{val:,.3f}".rstrip("0").rstrip(".")
+    if "." in metin:
+        tam, kesir = metin.split(".")
+        return f"{tam.replace(',', '.')},{kesir}"
+    return metin.replace(",", ".")
+
+
 def _uretim_taslagini_kaydet(st) -> None:
     """F5 sonrası kaybı önlemek için aktif sepeti ve menü taslağını diske yazar."""
     try:
@@ -99,8 +121,8 @@ def _bolum_chip_goster(st, bolum_anahtari: str, chip_bilgi: dict) -> bool:
             f"<div style='display:flex;align-items:center;justify-content:space-between;gap:8px;"
             f"background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.45);"
             f"border-radius:10px;padding:6px 12px;margin-top:4px;font-size:0.78rem;color:#ecfdf5;'>"
-            f"<span>🍲 <strong>{kod}</strong> • {ad} <strong>({pors} Pors)</strong></span>"
-            f"<span style='color:#6ee7b7;white-space:nowrap;'>{para_formatla_tr(maliyet)} • {kalori:,.0f} kcal</span>"
+            f"<span>🍲 <strong>{kod}</strong> • {ad} <strong>({_sayi_formatla_tr(pors)} Pors)</strong></span>"
+            f"<span style='color:#6ee7b7;white-space:nowrap;'>{para_formatla_tr(maliyet)} • {_sayi_formatla_tr(kalori)} kcal</span>"
             f"</div>",
             unsafe_allow_html=True,
         )
@@ -165,7 +187,7 @@ def _receteyi_bolume_uygula(
             continue
 
         if kaynak in ("SIFIR MALİYET", "SIFIR_MALIYET") and u_key not in stok_haritasi:
-            sifir_maliyet_notlar.append(f"{u_ad} ({miktar} {k.get('birim', '')})")
+            sifir_maliyet_notlar.append(f"{u_ad} ({_miktar_formatla_tr(miktar)} {k.get('birim', '')})")
             continue
 
         mevcut_stok = stok_haritasi.get(u_key, 0.0)
@@ -188,7 +210,7 @@ def _receteyi_bolume_uygula(
             eklenen_sayisi += 1
         else:
             eksik_uyarilar.append(
-                f"{u_ad}: Gerekli {miktar} {k.get('birim', '')}, Depoda kalan {kullanilabilir:.2f}"
+                f"{u_ad}: Gerekli {_miktar_formatla_tr(miktar)} {k.get('birim', '')}, Depoda kalan {_miktar_formatla_tr(kullanilabilir)}"
             )
 
     oran = float(hedef_porsiyon) / baz_porsiyon if baz_porsiyon > 0 else 1.0
@@ -257,8 +279,8 @@ def _uretim_kaydi_fisi_html(uretim_kaydi: dict) -> str:
         kalori = float(m.get("kalori", 0) or 0)
         tutar = float(m.get("tutar", 0) or 0)
         satirlar.append(
-            f"<tr><td>{idx}</td><td>{urun}</td><td>{miktar:.3f} {birim}</td>"
-            f"<td>{kalori:,.0f} kcal</td><td>{html.escape(para_formatla_tr(tutar))}</td></tr>"
+            f"<tr><td>{idx}</td><td>{urun}</td><td>{_miktar_formatla_tr(miktar)} {birim}</td>"
+            f"<td>{_sayi_formatla_tr(kalori)} kcal</td><td>{html.escape(para_formatla_tr(tutar))}</td></tr>"
         )
     if not satirlar:
         satirlar.append("<tr><td colspan='5'>Malzeme kaydı bulunmuyor.</td></tr>")
@@ -280,7 +302,7 @@ th{{background:#e2e8f0;font-weight:700}}
 <div class="meta">
   <strong>İşlem No:</strong> {uretim_id} &nbsp;|&nbsp;
   <strong>Tarih / Saat:</strong> {tarih_zaman} &nbsp;|&nbsp;
-  <strong>Kişi Sayısı:</strong> {kisi:,} Porsiyon &nbsp;|&nbsp;
+  <strong>Kişi Sayısı:</strong> {_sayi_formatla_tr(kisi)} Porsiyon &nbsp;|&nbsp;
   <strong>Şahit Numune:</strong> {numune} &nbsp;|&nbsp;
   <strong>İşlemi Yapan:</strong> {islem_yapan}
 </div>
@@ -291,7 +313,7 @@ th{{background:#e2e8f0;font-weight:700}}
 </table>
 <div class="summary-box">
   <strong>Toplam Maliyet:</strong> {html.escape(para_formatla_tr(toplam_maliyet))} (Kişi Başı: {html.escape(para_formatla_tr(kisi_basi_maliyet))})<br>
-  <strong>Toplam Enerji:</strong> {toplam_kalori:,.0f} kcal (1 Porsiyon: {kisi_basi_kalori:,.1f} kcal)
+  <strong>Toplam Enerji:</strong> {_sayi_formatla_tr(toplam_kalori)} kcal (1 Porsiyon: {_sayi_formatla_tr(kisi_basi_kalori, 1)} kcal)
   <div class="alerjen-band">🩺 Alerjen Uyarıları: {html.escape(alerjen_metni)}</div>
 </div>
 </body></html>"""
@@ -355,8 +377,8 @@ body{{font-family:Arial,sans-serif;padding:20px;background:#fff;color:#0f172a}}
   <div class="yemek">{yemek_adi}</div>
   {menu_detay_blogu}
   <div class="satir"><strong>Üretim Tarihi:</strong> {tarih} (Aynı gün tüketiniz)</div>
-  <div class="satir"><strong>Üretim Kodu:</strong> {uretim_id} &nbsp;|&nbsp; <strong>Kapasite:</strong> {kisi:,} Kişi</div>
-  <div class="satir"><strong>1 Porsiyon Enerji:</strong> {kisi_basi_kalori:.1f} kcal</div>
+  <div class="satir"><strong>Üretim Kodu:</strong> {uretim_id} &nbsp;|&nbsp; <strong>Kapasite:</strong> {_sayi_formatla_tr(kisi)} Kişi</div>
+  <div class="satir"><strong>1 Porsiyon Enerji:</strong> {_sayi_formatla_tr(kisi_basi_kalori, 1)} kcal</div>
   <div class="alerjen">⚠️ ALERJEN UYARISI: {html.escape(alerjen_metni)}</div>
 </div>
 </body></html>"""
@@ -406,7 +428,7 @@ def gunluk_yemek_uretim_sayfasi(
         st,
         [
             ("mutfak", "Kayıtlı Menü Üretimi", toplam_uretim_sayisi, "Arşivdeki toplam yemek üretim kaydı", "#10b981"),
-            ("kullanici", "Toplam Porsiyon", f"{toplam_porsiyon:,}", "Hizmet verilen toplam kişi sayısı", "#38bdf8"),
+            ("kullanici", "Toplam Porsiyon", _sayi_formatla_tr(toplam_porsiyon), "Hizmet verilen toplam kişi sayısı", "#38bdf8"),
             ("para", "Toplam Üretim Maliyeti", para_formatla_tr(toplam_uretim_maliyeti), "Arşivlenen üretimlerin malzeme tutarı", "#f59e0b"),
             ("liste", "Aktif Sepet Kalemi", len(sepet_liste), "Planlanan menüdeki malzeme adedi", "#a855f7"),
         ],
@@ -839,7 +861,7 @@ def gunluk_yemek_uretim_sayfasi(
                                 max(mevcut_miktar, 0.0), max_input
                             )
                             kullanilacak_miktar = st.number_input(
-                                f"Miktar (Stok: {stok_max})",
+                                f"Miktar (Stok: {_miktar_formatla_tr(stok_max)})",
                                 min_value=0.0,
                                 max_value=max_input,
                                 step=0.1,
@@ -915,12 +937,12 @@ def gunluk_yemek_uretim_sayfasi(
 
                                         acik_paketler = [(p_id, p_kg) for p_id, p_kg in ilgili_g.get("paket_durumlari", {}).items() if p_kg > 0 and p_kg < paket_miktari]
                                         if acik_paketler and acik_paketler[0][0] != qr_okunan_id:
-                                            st.warning(f"⚠️ **AÇIK PAKET UYARISI:** Bu ürüne ait açık bir paket var! ({acik_paketler[0][0]} - Kalan: {acik_paketler[0][1]} {ilgili_g.get('birim')}). Önce onu kullanmalısınız!")
+                                            st.warning(f"⚠️ **AÇIK PAKET UYARISI:** Bu ürüne ait açık bir paket var! ({acik_paketler[0][0]} - Kalan: {_miktar_formatla_tr(acik_paketler[0][1])} {ilgili_g.get('birim')}). Önce onu kullanmalısınız!")
 
                                         if kalan_paket <= 0:
                                             st.error("❌ Bu paket tamamen tükenmiş! Lütfen başka bir paket okutun.")
                                         else:
-                                            st.info(f"**Paket:** {qr_okunan_id} | **Kalan:** {kalan_paket} {ilgili_g.get('birim')}")
+                                            st.info(f"**Paket:** {qr_okunan_id} | **Kalan:** {_miktar_formatla_tr(kalan_paket)} {ilgili_g.get('birim')}")
                                             secilen_urun = urun_adi
                                             secilen_paket_id = qr_okunan_id
                                             secilen_fatura_id = ana_id
@@ -966,7 +988,7 @@ def gunluk_yemek_uretim_sayfasi(
                                                     st.rerun()
                                     else:
                                         toplam_kalan = float(ilgili_g.get("kalan", 0))
-                                        st.info(f"**Dökme Ürün** | **Toplam Stok:** {toplam_kalan} {ilgili_g.get('birim')}")
+                                        st.info(f"**Dökme Ürün** | **Toplam Stok:** {_miktar_formatla_tr(toplam_kalan)} {ilgili_g.get('birim')}")
                                         secilen_urun = urun_adi
                                         max_acceptable_dokme = min(
                                             max(float(toplam_kalan), 0.0), 1_000_000.0
@@ -1083,11 +1105,11 @@ def gunluk_yemek_uretim_sayfasi(
                             </div>
                             <div style="background:rgba(15,23,42,0.55);padding:8px 10px;border-radius:8px;">
                                 <div style="font-size:0.72rem;color:#94a3b8;">Toplam Plan Kalori</div>
-                                <strong style="font-size:1.0rem;color:#10b981;">{anlik_sepet_kalori:,.0f} kcal</strong>
+                                <strong style="font-size:1.0rem;color:#10b981;">{_sayi_formatla_tr(anlik_sepet_kalori)} kcal</strong>
                             </div>
                             <div style="background:rgba(15,23,42,0.55);padding:8px 10px;border-radius:8px;">
                                 <div style="font-size:0.72rem;color:#94a3b8;">Kişi Başı Kalori</div>
-                                <strong style="font-size:1.0rem;color:#10b981;">{kisi_basi_plan_kalori:,.0f} kcal</strong>
+                                <strong style="font-size:1.0rem;color:#10b981;">{_sayi_formatla_tr(kisi_basi_plan_kalori)} kcal</strong>
                             </div>
                         </div>
                         <div style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.2);">
@@ -1148,9 +1170,9 @@ def gunluk_yemek_uretim_sayfasi(
                         c_item_bilgi, c_item_sil = st.columns([4.5, 0.9])
                         with c_item_bilgi:
                             st.markdown(
-                                f"**• {urun}** — `{istenen} {birim}` • **{para_formatla_tr(item_maliyeti)}**"
+                                f"**• {urun}** — `{_miktar_formatla_tr(istenen)} {birim}` • **{para_formatla_tr(item_maliyeti)}**"
                             )
-                            st.caption(f"Birim: {para_formatla_tr(son_birim_f)} | Kalori: {item_kalorisi:,.0f} kcal")
+                            st.caption(f"Birim: {para_formatla_tr(son_birim_f)} | Kalori: {_sayi_formatla_tr(item_kalorisi)} kcal")
                         with c_item_sil:
                             if not salt_okunur_modu:
                                 if st.button("❌", key=f"sil_item_{idx}"):
@@ -1158,7 +1180,7 @@ def gunluk_yemek_uretim_sayfasi(
 
                         excel_sepet_liste.append({
                             "Malzeme": urun,
-                            "Miktar": f"{istenen} {birim}",
+                            "Miktar": f"{_miktar_formatla_tr(istenen)} {birim}",
                             "Maliyet (TL)": round(item_maliyeti, 2),
                             "Kalori (kcal)": round(item_kalorisi, 2),
                         })
@@ -1563,12 +1585,12 @@ def gunluk_yemek_uretim_sayfasi(
                                 "Tatlı / Meyve / Yoğurt": u_kayit.get("menu_tatli_meyve_yogurt", "-"),
                                 "Kişi Sayısı": u_kayit.get("kisi_sayisi", "-"),
                                 "Numune Durumu": u_kayit.get("numune_durumu", "-"),
-                                "Kullanılan Malzeme": f"{m.get('urun', '-')} ({m.get('miktar', '-')} {m.get('birim', '')})".strip(),
+                                "Kullanılan Malzeme": f"{m.get('urun', '-')} ({_miktar_formatla_tr(m.get('miktar', 0))} {m.get('birim', '')})".strip(),
                                 "Malzeme Maliyeti": para_formatla_tr(m.get("tutar", 0)),
                                 "Menü Toplam Maliyeti": para_formatla_tr(toplam_maliyet_degeri),
                                 "Kişi Başı Maliyet": para_formatla_tr(kisi_basi_maliyet),
-                                "Menü Toplam Kalorisi": f"{toplam_kalori_degeri:,.0f} kcal",
-                                "Kişi Başı Kalori": f"{kisi_basi_kalori_degeri:,.0f} kcal",
+                                "Menü Toplam Kalorisi": f"{_sayi_formatla_tr(toplam_kalori_degeri)} kcal",
+                                "Kişi Başı Kalori": f"{_sayi_formatla_tr(kisi_basi_kalori_degeri)} kcal",
                                 "İşlemi Yapan": u_kayit.get("islem_yapan", "-"),
                             })
                             excel_arsiv_listesi.append({
@@ -1579,7 +1601,7 @@ def gunluk_yemek_uretim_sayfasi(
                                 "Tatlı / Meyve / Yoğurt": u_kayit.get("menu_tatli_meyve_yogurt", "-"),
                                 "Kişi Sayısı": u_kayit.get("kisi_sayisi", "-"),
                                 "Numune Durumu": u_kayit.get("numune_durumu", "-"),
-                                "Kullanılan Malzeme": f"{m.get('urun', '-')} ({m.get('miktar', '-')} {m.get('birim', '')})".strip(),
+                                "Kullanılan Malzeme": f"{m.get('urun', '-')} ({_miktar_formatla_tr(m.get('miktar', 0))} {m.get('birim', '')})".strip(),
                                 "Malzeme Maliyeti (TL)": round(m.get("tutar", 0), 2),
                                 "Menü Toplam Maliyeti (TL)": round(toplam_maliyet_degeri, 2),
                                 "Kişi Başı Maliyet (TL)": round(kisi_basi_maliyet, 2),
