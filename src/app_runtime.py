@@ -548,6 +548,9 @@ SAYFA_VARSAYILAN_BASLIKLARI = {
     "Kullanım Takibi": "📈 Tüm Sistem Kullanım Logları ve Hareket Arşivi",
     "Denetim İzi (Audit Log)": "🕵️ Gelişmiş Denetim İzi (Audit Log) ve İşlem Geçmişi",
     "Kritik Uyarı Merkezi & Sabah Brifingi": "🌅 Kritik Uyarı Merkezi ve Günlük Sabah Brifingi",
+    "Operasyonel Analiz ve Uç Değer Raporları": (
+        "📊 Operasyonel Analiz ve Uç Değer Raporları"
+    ),
     "Kapsamlı Envanter ve Hareket Raporu": (
         "📋 Kapsamlı Envanter ve Hareket Raporu"
     ),
@@ -1478,6 +1481,7 @@ gecerli_menuler = [
     "Kullanım Takibi",
     "Denetim İzi (Audit Log)",
     "Kritik Uyarı Merkezi & Sabah Brifingi",
+    "Operasyonel Analiz ve Uç Değer Raporları",
     "Kapsamlı Envanter ve Hareket Raporu",
     "Depo Yönetimi",
     "Demirbaş Yönetimi",
@@ -1938,6 +1942,7 @@ menu_gruplari = {
         ("Personel & Çalışma Süresi Takibi", str(len(st.session_state.personeller))),
     ],    
     "📈 Raporlama & Analiz": [
+        ("Operasyonel Analiz ve Uç Değer Raporları", ""),
         ("Kullanım Takibi", ""),
         ("Denetim İzi (Audit Log)", str(len(st.session_state.denetim_izi))),
         ("Kritik Uyarı Merkezi & Sabah Brifingi", str(len([u for u in st.session_state.get("sabah_brifingi_uyarilari", []) if isinstance(u, dict) and str(u.get("durum") or "Aktif") != "Okundu"]))),
@@ -2431,6 +2436,20 @@ elif menu == "Personel & Çalışma Süresi Takibi":
         personel_izinlerini_kaydet, yeni_id_uret, simdi_tr_str, silme_onay_kutusu,
         net_calisma_gunu_hesapla, tablo_to_excel_bytes, tablo_to_html_pdf_bytes,
         ortak_indirme_alani, ozel_html_tablo_goster, supabase_veri_kaydet,
+    )
+elif menu == "Operasyonel Analiz ve Uç Değer Raporları":
+    from src.operasyonel_analiz_ui import operasyonel_analiz_sayfasi
+    operasyonel_analiz_sayfasi(
+        st,
+        misafir_modu,
+        aktif_k_maskeleri,
+        yemek_receteleri_listesini_yukle,
+        en_son_urun_birim_fiyati,
+        tablo_to_excel_bytes,
+        tablo_to_html_pdf_bytes,
+        ortak_indirme_alani,
+        ozel_html_tablo_goster,
+        sayfa_basligi=_sayfa_baslik_metni,
     )
 elif menu == "Kullanım Takibi":
     kullanim_takibi_sayfasi(

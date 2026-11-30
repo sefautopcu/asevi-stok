@@ -11,6 +11,8 @@ from src.ui_kartlar import (
     sayfa_ust_banner_goster,
 )
 from src.yemek_receteleri_sql import (
+    ALERJEN_SOZLUGU,
+    alerjenleri_otomatik_tespit_et,
     recete_kalemlerini_olcekle,
     yemek_receteleri_sql_oku,
 )
@@ -40,6 +42,7 @@ def _uretim_taslagini_kaydet(st) -> None:
             "menu_yardimci_yemek": st.session_state.get("menu_yardimci_yemek_input", ""),
             "menu_corba": st.session_state.get("menu_corba_input", ""),
             "menu_tatli": st.session_state.get("menu_tatli_input", ""),
+            "uretim_manuel_alerjenler": st.session_state.get("uretim_manuel_alerjenler", []),
         }
         _TASLAK_DOSYA_YOLU.write_text(json.dumps(veri, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception:
@@ -71,6 +74,8 @@ def _uretim_taslagini_yukle(st) -> None:
                 ]:
                     if veri.get(anahtar) and not st.session_state.get(input_key):
                         st.session_state[input_key] = veri[anahtar]
+                if veri.get("uretim_manuel_alerjenler") and not st.session_state.get("uretim_manuel_alerjenler"):
+                    st.session_state["uretim_manuel_alerjenler"] = veri["uretim_manuel_alerjenler"]
     except Exception:
         pass
 
@@ -206,6 +211,157 @@ def _receteyi_bolume_uygula(
     _uretim_taslagini_kaydet(st)
 
 
+def _uretim_kaydi_fisi_html(uretim_kaydi: dict) -> str:
+    """Günlük yemek üretim kaydı için yazdırılabilir A4 Mutfak Üretim Fişi HTML çıktısı üretir."""
+    uretim_id = html.escape(str(uretim_kaydi.get("uretim_id") or "-"))
+    tarih_zaman = html.escape(str(uretim_kaydi.get("zaman") or uretim_kaydi.get("tarih") or "-"))
+    kisi = int(uretim_kaydi.get("kisi_sayisi", 0) or 0)
+    numune = html.escape(str(uretim_kaydi.get("numune_durumu") or "-"))
+    toplam_maliyet = float(uretim_kaydi.get("toplam_maliyet", 0) or 0)
+    toplam_kalori = float(uretim_kaydi.get("toplam_kalori", 0) or 0)
+    kisi_basi_maliyet = toplam_maliyet / kisi if kisi > 0 else 0.0
+    kisi_basi_kalori = toplam_kalori / kisi if kisi > 0 else 0.0
+    islem_yapan = html.escape(str(uretim_kaydi.get("islem_yapan") or "-"))
+
+    menu_parcalari = []
+    for alan, etiket in [
+        ("menu_ana_yemek", "Ana Yemek"),
+        ("menu_yardimci_yemek", "Ara Yemek / Tatlı"),
+        ("menu_corba", "Çorba"),
+        ("menu_tatli_meyve_yogurt", "Tatlı / Meyve / Yoğurt"),
+    ]:
+        deger = str(uretim_kaydi.get(alan) or "").strip()
+        if deger:
+            menu_parcalari.append(f"<strong>{html.escape(etiket)}:</strong> {html.escape(deger)}")
+    menu_ozeti_html = (
+        " &nbsp;|&nbsp; ".join(menu_parcalari)
+        if menu_parcalari
+        else html.escape(str(uretim_kaydi.get("yemek_adi") or "-"))
+    )
+
+    alerjenler = list(uretim_kaydi.get("alerjenler") or [])
+    if not alerjenler:
+        sepet_kalemleri = [
+            {"urun_adi": m.get("urun", "")}
+            for m in (uretim_kaydi.get("malzemeler") or [])
+            if isinstance(m, dict)
+        ]
+        alerjenler = alerjenleri_otomatik_tespit_et(sepet_kalemleri)
+    alerjen_metni = ", ".join(alerjenler) if alerjenler else "Tespit Edilmedi"
+
+    satirlar = []
+    for idx, m in enumerate(uretim_kaydi.get("malzemeler") or [], start=1):
+        urun = html.escape(str(m.get("urun") or "-"))
+        miktar = float(m.get("miktar", 0) or 0)
+        birim = html.escape(str(m.get("birim") or "Kg"))
+        kalori = float(m.get("kalori", 0) or 0)
+        tutar = float(m.get("tutar", 0) or 0)
+        satirlar.append(
+            f"<tr><td>{idx}</td><td>{urun}</td><td>{miktar:.3f} {birim}</td>"
+            f"<td>{kalori:,.0f} kcal</td><td>{html.escape(para_formatla_tr(tutar))}</td></tr>"
+        )
+    if not satirlar:
+        satirlar.append("<tr><td colspan='5'>Malzeme kaydı bulunmuyor.</td></tr>")
+
+    return f"""<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><title>Üretim Fişi - {uretim_id}</title>
+<style>
+body{{font-family:Arial,sans-serif;padding:24px;color:#0f172a;background:#fff}}
+h1{{margin:0 0 6px 0;font-size:20px;color:#065f46;border-bottom:2px solid #059669;padding-bottom:8px}}
+.meta{{font-size:13px;color:#334155;margin:10px 0 14px 0;line-height:1.6}}
+.menu-box{{padding:10px 12px;border:1px solid #a7f3d0;background:#ecfdf5;border-radius:6px;font-size:13px;margin-bottom:14px}}
+table{{width:100%;border-collapse:collapse;margin-top:8px;font-size:13px}}
+th,td{{border:1px solid #94a3b8;padding:7px 9px;text-align:left}}
+th{{background:#e2e8f0;font-weight:700}}
+.summary-box{{margin-top:14px;padding:12px;border:1px solid #cbd5e1;background:#f8fafc;border-radius:6px;font-size:13px;line-height:1.7}}
+.alerjen-band{{margin-top:10px;padding:8px 10px;border:1px solid #ef4444;background:#fef2f2;color:#991b1b;border-radius:6px;font-weight:700}}
+</style></head><body onload="window.print()">
+<h1>AZİZİYE AŞEVİ — GÜNLÜK MUTFAK ÜRETİM FİŞİ</h1>
+<div class="meta">
+  <strong>İşlem No:</strong> {uretim_id} &nbsp;|&nbsp;
+  <strong>Tarih / Saat:</strong> {tarih_zaman} &nbsp;|&nbsp;
+  <strong>Kişi Sayısı:</strong> {kisi:,} Porsiyon &nbsp;|&nbsp;
+  <strong>Şahit Numune:</strong> {numune} &nbsp;|&nbsp;
+  <strong>İşlemi Yapan:</strong> {islem_yapan}
+</div>
+<div class="menu-box"><strong>Günün Menüsü:</strong> {menu_ozeti_html}</div>
+<table>
+  <thead><tr><th>#</th><th>Kullanılan Malzeme</th><th>Miktar</th><th>Kalori</th><th>Maliyet</th></tr></thead>
+  <tbody>{''.join(satirlar)}</tbody>
+</table>
+<div class="summary-box">
+  <strong>Toplam Maliyet:</strong> {html.escape(para_formatla_tr(toplam_maliyet))} (Kişi Başı: {html.escape(para_formatla_tr(kisi_basi_maliyet))})<br>
+  <strong>Toplam Enerji:</strong> {toplam_kalori:,.0f} kcal (1 Porsiyon: {kisi_basi_kalori:,.1f} kcal)
+  <div class="alerjen-band">🩺 Alerjen Uyarıları: {html.escape(alerjen_metni)}</div>
+</div>
+</body></html>"""
+
+
+def _uretim_kap_etiketi_html(uretim_kaydi: dict) -> str:
+    """Günlük üretim kapları için ayrı menü satırlı dağıtım etiketi HTML çıktısı üretir."""
+    uretim_id = html.escape(str(uretim_kaydi.get("uretim_id") or "-"))
+    yemek_adi = html.escape(str(uretim_kaydi.get("yemek_adi") or "Sıcak Yemek Menüsü"))
+    tarih = html.escape(str(uretim_kaydi.get("tarih") or "-"))
+    kisi = int(uretim_kaydi.get("kisi_sayisi", 0) or 0)
+    toplam_kalori = float(uretim_kaydi.get("toplam_kalori", 0) or 0)
+    kisi_basi_kalori = (
+        float(uretim_kaydi.get("kisi_basi_kalori", 0) or 0)
+        or (toplam_kalori / kisi if kisi > 0 else 0.0)
+    )
+
+    menu_satirlari = []
+    for alan, etiket in [
+        ("corba", "Çorba"),
+        ("ana_yemek", "Ana Yemek"),
+        ("yardimci_yemek", "Ara Yemek / Tatlı"),
+        ("tatli_meyve_yogurt", "Tatlı / Meyve / Yoğurt"),
+    ]:
+        kayit_alani = f"menu_{alan}"
+        deger = str(uretim_kaydi.get(kayit_alani) or "").strip()
+        if deger:
+            menu_satirlari.append(
+                f"<div class='menu-satir'><strong>{html.escape(etiket)}:</strong> {html.escape(deger)}</div>"
+            )
+    menu_detay_blogu = (
+        f"<div class='menu-detay'>{''.join(menu_satirlari)}</div>"
+        if menu_satirlari
+        else ""
+    )
+
+    alerjenler = list(uretim_kaydi.get("alerjenler") or [])
+    if not alerjenler:
+        sepet_kalemleri = [
+            {"urun_adi": m.get("urun", "")}
+            for m in (uretim_kaydi.get("malzemeler") or [])
+            if isinstance(m, dict)
+        ]
+        alerjenler = alerjenleri_otomatik_tespit_et(sepet_kalemleri)
+    alerjen_metni = ", ".join(alerjenler) if alerjenler else "Alerjen Bildirimi Yok"
+
+    return f"""<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><title>Kap Etiketi - {uretim_id}</title>
+<style>
+body{{font-family:Arial,sans-serif;padding:20px;background:#fff;color:#0f172a}}
+.etiket{{width:340px;border:2px solid #0f172a;border-radius:10px;padding:14px}}
+.baslik{{font-size:13px;font-weight:800;letter-spacing:0.3px;border-bottom:1.5px solid #0f172a;padding-bottom:6px;margin-bottom:8px;color:#065f46}}
+.yemek{{font-size:16px;font-weight:800;margin-bottom:8px;line-height:1.3}}
+.menu-detay{{background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:7px 9px;margin-bottom:8px}}
+.menu-satir{{font-size:12.5px;margin:3px 0;line-height:1.35}}
+.satir{{font-size:12.5px;margin:4px 0}}
+.alerjen{{margin-top:8px;padding:7px 8px;background:#fee2e2;border:1.5px solid #ef4444;border-radius:6px;color:#991b1b;font-size:12px;font-weight:700}}
+</style></head><body onload="window.print()">
+<div class="etiket">
+  <div class="baslik">AZİZİYE AŞEVİ • SICAK YEMEK DAĞITIM ETİKETİ</div>
+  <div class="yemek">{yemek_adi}</div>
+  {menu_detay_blogu}
+  <div class="satir"><strong>Üretim Tarihi:</strong> {tarih} (Aynı gün tüketiniz)</div>
+  <div class="satir"><strong>Üretim Kodu:</strong> {uretim_id} &nbsp;|&nbsp; <strong>Kapasite:</strong> {kisi:,} Kişi</div>
+  <div class="satir"><strong>1 Porsiyon Enerji:</strong> {kisi_basi_kalori:.1f} kcal</div>
+  <div class="alerjen">⚠️ ALERJEN UYARISI: {html.escape(alerjen_metni)}</div>
+</div>
+</body></html>"""
+
+
 def gunluk_yemek_uretim_sayfasi(
     st,
     misafir_modu,
@@ -264,6 +420,26 @@ def gunluk_yemek_uretim_sayfasi(
             st.info(
                 f"💡 **Son Yemek Üretimi:** '{son_uretim.get('yemek_adi')}' ({son_uretim.get('kisi_sayisi')} Kişilik) • "
                 f"Tutar: {para_formatla_tr(son_uretim.get('toplam_maliyet', 0))} • Tarih: {son_uretim.get('tarih')}"
+            )
+        son_uretim_belge_verisi = son_uretim.get("arsiv_objesi") or son_uretim
+        b_yaz1, b_yaz2, b_yaz_bos = st.columns([1.4, 1.4, 2.2])
+        with b_yaz1:
+            st.download_button(
+                "🖨️ Üretim Fişi Yazdır",
+                data=_uretim_kaydi_fisi_html(son_uretim_belge_verisi).encode("utf-8"),
+                file_name=f"uretim_fisi_{son_uretim_belge_verisi.get('uretim_id', 'son')}.html",
+                mime="text/html",
+                key="btn_son_uretim_fisi_dl",
+                use_container_width=True,
+            )
+        with b_yaz2:
+            st.download_button(
+                "🏷️ Kap Etiketi Yazdır",
+                data=_uretim_kap_etiketi_html(son_uretim_belge_verisi).encode("utf-8"),
+                file_name=f"kap_etiketi_{son_uretim_belge_verisi.get('uretim_id', 'son')}.html",
+                mime="text/html",
+                key="btn_son_uretim_etiketi_dl",
+                use_container_width=True,
             )
         with c_undo2:
             if st.button("↩️ Son Üretimi Geri Al", type="secondary", use_container_width=True, key="btn_undo_uretim_son"):
@@ -856,15 +1032,29 @@ def gunluk_yemek_uretim_sayfasi(
                 kisi_basi_plan_maliyet = anlik_sepet_maliyet / kisi_sayisi if kisi_sayisi > 0 else 0.0
                 kisi_basi_plan_kalori = anlik_sepet_kalori / kisi_sayisi if kisi_sayisi > 0 else 0.0
 
-                birlesik_alerjenler = sorted(
-                    list(
-                        set(
-                            a
-                            for ch in chipler.values()
-                            for a in (ch.get("alerjenler") or [])
-                        )
-                    )
+                sepet_kalemleri_alerjen = [
+                    {"urun_adi": str(item.get("urun", ""))}
+                    for item in st.session_state.sepet
+                    if str(item.get("urun", "")).strip()
+                ]
+                recete_alerjenleri = [
+                    a
+                    for ch in chipler.values()
+                    for a in (ch.get("alerjenler") or [])
+                ]
+                otomatik_sepet_alerjenler = alerjenleri_otomatik_tespit_et(
+                    sepet_kalemleri_alerjen,
+                    recete_alerjenleri,
                 )
+                secili_manuel_alerjenler = st.session_state.get("uretim_manuel_alerjenler")
+                if secili_manuel_alerjenler is None:
+                    secili_manuel_alerjenler = list(otomatik_sepet_alerjenler)
+                else:
+                    secili_manuel_alerjenler = sorted(
+                        list(set(secili_manuel_alerjenler) | set(otomatik_sepet_alerjenler))
+                    )
+                birlesik_alerjenler = list(secili_manuel_alerjenler)
+
                 alerjen_html = (
                     " ".join(
                         f"<span style='display:inline-block;background:rgba(244,63,94,0.18);border:1px solid rgba(244,63,94,0.45);"
@@ -909,6 +1099,15 @@ def gunluk_yemek_uretim_sayfasi(
                 )
 
                 if not salt_okunur_modu:
+                    st.session_state["uretim_manuel_alerjenler"] = secili_manuel_alerjenler
+                    birlesik_alerjenler = st.multiselect(
+                        "🩺 Alerjen Uyarıları (Sepetten otomatik algılanır + ek seçim)",
+                        options=sorted(ALERJEN_SOZLUGU.keys()),
+                        placeholder="Alerjen Seçin veya Ekleyin",
+                        key="uretim_manuel_alerjenler",
+                    )
+
+                if not salt_okunur_modu:
                     st.button(
                         "📷 QR ile Malzeme Teslim Al",
                         use_container_width=True,
@@ -926,6 +1125,7 @@ def gunluk_yemek_uretim_sayfasi(
                         if st.button("🔄 Sıfırla", use_container_width=True, key="btn_sepet_sifirla"):
                             st.session_state.sepet = []
                             st.session_state["uretim_bolum_chipleri"] = {}
+                            st.session_state["uretim_manuel_alerjenler"] = []
                             _uretim_taslagini_kaydet(st)
                             st.rerun()
 
@@ -1199,6 +1399,7 @@ def gunluk_yemek_uretim_sayfasi(
                                     "kisi_basi_kalori": (
                                         anlik_sepet_kalori / kisi_sayisi if kisi_sayisi > 0 else 0.0
                                     ),
+                                    "alerjenler": list(birlesik_alerjenler),
                                     "islem_yapan": st.session_state.aktif_kullanici,
                                 }
                                 st.session_state.yemek_uretim_arsivi.append(arsiv_obj)
@@ -1222,6 +1423,7 @@ def gunluk_yemek_uretim_sayfasi(
                                 loglari_kaydet(st.session_state.kullanim_loglari)
                                 st.session_state.sepet = []
                                 st.session_state["uretim_bolum_chipleri"] = {}
+                                st.session_state["uretim_manuel_alerjenler"] = []
                                 _uretim_taslagini_kaydet(st)
                                 st.success(
                                     f"🎉 Başarılı! {uretim_tarih_str} tarihli üretim arşive kaydedildi."
@@ -1403,6 +1605,41 @@ def gunluk_yemek_uretim_sayfasi(
                     )
 
                 ozel_html_tablo_goster(arsiv_tablo_verisi)
+
+                if not misafir_modu:
+                    st.markdown("---")
+                    arsiv_etiket_haritasi = {
+                        f"{u.get('tarih', '-')} • {u.get('yemek_adi', '-')} ({int(u.get('kisi_sayisi', 0) or 0)} Kişi) [{u.get('uretim_id', idx)}]": u
+                        for idx, u in enumerate(reversed(secilen_gun_uretimleri), start=1)
+                    }
+                    ar_c1, ar_c2, ar_c3 = st.columns([2.4, 1.0, 1.0])
+                    with ar_c1:
+                        secilen_arsiv_etiket = st.selectbox(
+                            "🖨️ Üretim Fişi / Kap Etiketi Alınacak Arşiv Kaydı",
+                            options=list(arsiv_etiket_haritasi.keys()),
+                            key="arsiv_yazdirma_kayit_secim",
+                        )
+                    secili_arsiv_kaydi = arsiv_etiket_haritasi[secilen_arsiv_etiket]
+                    with ar_c2:
+                        st.markdown("<div style='margin-top:28px;'></div>", unsafe_allow_html=True)
+                        st.download_button(
+                            "🖨️ Üretim Fişi",
+                            data=_uretim_kaydi_fisi_html(secili_arsiv_kaydi).encode("utf-8"),
+                            file_name=f"uretim_fisi_{secili_arsiv_kaydi.get('uretim_id', 'arsiv')}.html",
+                            mime="text/html",
+                            key="btn_arsiv_uretim_fisi_dl",
+                            use_container_width=True,
+                        )
+                    with ar_c3:
+                        st.markdown("<div style='margin-top:28px;'></div>", unsafe_allow_html=True)
+                        st.download_button(
+                            "🏷️ Kap Etiketi",
+                            data=_uretim_kap_etiketi_html(secili_arsiv_kaydi).encode("utf-8"),
+                            file_name=f"kap_etiketi_{secili_arsiv_kaydi.get('uretim_id', 'arsiv')}.html",
+                            mime="text/html",
+                            key="btn_arsiv_kap_etiketi_dl",
+                            use_container_width=True,
+                        )
             else:
                 st.info("Seçilen tarih aralığında kayıtlı yemek üretim ve maliyet arşivi bulunmuyor.")
 
