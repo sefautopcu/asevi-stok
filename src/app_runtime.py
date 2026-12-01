@@ -954,6 +954,17 @@ def admin_sayfa_duzenleyici(
 def test_verisi_kayit_uygun_mu(kayit, kapsam, girisler):
     if kapsam == "fire":
         return str(kayit.get("tur", "")).strip().casefold() == "fire/zayiat"
+    if kapsam == "iade":
+        tur = str(kayit.get("tur", "")).strip().lower()
+        return tur in {
+            "iade",
+            "i̇ade",
+            "iade edilen",
+            "ürün iadesi",
+            "urun iadesi",
+            "tedarikçi iadesi",
+            "tedarikci iadesi",
+        }
     if kapsam == "yemek_kullanim":
         return str(kayit.get("tur", "")).strip().casefold().startswith(
             "günlük kullanım"
@@ -978,6 +989,7 @@ def test_verisi_kayit_etiketi_olustur(koleksiyon, kayit, indeks):
         "faturalar": ("id", "urun", "fatura_no", "tarih", "kalan"),
         "silinen_urunler": ("kayit_id", "urun", "tarih", "neden"),
         "fire": ("urun", "tarih", "miktar", "aciklama"),
+        "iade": ("urun", "tarih", "miktar", "aciklama"),
         "yemek_arsivi": ("yemek_adi", "tarih", "kisi_sayisi", "islem_yapan"),
         "yemek_kullanim": ("urun", "tur", "tarih", "miktar"),
         "demirbaslar": ("id", "ad", "kategori", "durum"),
@@ -987,7 +999,7 @@ def test_verisi_kayit_etiketi_olustur(koleksiyon, kayit, indeks):
         "personel_izinleri": (
             "id", "personel_ad", "izin_turu", "baslangic", "bitis"
         ),
-    }.get(koleksiyon, ())
+    }.get(koleksiyon, ())    
     detay = " | ".join(
         f"{alan}: {kayit[alan]}"
         for alan in alanlar
@@ -1072,6 +1084,14 @@ EK_TEST_VERISI_SAYFA_KOLEKSIYONLARI = {
             "arac_seferleri",
             "arac_seferlerini_kaydet",
             "tum",
+        ),
+    ],
+    "İade Edilen Ürünler": [
+        (
+            "iade",
+            "kullanim_loglari",
+            "loglari_kaydet",
+            "iade",
         ),
     ],
     "Hazır Yemek Reçeteleri": [
