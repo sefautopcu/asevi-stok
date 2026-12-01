@@ -145,9 +145,8 @@ st.set_page_config(
     layout="wide",
 )
 
-APP_VERSION = "v2.0.0"
-LAST_UPDATE = "Kasım 2026"
-
+APP_VERSION = "v2.1.0"
+LAST_UPDATE = "Aralık 2026"
 
 from src.rapor_icerik import (
     _rapor_dagitim_kisi_sayisi,
