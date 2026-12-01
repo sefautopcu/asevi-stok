@@ -59,6 +59,8 @@ SVG_IKONLAR = {
     "kilit": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/><circle cx="12" cy="16" r="1"/></svg>',
     "kullanici_ekle": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>',
     "tac": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 4 3 12h14l3-12-6 7-4-7-4 7-6-7zm3 16h14"/></svg>',
+    "can": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>',
+    "saat": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
 }
 
 EMOJI_SVG_ESLESME = {
@@ -80,6 +82,8 @@ EMOJI_SVG_ESLESME = {
     "🔐": "kilit",
     "🔒": "maske",
     "👑": "tac",
+    "🔔": "can",
+    "⏱️": "saat",
 }
 
 
@@ -130,22 +134,81 @@ def kurumsal_logo_baslik_goster(st, kurum_adi="AZİZİYE AŞEVİ", alt_baslik="S
     st.markdown(_temiz_html(html_cikti), unsafe_allow_html=True)
 
 
-def hosgeldiniz_tarih_bari_goster(st, tarih_metni, kullanici_adi=""):
-    """Üst karşılama ve vektörel takvim ikonlu tarih şeridini çizer."""
+def ust_guvenlik_rozetleri_html(
+    fernet_aktif=True,
+    rls_durumu="RLS Aktif",
+    kalan_oturum_dk=30,
+    rol_etiketi="ADMIN · Tam Yetki",
+    salt_okunur=False,
+):
+    """Sağ üst bar için lüks cam efektli aktif güvenlik rozetlerinin HTML çıktısını üretir."""
+    kalkan_svg = SVG_IKONLAR["kalkan"].replace(
+        "<svg ",
+        '<svg width="14" height="14" style="color:#10b981;display:block;" ',
+    )
+    saat_renk = "#f59e0b" if int(kalan_oturum_dk) <= 5 else "#38bdf8"
+    saat_svg = SVG_IKONLAR["saat"].replace(
+        "<svg ",
+        f'<svg width="14" height="14" style="color:{saat_renk};display:block;" ',
+    )
+    rol_renk = "#94a3b8" if salt_okunur else "#fbbf24"
+    rol_ikon = "maske" if salt_okunur else "tac"
+    rol_svg = SVG_IKONLAR[rol_ikon].replace(
+        "<svg ",
+        f'<svg width="14" height="14" style="color:{rol_renk};display:block;" ',
+    )
+    sifreleme_metin = "Fernet AES-128" if fernet_aktif else "Şifreleme Uyarısı"
+    sifreleme_renk = "#10b981" if fernet_aktif else "#ef4444"
+
+    return _temiz_html(f"""
+    <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+        <div title="Uçtan uca Fernet simetrik şifreleme ve Supabase veritabanı koruması aktif"
+             style="display:inline-flex;align-items:center;gap:7px;background:linear-gradient(135deg,rgba(6,78,59,0.52) 0%,rgba(15,23,42,0.88) 100%);border:1px solid rgba(16,185,129,0.38);box-shadow:0 4px 14px rgba(16,185,129,0.14),inset 0 1px 0 rgba(52,211,153,0.18);border-radius:11px;padding:6px 12px;">
+            <span style="width:7px;height:7px;border-radius:50%;background:{sifreleme_renk};box-shadow:0 0 8px {sifreleme_renk};display:inline-block;"></span>
+            {kalkan_svg}
+            <span style="font-size:0.76rem;font-weight:700;color:#ecfdf5;letter-spacing:0.2px;">{html.escape(sifreleme_metin)}</span>
+            <span style="color:rgba(16,185,129,0.45);font-size:0.75rem;">•</span>
+            <span style="font-size:0.74rem;font-weight:600;color:#34d399;">{html.escape(str(rls_durumu))}</span>
+        </div>
+        <div title="Boşta kalma güvenlik zaman aşımına kalan süre"
+             style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(15,23,42,0.92) 0%,rgba(30,41,59,0.84) 100%);border:1px solid {saat_renk}4d;box-shadow:0 4px 14px rgba(0,0,0,0.25);border-radius:11px;padding:6px 11px;">
+            {saat_svg}
+            <span style="font-size:0.76rem;font-weight:700;color:#e2e8f0;">Oturum: <span style="color:{saat_renk};">{int(kalan_oturum_dk)} dk</span></span>
+        </div>
+        <div title="Aktif oturum erişim yetkisi"
+             style="display:inline-flex;align-items:center;gap:6px;background:linear-gradient(135deg,rgba(30,41,59,0.92) 0%,rgba(15,23,42,0.92) 100%);border:1px solid {rol_renk}4d;box-shadow:0 4px 14px rgba(0,0,0,0.25);border-radius:11px;padding:6px 11px;">
+            {rol_svg}
+            <span style="font-size:0.75rem;font-weight:800;color:{rol_renk};letter-spacing:0.3px;">{html.escape(str(rol_etiketi))}</span>
+        </div>
+    </div>
+    """)
+
+
+def hosgeldiniz_tarih_bari_goster(st, tarih_metni, kullanici_adi="", sag_rozet_html=""):
+    """Üst karşılama ve vektörel takvim ikonlu tarih şeridini (ve varsa sağ güvenlik rozetlerini) çizer."""
     takvim_rozet = ikon_rozeti_html("takvim", renk="#38bdf8", boyut=28)
     kullanici_ek = (
         f'<span style="color:#10b981;font-weight:700;margin-left:4px;">{html.escape(str(kullanici_adi))}</span>'
         if kullanici_adi
         else ""
     )
-    html_cikti = f"""
-    <div style="display:inline-flex;align-items:center;gap:10px;background:rgba(15,23,42,0.65);border:1px solid rgba(148,163,184,0.20);border-radius:11px;padding:7px 14px;margin:2px 0 8px 0;">
+    sol_kapsul = f"""
+    <div style="display:inline-flex;align-items:center;gap:10px;background:rgba(15,23,42,0.72);border:1px solid rgba(148,163,184,0.22);border-radius:11px;padding:6px 14px;">
         <span style="font-size:0.90rem;font-weight:700;color:#f8fafc;">Hoş geldiniz{kullanici_ek}</span>
         <span style="color:rgba(148,163,184,0.35);font-weight:400;">|</span>
         {takvim_rozet}
         <span style="font-size:0.88rem;font-weight:600;color:#cbd5e1;">{html.escape(str(tarih_metni))}</span>
     </div>
     """
+    if sag_rozet_html:
+        html_cikti = f"""
+        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:2px 0 8px 0;">
+            {sol_kapsul}
+            {sag_rozet_html}
+        </div>
+        """
+    else:
+        html_cikti = f'<div style="margin:2px 0 8px 0;">{sol_kapsul}</div>'
     st.markdown(_temiz_html(html_cikti), unsafe_allow_html=True)
 
 

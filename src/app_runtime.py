@@ -1,4 +1,5 @@
 import base64
+import html
 import datetime
 import hashlib
 import hmac
@@ -33,7 +34,11 @@ from src.rapor_mail import zamanlanmis_rapor_maili_gonder
 from src.tema_ui import _tema_tercihini_yukle, tema_baglamini_hazirla, tema_stillerini_uygula
 from src.giris_ekrani_ui import giris_ekrani_goster
 from src.ui_kartlar import kurumsal_logo_baslik_goster
-from src.ui_kartlar import hosgeldiniz_tarih_bari_goster, kurumsal_logo_baslik_goster
+from src.ui_kartlar import (
+    hosgeldiniz_tarih_bari_goster,
+    kurumsal_logo_baslik_goster,
+    ust_guvenlik_rozetleri_html,
+)
 from concurrent.futures import ThreadPoolExecutor
 from src.supabase_db import (
     SUPABASE_URL, SUPABASE_KEY, _supa_basliklar, supabase_anahtar_rolu,
@@ -1850,8 +1855,207 @@ if not st.session_state.oturum_aktif:
 # =========================================================================
 # ZORUNLU ŞİFRE DEĞİŞİMİ
 # =========================================================================
+_aktif_rol_kodu = supabase_anahtar_rolu() if SUPABASE_URL else "yerel"
+_rls_etiket = (
+    "RLS · Service Role"
+    if _aktif_rol_kodu == "service_role"
+    else ("RLS · Anon Uyarısı" if _aktif_rol_kodu == "anon" else "Yerel Korumalı")
+)
+_kalan_sn = max(0, int(bosta_kalma_suresi_sn() - (time.time() - st.session_state.get("son_etkinlik", time.time()))))
+_kalan_dk = max(1, (_kalan_sn + 59) // 60)
+_k_bilgi_ust = st.session_state.kullanicilar.get(st.session_state.aktif_kullanici, {})
+_salt_okunur_ust = (
+    not st.session_state.oturum_aktif
+    or st.session_state.aktif_kullanici in ["yonetim", "misafir"]
+    or bool(_k_bilgi_ust.get("salt_okunur", False))
+)
+_rol_rozet_metni = (
+    "ADMIN · Tam Yetki"
+    if st.session_state.aktif_kullanici == "admin"
+    else (
+        "MİSAFİR · Salt Okunur"
+        if st.session_state.aktif_kullanici == "misafir"
+        else f"{st.session_state.aktif_kullanici.upper()} · {'Salt Okunur' if _salt_okunur_ust else 'Yetkili'}"
+    )
+)
+_sag_guvenlik_html = ust_guvenlik_rozetleri_html(
+    fernet_aktif=(fernet_motoru is not None),
+    rls_durumu=_rls_etiket,
+    kalan_oturum_dk=_kalan_dk,
+    rol_etiketi=_rol_rozet_metni,
+    salt_okunur=_salt_okunur_ust,
+)
+
+# --- CANLI OPERASYONEL BİLDİRİM VERİLERİ ---
+_bugun_iso_ust = datetime.date.today().strftime("%Y-%m-%d")
+_kritik_stok_ust = sum(
+    1 for m in st.session_state.get("malzemeler", [])
+    if isinstance(m, dict) and float(m.get("miktar", 0) or 0) <= float(m.get("min_stok", 0) or 0)
+)
+_skt_uyari_ust = 0
+for _m_ust in st.session_state.get("malzemeler", []):
+    if isinstance(_m_ust, dict) and _m_ust.get("skt"):
+        try:
+            _skt_dt = datetime.datetime.strptime(str(_m_ust["skt"])[:10], "%Y-%m-%d").date()
+            if (_skt_dt - datetime.date.today()).days <= 7:
+                _skt_uyari_ust += 1
+        except Exception:
+            pass
+_okunmamis_brifing_ust = [
+    u for u in st.session_state.get("sabah_brifingi_uyarilari", [])
+    if isinstance(u, dict) and str(u.get("durum") or "Aktif") != "Okundu"
+]
+_bekleyen_teslimat_ust = [
+    r for r in st.session_state.get("rota_teslimat", [])
+    if isinstance(r, dict) and str(r.get("teslim_durumu") or "") == "Bekliyor"
+]
+_bugun_uretim_ust = any(
+    str(u.get("tarih", "")).startswith(_bugun_iso_ust)
+    for u in st.session_state.get("uretim_kayitlari", [])
+    if isinstance(u, dict)
+)
+
+_ust_bildirimler = []
+if _kritik_stok_ust > 0:
+    _ust_bildirimler.append(
+        ("🔴", "#ef4444", f"Kritik Stok Uyarısı ({_kritik_stok_ust} Ürün)", "Minimum stok eşiğinin altına düşen kalemler mevcut.")
+    )
+if _skt_uyari_ust > 0:
+    _ust_bildirimler.append(
+        ("🟠", "#f59e0b", f"SKT Takip Uyarısı ({_skt_uyari_ust} Parti)", "Son tüketim tarihi geçmiş veya 7 gün içinde dolacak ürünler var.")
+    )
+if len(_okunmamis_brifing_ust) > 0:
+    _ust_bildirimler.append(
+        ("🌅", "#38bdf8", f"Sabah Brifingi ({len(_okunmamis_brifing_ust)} Aktif Uyarı)", "İncelenmeyi bekleyen sistem brifing bildirimleri var.")
+    )
+if len(_bekleyen_teslimat_ust) > 0:
+    _ust_bildirimler.append(
+        ("🚐", "#a855f7", f"Bekleyen Hane Teslimatı ({len(_bekleyen_teslimat_ust)} Hane)", "Rota dağıtımında teslim teyidi bekleyen haneler bulunuyor.")
+    )
+if not _bugun_uretim_ust:
+    _ust_bildirimler.append(
+        ("🍲", "#fbbf24", "Günlük Üretim Kaydı Bekleniyor", f"{_bugun_iso_ust} tarihi için henüz yemek üretim kaydı girilmedi.")
+    )
+
+_toplam_ust_bildirim = len(_ust_bildirimler)
+_b_vurgu = "#fbbf24" if _toplam_ust_bildirim > 0 else "#10b981"
+_b_border = "rgba(251, 191, 36, 0.45)" if _toplam_ust_bildirim > 0 else "rgba(16, 185, 129, 0.40)"
+_b_glow = "rgba(251, 191, 36, 0.22)" if _toplam_ust_bildirim > 0 else "rgba(16, 185, 129, 0.18)"
+
+_bell_svg_ust = f"""<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none'>
+    <defs>
+        <linearGradient id='gBell' x1='3' y1='2' x2='21' y2='22' gradientUnits='userSpaceOnUse'>
+            <stop offset='0%' stop-color='#fde68a'/>
+            <stop offset='55%' stop-color='{_b_vurgu}'/>
+            <stop offset='100%' stop-color='#10b981'/>
+        </linearGradient>
+    </defs>
+    <path d='M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9' fill='rgba(251,191,36,0.18)' stroke='url(#gBell)' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/>
+    <path d='M13.73 21a2 2 0 0 1-3.46 0' stroke='#34d399' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'/>
+    <circle cx='18.5' cy='5.5' r='3.2' fill='{_b_vurgu}' stroke='#060a14' stroke-width='1.4'/>
+</svg>"""
+_bell_b64_ust = base64.b64encode(_bell_svg_ust.encode("utf-8")).decode("ascii")
+
+st.markdown(
+    f"""
+    <style>
+    div[data-testid="stPopover"] {{
+        display: flex !important;
+        justify-content: flex-end !important;
+        width: 100% !important;
+        margin-top: 2px !important;
+    }}
+    div[data-testid="stPopover"] button {{
+        width: auto !important;
+        min-width: 132px !important;
+        height: 33px !important;
+        min-height: 33px !important;
+        padding: 0 12px 0 36px !important;
+        border-radius: 11px !important;
+        background: linear-gradient(135deg, rgba(30, 41, 59, 0.95) 0%, rgba(15, 23, 42, 0.95) 100%) !important;
+        border: 1px solid {_b_border} !important;
+        box-shadow: 0 4px 14px {_b_glow}, inset 0 1px 0 rgba(255,255,255,0.08) !important;
+        color: {_b_vurgu} !important;
+        font-size: 0.75rem !important;
+        font-weight: 800 !important;
+        letter-spacing: 0.25px !important;
+        position: relative !important;
+        transition: all 0.18s ease !important;
+    }}
+    div[data-testid="stPopover"] button:hover {{
+        border-color: {_b_vurgu} !important;
+        transform: translateY(-1px) !important;
+    }}
+    div[data-testid="stPopover"] button::before {{
+        content: "";
+        position: absolute;
+        left: 9px;
+        top: 50%;
+        transform: translateY(-50%);
+        width: 20px;
+        height: 20px;
+        border-radius: 6px;
+        background-color: rgba(251, 191, 36, 0.12);
+        border: 1px solid rgba(251, 191, 36, 0.28);
+        background-image: url("data:image/svg+xml;base64,{_bell_b64_ust}");
+        background-repeat: no-repeat;
+        background-position: center;
+        background-size: 14px 14px;
+    }}
+    div[data-testid="stPopover"] button p {{
+        font-size: 0.75rem !important;
+        font-weight: 800 !important;
+        color: {_b_vurgu} !important;
+        margin: 0 !important;
+    }}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 kurumsal_logo_baslik_goster(st, "AZİZİYE AŞEVİ", "Stok, Depo & Mutfak Yönetim Sistemi")
-hosgeldiniz_tarih_bari_goster(st, bugunun_turkce_tarihi())
+_ust_sol_kol, _ust_sag_kol = st.columns([5.6, 1.15], gap="small")
+with _ust_sol_kol:
+    hosgeldiniz_tarih_bari_goster(st, bugunun_turkce_tarihi(), sag_rozet_html=_sag_guvenlik_html)
+with _ust_sag_kol:
+    _bildirim_etiket = f"{_toplam_ust_bildirim} Bildirim" if _toplam_ust_bildirim > 0 else "Bildirim Yok"
+    with st.popover(_bildirim_etiket, use_container_width=False):
+        st.markdown(
+            """
+            <div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:8px;margin-bottom:10px;border-bottom:1px solid rgba(148,163,184,0.20);">
+                <div style="display:flex;align-items:center;gap:8px;">
+                    <span style="width:8px;height:8px;border-radius:50%;background:#fbbf24;box-shadow:0 0 8px #fbbf24;display:inline-block;"></span>
+                    <span style="font-size:0.84rem;font-weight:800;color:#f8fafc;">Operasyonel Bildirim Merkezi</span>
+                </div>
+                <span style="font-size:0.68rem;font-weight:700;color:#10b981;background:rgba(16,185,129,0.14);border:1px solid rgba(16,185,129,0.34);padding:2px 8px;border-radius:999px;">CANLI</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        if not _ust_bildirimler:
+            st.success("✅ Tüm stok, SKT ve günlük üretim kontrolleri normal görünüyor.")
+        else:
+            for _b_ikon, _b_renk, _b_baslik, _b_aciklama in _ust_bildirimler:
+                st.markdown(
+                    f"""
+                    <div style="background:rgba(15,23,42,0.88);border:1px solid {_b_renk}44;border-left:3px solid {_b_renk};border-radius:10px;padding:9px 11px;margin-bottom:8px;">
+                        <div style="font-size:0.79rem;font-weight:700;color:#f8fafc;">{_b_ikon} {html.escape(_b_baslik)}</div>
+                        <div style="font-size:0.72rem;color:#94a3b8;margin-top:2px;">{html.escape(_b_aciklama)}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+            _nb1, _nb2 = st.columns(2)
+            with _nb1:
+                if st.button("📦 Stoklara Git", key="ust_notif_stok_btn", use_container_width=True):
+                    st.session_state.aktif_menu = "Güncel Stok Durumu"
+                    st.query_params["menu"] = "Güncel Stok Durumu"
+                    st.rerun()
+            with _nb2:
+                if st.button("🌅 Uyarı Merkezi", key="ust_notif_brifing_btn", use_container_width=True):
+                    st.session_state.aktif_menu = "Kritik Uyarı Merkezi & Sabah Brifingi"
+                    st.query_params["menu"] = "Kritik Uyarı Merkezi & Sabah Brifingi"
+                    st.rerun()
 st.markdown("---")
 
 kullanici_adi_goruntule = (

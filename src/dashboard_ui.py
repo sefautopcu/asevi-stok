@@ -186,6 +186,7 @@ def dashboard_sayfasi(
     yuzde_guvenli = operasyonel_ozet["yuzde_guvenli"]
     aylik_barlar_html = operasyonel_ozet["aylik_barlar_html"]
 
+    
     # --- TÜM TASARIM TEK BİR HTML İÇİNDE ---
     st.markdown("""
     <style>
