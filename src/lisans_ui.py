@@ -3,6 +3,10 @@ import datetime
 import pandas as pd
 import streamlit as st
 
+from src.demo_ortami import (
+    demo_erisim_kodu_tanimla,
+    demo_talepleri_ve_kodlari_getir,
+)
 from src.lisans_db import (
     MODUL_ETIKETLERI,
     kurum_kaydet,
@@ -85,12 +89,13 @@ def super_admin_lisans_paneli_goster() -> None:
         ],
     )
 
-    sekme_liste, sekme_yeni, sekme_uzat, sekme_paketler, sekme_dogrula = st.tabs(
+    sekme_liste, sekme_yeni, sekme_uzat, sekme_paketler, sekme_demo, sekme_dogrula = st.tabs(
         [
             "📋 Müşteri & Lisans Listesi",
             "➕ Yeni Kurum & Lisans Üret",
             "⏳ Süre Uzat / Paket & Durum Güncelle",
             "💳 Paket İçerikleri & Ücret Yönetimi",
+            "🎯 Demo Talepleri & Kodları",
             "🔍 Lisans Anahtarı Doğrula",
         ]
     )
@@ -378,7 +383,73 @@ def super_admin_lisans_paneli_goster() -> None:
             else:
                 st.error(f"❌ {p_mesaj}")
 
-    # --- SEKME 5: LİSANS ANAHTARI DOĞRULA ---
+    # --- SEKME 5: DEMO TALEPLERİ & KODLARI ---
+    with sekme_demo:
+        bolum_basligi_goster(
+            st,
+            ikon="kalkan",
+            baslik="Demo Talepleri ve Süreli Demo Erişim Kodları",
+            alt_aciklama="Mail/form ile gelen demo taleplerini onaylayın veya yeni kuruma süreli demo kodu üretin",
+            vurgu_renk="#10b981",
+        )
+        demo_veri = demo_talepleri_ve_kodlari_getir()
+
+        with st.form("manuel_demo_kod_formu"):
+            dc1, dc2, dc3 = st.columns([2, 2, 1])
+            with dc1:
+                d_kurum = st.text_input("Kurum / Firma Adı *", placeholder="Örn: Palandöken Aşevi")
+            with dc2:
+                d_mail = st.text_input("Yetkili E-Posta", placeholder="yetkili@kurum.org.tr")
+            with dc3:
+                d_gun = st.number_input("Süre (Gün)", min_value=1, max_value=30, value=3, step=1)
+            if st.form_submit_button("🎟️ Özel Demo Erişim Kodu Üret", use_container_width=True):
+                if not d_kurum.strip():
+                    st.warning("Lütfen kurum adını girin.")
+                else:
+                    d_ok, d_msg, yeni_dkod = demo_erisim_kodu_tanimla(d_kurum, d_mail, int(d_gun))
+                    if d_ok:
+                        st.success(f"✅ {d_msg}")
+                        st.code(yeni_dkod, language="text")
+                    else:
+                        st.error(d_msg)
+
+        st.markdown("#### 📩 Gelen Demo & Teklif Talepleri")
+        if st.session_state.get("son_onaylanan_demo_mesaj"):
+            st.success(st.session_state.pop("son_onaylanan_demo_mesaj"))
+        talepler = demo_veri.get("talepler", [])
+        if not talepler:
+            st.info("Henüz bekleyen bir demo talebi bulunmuyor.")
+        else:
+            for t in talepler:
+                with st.container(border=True):
+                    tc1, tc2 = st.columns([3.5, 1.5])
+                    with tc1:
+                        st.markdown(
+                            f"**{t.get('kurum_adi')}** — {t.get('ad_soyad')} (`{t.get('eposta')}` · {t.get('telefon')})\n\n"
+                            f"📅 {t.get('tarih')} | Durum: **{t.get('durum')}** "
+                            + (f"| Atanan Kod: `{t.get('atanan_kod')}`" if t.get("atanan_kod") else "")
+                        )
+                    with tc2:
+                        if t.get("durum") == "Bekliyor":
+                            if st.button("✅ 3 Günlük Kod Üret", key=f"onay_{t.get('id')}", use_container_width=True):
+                                ok_t, msg_t, kod_t = demo_erisim_kodu_tanimla(
+                                    t.get("kurum_adi", ""),
+                                    t.get("eposta", ""),
+                                    gecerlilik_gun=3,
+                                    talep_id=t.get("id", ""),
+                                )
+                                if ok_t:
+                                    st.session_state["son_onaylanan_demo_mesaj"] = f"✅ {msg_t} | Kod: {kod_t}"
+                                    st.rerun()
+                                else:
+                                    st.error(msg_t)
+                                    
+        st.markdown("#### 🔑 Tanımlı Demo Erişim Kodları")
+        kodlar = demo_veri.get("kodlar", [])
+        if kodlar:
+            st.dataframe(pd.DataFrame(kodlar), use_container_width=True, hide_index=True)
+
+    # --- SEKME 6: LİSANS ANAHTARI DOĞRULA ---
     with sekme_dogrula:
         bolum_basligi_goster(
             st,

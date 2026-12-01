@@ -33,6 +33,11 @@ import logging
 from src.rapor_mail import zamanlanmis_rapor_maili_gonder
 from src.tema_ui import _tema_tercihini_yukle, tema_baglamini_hazirla, tema_stillerini_uygula
 from src.giris_ekrani_ui import giris_ekrani_goster
+from src.demo_ortami import (
+    demo_erisim_kodu_dogrula,
+    demo_oturumunu_yukle,
+    demo_talebi_olustur,
+)
 from src.ui_kartlar import kurumsal_logo_baslik_goster
 from src.ui_kartlar import (
     hosgeldiniz_tarih_bari_goster,
@@ -84,6 +89,7 @@ from src.rota_teslimat_ui import rota_teslimat_sayfasi
 from src.denetim_izi_ui import denetim_izi_sayfasi
 from src.sabah_brifingi_ui import sabah_brifingi_sayfasi
 from src.lisans_ui import super_admin_lisans_paneli_goster
+from src.demo_ortami import demo_oturumunu_yukle
 from src.lisans_bekcisi import (
     aktif_kurum_lisans_durumu_getir,
     lisans_kilidi_ekrani_goster,
@@ -313,6 +319,8 @@ def _cakisma_ve_dur():
 
 
 def supabase_veri_kaydet(kayit_id, veri_objesi, zorla=False):
+    if st.session_state.get("demo_modu", False):
+        return
     if not SUPABASE_URL or not SUPABASE_KEY:
         return
     if kayit_id in KAYIT_ESLEME and not zorla:
@@ -1329,11 +1337,11 @@ if not st.session_state.oturum_aktif:
                 cerez_sil()
                 st.session_state["_cerez_temizlendi"] = True
 
-if st.session_state.oturum_aktif and (
+if st.session_state.oturum_aktif and not st.session_state.get("demo_modu", False) and (
     not st.session_state.oturum_token
     or st.session_state.aktif_kullanici not in st.session_state.kullanicilar
     or time.time() > st.session_state.oturum_bitis
-):
+):    
     oturum_sil(st.session_state.oturum_token)
     st.session_state.oturum_aktif = False
     st.session_state.aktif_kullanici = "misafir"
@@ -1373,6 +1381,8 @@ if st.session_state.oturum_aktif and SUPABASE_URL and SUPABASE_KEY:
 if st.session_state.oturum_aktif:
     if "arayuz_sayfa_ayarlari" not in st.session_state:
         st.session_state.arayuz_sayfa_ayarlari = arayuz_sayfa_ayarlarini_yukle()
+    if st.session_state.get("demo_modu", False):
+            demo_oturumunu_yukle(st.session_state)
     if "girisler" not in st.session_state:
         st.session_state.girisler = idleri_benzersiz_yap(verileri_yukle(), "FAT-")
     if "kullanim_loglari" not in st.session_state:
@@ -1791,73 +1801,180 @@ if not st.session_state.oturum_aktif:
                                 st.error("Çok fazla hatalı deneme! Hesabınız geçici olarak kilitlendi.")
                             else:
                                 st.error(f"Hatalı şifre! Kalan deneme hakkınız: {kalan}")
-            # 5. MİSAFİR GİRİŞİ VE DESTEK BUTONLARI (LÜKS CAM TASARIM)
+            # 5. LÜKS KURUMSAL DEMO, TEKLİF & YASAL BİLGİLENDİRME ALANI
     with login_right.container(key="login-support"):
         st.markdown(
             """
-            <div class="login-luxury-divider">Alternatif Erişim &amp; Destek</div>
+            <div class="login-luxury-divider">Kurumsal Demo &amp; Teklif Erişimi</div>
             """,
             unsafe_allow_html=True,
         )
 
-        col_misafir, col_destek = st.columns(2, gap="medium")
+        # Seçim durumu (kapalı / demo_kodu / teklif_talebi / destek / kvkk / gizlilik)
+        aktif_alt_panel = st.session_state.get("login_alt_panel", "")
 
-        with col_misafir:
-            misafir_ayari = st.session_state.kullanicilar.get("misafir", varsayilan_misafir_kaydi())
-            if misafir_ayari.get("buton_aktif", True):
-                st.markdown(
-                    """
-                    <div class="login-luxury-hint" style="border-left:3px solid #38bdf8;">
-                        <div>
-                            <div style="color:#38bdf8;font-size:0.66rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;">Salt Okunur Önizleme</div>
-                            <div><strong>Misafir Oturumu</strong> · Şifresiz inceleme</div>
-                        </div>
-                        <span style="color:#38bdf8;font-size:0.95rem;">✦</span>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-                if st.button("👁️ Misafir Girişi Yap", use_container_width=True, type="secondary", key="btn_luxury_misafir"):
-                    giris_logla("misafir", "misafir girişi")
-                    oturumu_baslat("misafir")
+        b_kod, b_talep = st.columns(2, gap="small")
+        with b_kod:
+            if st.button(
+                "🔑 Demo Kodu ile Giriş",
+                use_container_width=True,
+                type="primary" if aktif_alt_panel == "demo_kodu" else "secondary",
+                key="btn_panel_demo_kod",
+            ):
+                st.session_state["login_alt_panel"] = "" if aktif_alt_panel == "demo_kodu" else "demo_kodu"
+                st.rerun()
+        with b_talep:
+            if st.button(
+                "📩 Demo & Teklif Talebi",
+                use_container_width=True,
+                type="primary" if aktif_alt_panel == "teklif_talebi" else "secondary",
+                key="btn_panel_teklif_talep",
+            ):
+                st.session_state["login_alt_panel"] = "" if aktif_alt_panel == "teklif_talebi" else "teklif_talebi"
+                st.rerun()
 
-        with col_destek:
+        # A) DEMO ERİŞİM KODU PANELİ
+        if aktif_alt_panel == "demo_kodu":
             st.markdown(
                 """
-                <div class="login-luxury-hint" style="border-left:3px solid #fbbf24;">
-                    <div>
-                        <div style="color:#fbbf24;font-size:0.66rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;">Sistem &amp; Yetki Desteği</div>
-                        <div><strong>Yönetici İletişim</strong> · Teknik yardım</div>
+                <div style="margin-top:10px;padding:14px 16px;border-radius:14px;background:rgba(15,23,42,0.88);border:1px solid rgba(16,185,129,0.35);">
+                    <div style="font-size:0.74rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#34d399;margin-bottom:4px;">
+                        Yetkili Demo Erişimi
                     </div>
-                    <span style="color:#fbbf24;font-size:0.95rem;">✉</span>
+                    <div style="font-size:0.82rem;color:#cbd5e1;">
+                        Talebiniz onaylandıktan sonra e-posta adresinize iletilen süreli erişim kodunu girin.
+                    </div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
-            if st.button("✉️ İletişim & Destek", use_container_width=True, type="secondary", key="btn_luxury_iletisim"):
-                st.session_state["login_iletisim_acik"] = not st.session_state.get("login_iletisim_acik", False)
+            demo_kod_inp = st.text_input(
+                "Demo Erişim Kodu",
+                placeholder="Örn: DEMO-A9F3K2",
+                label_visibility="collapsed",
+                key="inp_demo_erisim_kodu",
+            )
+            if st.button("🚀 Canlı Demo Ortamını Başlat", use_container_width=True, type="primary", key="btn_demo_kod_giris"):
+                d_gecerli, d_mesaj, d_kayit = demo_erisim_kodu_dogrula(demo_kod_inp)
+                if d_gecerli:
+                    st.session_state.oturum_aktif = True
+                    st.session_state.aktif_kullanici = "demo_yonetici"
+                    st.session_state["demo_modu"] = True
+                    st.session_state["demo_kurum_adi"] = d_kayit.get("kurum_adi", "Demo Kurum")
+                    st.session_state.oturum_token = "demo-oturum-token"
+                    st.session_state.oturum_bitis = time.time() + 7200
+                    st.session_state["son_etkinlik"] = time.time()
+                    demo_oturumunu_yukle(st.session_state, sifirla=True)
+                    st.rerun()
+                else:
+                    st.error(d_mesaj)
 
-        if st.session_state.get("login_iletisim_acik"):
+        # B) SİZE ÖZEL TEKLİF & DEMO TALEBİ FORMU
+        if aktif_alt_panel == "teklif_talebi":
             st.markdown(
                 """
-                <div style="margin-top:12px;padding:14px 16px;border-radius:14px;background:linear-gradient(145deg,rgba(15,23,42,0.96) 0%,rgba(30,41,59,0.88) 100%);border:1px solid rgba(251,191,36,0.38);box-shadow:0 12px 30px rgba(0,0,0,0.4);">
-                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
-                        <span style="font-size:0.74rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#fbbf24;">Aziziye Aşevi Teknik Destek</span>
-                        <span style="font-size:0.70rem;color:#34d399;font-weight:700;">● Aktif Hat</span>
+                <div style="margin-top:10px;padding:14px 16px;border-radius:14px;background:rgba(15,23,42,0.88);border:1px solid rgba(56,189,248,0.35);">
+                    <div style="font-size:0.74rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#38bdf8;margin-bottom:4px;">
+                        Size Özel Kurulum &amp; Demo Talebi
                     </div>
-                    <div style="font-size:0.84rem;color:#f8fafc;margin-bottom:4px;">
-                        Hesap talebi, şifre sıfırlama ve teknik destek için e-posta adresi:
+                    <div style="font-size:0.82rem;color:#cbd5e1;">
+                        Kurum bilgilerinizi iletin; onay sonrası demo erişim kodunuz ve teklifiniz e-posta ile gönderilsin.
                     </div>
-                    <div style="display:inline-block;padding:6px 12px;border-radius:9px;background:rgba(251,191,36,0.12);border:1px solid rgba(251,191,36,0.35);color:#fde68a;font-family:monospace;font-size:0.86rem;font-weight:700;">
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+            with st.form("kurumsal_demo_talep_formu", clear_on_submit=True):
+                f1, f2 = st.columns(2)
+                with f1:
+                    t_ad = st.text_input("Adınız Soyadınız *", placeholder="Ahmet Yılmaz")
+                    t_mail = st.text_input("E-Mail Adresi *", placeholder="kurum@ornek.org.tr")
+                with f2:
+                    t_kurum = st.text_input("Kurum / Firma Adı *", placeholder="Palandöken Aşevi")
+                    t_tel = st.text_input("Telefon Numaranız *", placeholder="05XX XXX XX XX")
+                t_not = st.text_input("Not / Günlük Kapasite (Opsiyonel)", placeholder="Örn: Günlük 500 porsiyon yemek üretimi")
+                t_robot = st.checkbox("Ben robot değilim", key="chk_demo_robot")
+                t_kvkk = st.checkbox(
+                    "KVKK Aydınlatma Metni'ni okudum, kurumsal bilgilerimin işlenmesini onaylıyorum. *",
+                    key="chk_demo_kvkk",
+                )
+                talep_gonder_btn = st.form_submit_button("📩 Demo & Fiyat Teklifi Talep Et", use_container_width=True)
+
+            if talep_gonder_btn:
+                if not t_robot:
+                    st.warning("Lütfen 'Ben robot değilim' kutucuğunu işaretleyin.")
+                elif not t_kvkk:
+                    st.warning("Lütfen KVKK Aydınlatma Metni onay kutucuğunu işaretleyin.")
+                else:
+                    ok_talep, msg_talep = demo_talebi_olustur(t_ad, t_kurum, t_mail, t_tel, t_not)
+                    if ok_talep:
+                        st.success(f"✅ {msg_talep}")
+                    else:
+                        st.error(msg_talep)
+
+        # C) ALT İLETİŞİM & YASAL METİNLER (GERÇEK POP-UP MODAL PENCERELERİ)
+        @st.dialog("✉️ Kurumsal İletişim & Teknik Destek", width="small")
+        def _popup_iletisim():
+            st.markdown(
+                """
+                <div style="padding:14px 16px;border-radius:14px;background:rgba(15,23,42,0.95);border:1px solid rgba(251,191,36,0.40);line-height:1.6;">
+                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+                        <span style="font-size:0.76rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#fbbf24;">sefaasevi Destek Hattı</span>
+                        <span style="font-size:0.72rem;color:#34d399;font-weight:700;">● Aktif</span>
+                    </div>
+                    <div style="font-size:0.86rem;color:#e2e8f0;margin-bottom:10px;">
+                        Kurumsal abonelik, demo erişim kodu talebi, şifre sıfırlama ve teknik destek için bizimle iletişime geçebilirsiniz:
+                    </div>
+                    <div style="padding:8px 12px;border-radius:10px;background:rgba(251,191,36,0.12);border:1px solid rgba(251,191,36,0.35);color:#fde68a;font-family:monospace;font-size:0.90rem;font-weight:700;text-align:center;">
                         sefaunaltopcu@gmail.com
                     </div>
                 </div>
                 """,
                 unsafe_allow_html=True,
             )
-    # Giriş yapılmadıysa kodun devamını (ana sayfayı) durdur.
-    st.stop()
 
+        @st.dialog("📜 KVKK Aydınlatma Metni", width="large")
+        def _popup_kvkk():
+            st.markdown(
+                """
+                #### 6698 Sayılı Kişisel Verilerin Korunması Kanunu (KVKK) Aydınlatma Metni
+
+                * **1. Veri Sorumlusu:** `sefaasevi` Kurumsal Aşevi & Mutfak Yönetim Sistemleri (`sefaunaltopcu@gmail.com`).
+                * **2. İşlenen Kişisel Veriler:** Demo ve teklif talebi formları kapsamında paylaştığınız **Ad-Soyad, Kurum/Firma Unvanı, Kurumsal E-Posta Adresi ve Telefon Numarası** bilgileri.
+                * **3. Kişisel Verilerin İşlenme Amacı:** Talebinizin değerlendirilmesi, kurumunuza özel süreli demo erişim kodunun tanımlanması, fiyat teklifi sunulması ve abonelik sözleşmesi süreçlerinin yürütülmesi.
+                * **4. Veri Güvenliği ve Saklama:** Sisteme girilen tüm hassas veriler **Fernet (AES-128)** uçtan uca şifreleme ve rol tabanlı erişim denetimi (RLS) ile korunmakta olup hiçbir şekilde üçüncü taraflarla paylaşılmaz veya ticari amaçla satılmaz.
+                * **5. İlgili Kişi Hakları:** KVKK'nın 11. maddesi kapsamındaki bilgi talep etme, düzeltme ve silme başvurularınızı `sefaunaltopcu@gmail.com` adresine iletebilirsiniz.
+                """
+            )
+
+        @st.dialog("🛡️ Gizlilik ve Veri Koruma Politikası", width="large")
+        def _popup_gizlilik():
+            st.markdown(
+                """
+                #### Gizlilik, Çoklu Kurum İzolasyonu ve Güvenlik Politikası
+
+                * **Çoklu Kurum (Multi-Tenant) İzolasyonu:** Her müşteri kurumu kendi benzersiz kurum kimliği (`kurum_id`), izole veritabanı kayıtları ve bağımsız şifreleme anahtarı ile çalışır; kurumlar arası veri erişimi kesinlikle kapalıdır.
+                * **Canlı Demo Ortamı Güvenliği:** Demo erişim kodu ile giriş yapılan oturumlarda tüm işlemler yalnızca geçici oturum belleğinde (`Session State`) tutulur ve kalıcı veritabanına yazılmaz.
+                * **Denetim İzi (Audit Log) ve Oturum Koruması:** Tüm kullanıcı girişleri hız sınırlama (Rate-Limiting) koruması altındadır; kritik veri değişiklikleri geri alınabilir denetim izi kaydıyla tutulur.
+                * **Fikri Mülkiyet:** `sefaasevi` yazılımı ve arayüz bileşenleri tescilli ticari yazılım lisansı ile korunmaktadır.
+                """
+            )
+
+        st.markdown("<div style='margin-top:10px;'></div>", unsafe_allow_html=True)
+        alt1, alt2, alt3 = st.columns(3, gap="small")
+        with alt1:
+            if st.button("✉️ İletişim", use_container_width=True, type="secondary", key="btn_alt_iletisim"):
+                _popup_iletisim()
+        with alt2:
+            if st.button("📜 KVKK", use_container_width=True, type="secondary", key="btn_alt_kvkk"):
+                _popup_kvkk()
+        with alt3:
+            if st.button("🛡️ Gizlilik", use_container_width=True, type="secondary", key="btn_alt_gizlilik"):
+                _popup_gizlilik()
+
+    # Giriş yapılmadıysa kodun devamını (ana sayfayı) durdur.
+    st.stop()             
+                
 # =========================================================================
 # ZORUNLU ŞİFRE DEĞİŞİMİ
 # =========================================================================
@@ -2025,6 +2142,19 @@ if not _kurum_lisans.get("aktif") and not yonetici_modu:
     st.stop()
 if _kurum_lisans.get("aktif") and _kurum_lisans.get("uyari_seviyesi") == "uyari":
     st.warning(f"⏳ {_kurum_lisans.get('mesaj')}")
+
+if st.session_state.get("demo_modu", False):
+    _dm_sol, _dm_sag = st.columns([4.8, 1.4])
+    with _dm_sol:
+        st.info(
+            "🎯 **CANLI DEMO MODU AKTİF** — Şu an örnek verilerle dolu etkileşimli tanıtım ortamındasınız. "
+            "Tüm modülleri serbestçe deneyebilirsiniz; yaptığınız değişiklikler gerçek veritabanına kaydedilmez."
+        )
+    with _dm_sag:
+        st.markdown("<div style='margin-top:6px;'></div>", unsafe_allow_html=True)
+        if st.button("🔄 Demo Verilerini Sıfırla", key="demo_sifirla_ust_btn", use_container_width=True):
+            demo_oturumunu_yukle(st.session_state, sifirla=True)
+            st.rerun()
 
 kurumsal_logo_baslik_goster(st, "AZİZİYE AŞEVİ", "Stok, Depo & Mutfak Yönetim Sistemi")
 _ust_sol_kol, _ust_sag_kol = st.columns([5.6, 1.15], gap="small")
