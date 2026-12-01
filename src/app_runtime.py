@@ -83,6 +83,12 @@ from src.haftalik_menu_ui import haftalik_menu_planlama_sayfasi
 from src.rota_teslimat_ui import rota_teslimat_sayfasi
 from src.denetim_izi_ui import denetim_izi_sayfasi
 from src.sabah_brifingi_ui import sabah_brifingi_sayfasi
+from src.lisans_ui import super_admin_lisans_paneli_goster
+from src.lisans_bekcisi import (
+    aktif_kurum_lisans_durumu_getir,
+    lisans_kilidi_ekrani_goster,
+    menu_lisans_izni_var_mi,
+)
 from src.auth_session import (
     OTURUM_SURESI_SN, MAKS_HATALI_GIRIS, KILIT_SURESI_SN, IP_MAKS_HATALI_GIRIS, 
     IP_KILIT_SURESI_SN, COOKIE_ADI, OTURUM_DOGRULAMA_ARALIGI_SN,
@@ -1459,6 +1465,7 @@ gecerli_menuler = [
     "Demirbaş Yönetimi",
     "Tedarikçi ve Firma Rehberi",
     "Kullanıcı Ayarları",
+    "SaaS Lisans & Müşteri Yönetimi",
 ]
 _arayuz_sayfa_ayarlari = st.session_state.get(
     "arayuz_sayfa_ayarlari",
@@ -2013,6 +2020,13 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+_kurum_lisans = aktif_kurum_lisans_durumu_getir()
+if not _kurum_lisans.get("aktif") and not yonetici_modu:
+    lisans_kilidi_ekrani_goster(_kurum_lisans)
+    st.stop()
+if _kurum_lisans.get("aktif") and _kurum_lisans.get("uyari_seviyesi") == "uyari":
+    st.warning(f"⏳ {_kurum_lisans.get('mesaj')}")
+
 kurumsal_logo_baslik_goster(st, "AZİZİYE AŞEVİ", "Stok, Depo & Mutfak Yönetim Sistemi")
 _ust_sol_kol, _ust_sag_kol = st.columns([5.6, 1.15], gap="small")
 with _ust_sol_kol:
@@ -2194,10 +2208,16 @@ menu_gruplari = {
 }
 
 if yonetici_modu:
-    menu_gruplari["⚙️ Sistem Ayarları"] = [(
-        "Kullanıcı Ayarları",
-        str(len(st.session_state.kullanicilar)),
-    )]
+    menu_gruplari["⚙️ Sistem Ayarları"] = [
+        (
+            "Kullanıcı Ayarları",
+            str(len(st.session_state.kullanicilar)),
+        ),
+        (
+            "SaaS Lisans & Müşteri Yönetimi",
+            "PRO",
+        ),
+    ]
 
 _arayuz_ayar = st.session_state.arayuz_sayfa_ayarlari
 _orijinal_menu_gruplari = menu_gruplari
@@ -2260,6 +2280,8 @@ for grup_adi, alt_menuler in menu_gruplari.items():
         ]:
             continue
         if not yonetici_modu and m in yasakli_menuler_listesi:
+            continue
+        if not yonetici_modu and not menu_lisans_izni_var_mi(m, _kurum_lisans):
             continue
         if (
             not sidebar_arama
@@ -2961,6 +2983,13 @@ if st.session_state.aktif_menu == "Kullanıcı Ayarları":
         supabase_veri_oku=supabase_veri_oku,
         test_verilerini_temizle_fn=test_verilerini_temizle,
     )
+
+elif menu == "SaaS Lisans & Müşteri Yönetimi":
+    if not yonetici_modu:
+        st.warning("⚠️ Bu sayfaya erişim yetkiniz yalnızca **Admin** kullanıcısına aittir.")
+    else:
+        super_admin_lisans_paneli_goster()
+
 # --- Aziziye Aşevi Faz 1: Yan Menü ve Sayfa Maskeleme Entegrasyonu ---
 MENU_GRUBU_URETIM_MUTFAK = "🍲 Üretim & Mutfak"
 

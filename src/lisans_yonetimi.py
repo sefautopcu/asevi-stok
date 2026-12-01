@@ -1,0 +1,224 @@
+# src/lisans_yonetimi.py
+import datetime
+import hashlib
+import hmac
+import re
+import secrets
+from typing import Any, Dict, Optional, Tuple
+
+PAKET_TANIMLARI: Dict[str, Dict[str, Any]] = {
+    "Baslangic": {
+        "gorunen_ad": "Başlangıç Paketi",
+        "maks_kullanici": 3,
+        "maks_arac": 0,
+        "moduller": ["stok", "fatura", "uretim", "recete"],
+        "aylik_fiyat_tl": 2490,
+        "yillik_fiyat_tl": 24900,
+    },
+    "Profesyonel": {
+        "gorunen_ad": "Profesyonel Paket",
+        "maks_kullanici": 10,
+        "maks_arac": 3,
+        "moduller": ["stok", "fatura", "uretim", "recete", "arac_rota", "otomatik_rapor"],
+        "aylik_fiyat_tl": 4990,
+        "yillik_fiyat_tl": 49900,
+    },
+    "Kurumsal": {
+        "gorunen_ad": "Kurumsal Paket",
+        "maks_kullanici": 999,
+        "maks_arac": 999,
+        "moduller": [
+            "stok",
+            "fatura",
+            "uretim",
+            "recete",
+            "arac_rota",
+            "otomatik_rapor",
+            "alan_maskeleme",
+            "denetim_izi",
+        ],
+        "aylik_fiyat_tl": 8990,
+        "yillik_fiyat_tl": 89900,
+    },
+}
+
+VARSAYILAN_IMZA_ANAHTARI = "sefaasevi-lisans-imza-2026-gizli"
+
+
+def _imza_hesapla(veri_metni: str, gizli_anahtar: str = VARSAYILAN_IMZA_ANAHTARI) -> str:
+    """Verilen metin için 8 karakterlik büyük harf HMAC-SHA256 doğrulama kodu üretir."""
+    anahtar_bytes = (gizli_anahtar or VARSAYILAN_IMZA_ANAHTARI).encode("utf-8")
+    ozet = hmac.new(anahtar_bytes, veri_metni.encode("utf-8"), hashlib.sha256).hexdigest().upper()
+    return ozet[:8]
+
+
+def kurum_kodu_temizle(kurum_id: str) -> str:
+    """Kurum kodunu güvenli, küçük harfli tireli formata dönüştürür."""
+    temiz = re.sub(r"[^a-zA-Z0-9-]+", "-", str(kurum_id or "").strip().lower()).strip("-")
+    return temiz or "genel-kurum"
+
+
+def lisans_anahtari_uret(
+    kurum_id: str,
+    paket_tipi: str = "Profesyonel",
+    periyot: str = "Yillik",
+    gizli_anahtar: str = VARSAYILAN_IMZA_ANAHTARI,
+) -> str:
+    """
+    Format: SEFA-<PAKET_KODU>-<PERIYOT_KODU>-<RASTGELE6>-<IMZA8>
+    Örnek: SEFA-PRO-YIL-A9F3K2-7C81E04B
+    """
+    temiz_kurum = kurum_kodu_temizle(kurum_id)
+    paket_kod_haritasi = {
+        "Baslangic": "BAS",
+        "Profesyonel": "PRO",
+        "Kurumsal": "KUR",
+    }
+    paket_kodu = paket_kod_haritasi.get(paket_tipi, "PRO")
+    periyot_kodu = "AYL" if str(periyot).lower().startswith("ay") else "YIL"
+    rastgele_parca = secrets.token_hex(3).upper()
+
+    cekirdek = f"{temiz_kurum}:{paket_kodu}:{periyot_kodu}:{rastgele_parca}"
+    imza = _imza_hesapla(cekirdek, gizli_anahtar=gizli_anahtar)
+    return f"SEFA-{paket_kodu}-{periyot_kodu}-{rastgele_parca}-{imza}"
+
+
+def lisans_anahtari_dogrula(
+    lisans_anahtari: str,
+    kurum_id: str,
+    gizli_anahtar: str = VARSAYILAN_IMZA_ANAHTARI,
+) -> Tuple[bool, str]:
+    """Lisans anahtarının formatını ve kriptografik HMAC imzasını doğrular."""
+    anahtar = str(lisans_anahtari or "").strip().upper()
+    if not anahtar:
+        return False, "Lisans anahtarı boş olamaz."
+
+    if anahtar == "SEFA-2026-AZIZIYE-MASTER" and kurum_kodu_temizle(kurum_id) == "aziziye-asevi":
+        return True, "Ana yönetici kurumsal lisansı doğrulandı."
+
+    parcalar = anahtar.split("-")
+    if len(parcalar) != 5 or parcalar[0] != "SEFA":
+        return False, "Lisans anahtarı formatı geçersiz."
+
+    _, paket_kodu, periyot_kodu, rastgele_parca, verilen_imza = parcalar
+    if paket_kodu not in {"BAS", "PRO", "KUR"} or periyot_kodu not in {"AYL", "YIL"}:
+        return False, "Lisans paket veya periyot kodu geçersiz."
+
+    temiz_kurum = kurum_kodu_temizle(kurum_id)
+    cekirdek = f"{temiz_kurum}:{paket_kodu}:{periyot_kodu}:{rastgele_parca}"
+    beklenen_imza = _imza_hesapla(cekirdek, gizli_anahtar=gizli_anahtar)
+
+    if not hmac.compare_digest(verilen_imza, beklenen_imza):
+        return False, "Lisans anahtarı imzası bu kurum için doğrulanamadı."
+
+    return True, "Lisans anahtarı geçerli."
+
+
+def bitis_tarihi_hesapla(
+    baslangic: Optional[datetime.date] = None,
+    periyot: str = "Yillik",
+) -> datetime.date:
+    """Seçilen periyoda göre (Aylık: +30 gün, Yıllık: +365 gün) bitiş tarihi hesaplar."""
+    bas = baslangic or datetime.date.today()
+    gun_sayisi = 30 if str(periyot).lower().startswith("ay") else 365
+    return bas + datetime.timedelta(days=gun_sayisi)
+
+
+def lisans_durumu_degerlendir(
+    lisans_kaydi: Optional[Dict[str, Any]],
+    bugun: Optional[datetime.date] = None,
+    paket_tanimlari: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Veritabanından gelen lisans kaydını inceler ve uygulamanın kullanacağı
+    erişim kararını, kalan gün sayısını ve uyarı seviyesini döndürür.
+    """
+    referans_gun = bugun or datetime.date.today()
+    aktif_paket_haritasi = paket_tanimlari or PAKET_TANIMLARI
+
+    if not lisans_kaydi or not isinstance(lisans_kaydi, dict):
+        return {
+            "aktif": False,
+            "kalan_gun": 0,
+            "uyari_seviyesi": "kritik",
+            "mesaj": "Kuruma tanımlı aktif bir lisans kaydı bulunamadı.",
+            "paket_tipi": "Yok",
+            "maks_kullanici": 1,
+            "maks_arac": 0,
+            "moduller": [],
+        }
+
+    durum = str(lisans_kaydi.get("durum") or "Aktif").strip()
+    if durum in {"Askiya_Alindi", "Pasif", "Iptal"}:
+        return {
+            "aktif": False,
+            "kalan_gun": 0,
+            "uyari_seviyesi": "kritik",
+            "mesaj": f"Lisans durumu şu an '{durum}'. Yönetici ile iletişime geçin.",
+            "paket_tipi": str(lisans_kaydi.get("paket_tipi") or "Baslangic"),
+            "maks_kullanici": int(lisans_kaydi.get("maks_kullanici") or 1),
+            "maks_arac": int(lisans_kaydi.get("maks_arac") or 0),
+            "moduller": [],
+        }
+
+    ham_bitis = lisans_kaydi.get("bitis_tarihi")
+    if isinstance(ham_bitis, datetime.datetime):
+        bitis_dt = ham_bitis.date()
+    elif isinstance(ham_bitis, datetime.date):
+        bitis_dt = ham_bitis
+    else:
+        try:
+            bitis_dt = datetime.datetime.strptime(str(ham_bitis)[:10], "%Y-%m-%d").date()
+        except Exception:
+            return {
+                "aktif": False,
+                "kalan_gun": 0,
+                "uyari_seviyesi": "kritik",
+                "mesaj": "Lisans bitiş tarihi okunamadı.",
+                "paket_tipi": "Yok",
+                "maks_kullanici": 1,
+                "maks_arac": 0,
+                "moduller": [],
+            }
+
+    kalan_gun = (bitis_dt - referans_gun).days
+    paket_tipi = str(lisans_kaydi.get("paket_tipi") or "Profesyonel")
+    varsayilan_paket = aktif_paket_haritasi.get("Profesyonel") or PAKET_TANIMLARI["Profesyonel"]
+    paket_bilgi = aktif_paket_haritasi.get(paket_tipi, varsayilan_paket)
+
+    if kalan_gun < 0:
+        return {
+            "aktif": False,
+            "kalan_gun": kalan_gun,
+            "uyari_seviyesi": "kritik",
+            "mesaj": f"Abonelik süreniz {abs(kalan_gun)} gün önce dolmuştur.",
+            "paket_tipi": paket_tipi,
+            "maks_kullanici": int(lisans_kaydi.get("maks_kullanici") or paket_bilgi["maks_kullanici"]),
+            "maks_arac": int(lisans_kaydi.get("maks_arac") or paket_bilgi["maks_arac"]),
+            "moduller": [],
+        }
+
+    if kalan_gun <= 7:
+        uyari = "uyari"
+        mesaj = f"Aboneliğinizin bitmesine {kalan_gun} gün kaldı. Kesinti yaşamamak için yenileyin."
+    else:
+        uyari = "normal"
+        mesaj = f"Lisans aktif ({paket_bilgi['gorunen_ad']} · {kalan_gun} gün kaldı)."
+
+    return {
+        "aktif": True,
+        "kalan_gun": kalan_gun,
+        "uyari_seviyesi": uyari,
+        "mesaj": mesaj,
+        "paket_tipi": paket_tipi,
+        "maks_kullanici": int(lisans_kaydi.get("maks_kullanici") or paket_bilgi["maks_kullanici"]),
+        "maks_arac": int(lisans_kaydi.get("maks_arac") or paket_bilgi["maks_arac"]),
+        "moduller": list(paket_bilgi["moduller"]),
+    }
+
+
+def modul_erisimi_var_mi(lisans_durumu: Dict[str, Any], modul_kodu: str) -> bool:
+    """Aktif lisans paketinin ilgili modüle erişim izni verip vermediğini kontrol eder."""
+    if not lisans_durumu or not lisans_durumu.get("aktif"):
+        return False
+    return str(modul_kodu).strip() in lisans_durumu.get("moduller", [])
