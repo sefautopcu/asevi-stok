@@ -348,10 +348,19 @@ def mal_alimi_sayfasi(
                 ]
 
                 if guncelleme_modu == "Tekil Kayıt Güncelle":
-                    secenekler_guncelle = [
-                        f"{g['id']} - {g['urun']} (Fatura: {g.get('fatura_no', '-')}, Kalan: {g.get('kalan', 0)} {g.get('birim', '')})"
-                        for g in st.session_state.girisler
-                    ]
+                    secenek_id_haritasi = {}
+                    secenekler_guncelle = []
+                    for g in st.session_state.girisler:
+                        g_id = str(g.get("id", "")).strip()
+                        etiket = (
+                            f"{g_id} - {g.get('urun', '-')} "
+                            f"(Fatura: {g.get('fatura_no', '-')}, "
+                            f"Giriş: {g.get('miktar', 0)} {g.get('birim', '')}, "
+                            f"Kalan: {g.get('kalan', 0)} {g.get('birim', '')})"
+                        )
+                        secenekler_guncelle.append(etiket)
+                        secenek_id_haritasi[etiket] = g_id
+
                     secilen_kayit_guncelle = st.selectbox(
                         "Güncellenecek Kaydı Seçin",
                         secenekler_guncelle,
@@ -361,110 +370,197 @@ def mal_alimi_sayfasi(
                     )
 
                     if secilen_kayit_guncelle:
-                        secilen_id_g = secilen_kayit_guncelle.split(" - ")[0]
-                        ilgili_g = next((g for g in st.session_state.girisler if g["id"] == secilen_id_g), None)
+                        secilen_id_g = secenek_id_haritasi.get(
+                            secilen_kayit_guncelle,
+                            secilen_kayit_guncelle.split(" - ")[0].strip(),
+                        )
+                        ilgili_g = next(
+                            (g for g in st.session_state.girisler if str(g.get("id", "")).strip() == secilen_id_g),
+                            None,
+                        )
 
                         if ilgili_g:
-                            st.markdown(f"**Kayıt ID:** `{ilgili_g['id']}` | **İlk Giriş Tarihi:** `{ilgili_g.get('tarih', '-')}`")
+                            eski_miktar_val = float(ilgili_g.get("miktar") or 0.0)
+                            eski_kalan_val = float(ilgili_g.get("kalan") or 0.0)
+                            st.markdown(
+                                f"**Kayıt ID:** `{ilgili_g['id']}` | "
+                                f"**İlk Giriş Tarihi:** `{ilgili_g.get('tarih', '-')}` | "
+                                f"**Depoya Giren:** `{eski_miktar_val} {ilgili_g.get('birim', '')}` | "
+                                f"**Stokta Kalan:** `{eski_kalan_val} {ilgili_g.get('birim', '')}`"
+                            )
+
+                            # Her kayıt ID'sine özel key kullanarak ürün değiştiğinde bilgilerin anında gelmesini sağlıyoruz
+                            key_ek = str(ilgili_g["id"])
 
                             c_g1, c_g2, c_g3 = st.columns(3)
                             with c_g1:
-                                g_fatura_no = st.text_input("Fatura No", value=ilgili_g.get("fatura_no", ""), key="g_fat_no")
-                                g_miktar = st.number_input(
-                                    "Toplam Miktar",
-                                    min_value=0.1,
-                                    value=float(ilgili_g.get("miktar", 1.0)),
-                                    step=1.0,
-                                    key="g_miktar",
+                                mevcut_fat_no = str(ilgili_g.get("fatura_no") or "")
+                                g_fatura_no = st.text_input(
+                                    "Fatura No",
+                                    value=mevcut_fat_no,
+                                    key=f"g_fat_no_{key_ek}",
                                 )
+                                g_miktar = st.number_input(
+                                    "Toplam Miktar (Fatura Giriş Miktarı)",
+                                    min_value=0.1,
+                                    value=max(eski_miktar_val, 0.1),
+                                    step=1.0,
+                                    key=f"g_miktar_{key_ek}",
+                                )
+                                mevcut_paket_val = float(ilgili_g.get("paket_miktari") or 0.0)
                                 g_paket_miktari = st.number_input(
                                     "Paket Başına Miktar (Kg/Lt - Dökme ise 0)",
                                     min_value=0.0,
-                                    value=float(ilgili_g.get("paket_miktari", 0.0)),
+                                    value=max(mevcut_paket_val, 0.0),
                                     step=1.0,
-                                    key="g_paket",
+                                    key=f"g_paket_{key_ek}",
                                 )
                             with c_g2:
+                                mevcut_kat = ilgili_g.get("kategori")
                                 kat_idx = (
-                                    mevcut_kategoriler_ortak.index(ilgili_g.get("kategori"))
-                                    if ilgili_g.get("kategori") in mevcut_kategoriler_ortak
+                                    mevcut_kategoriler_ortak.index(mevcut_kat)
+                                    if mevcut_kat in mevcut_kategoriler_ortak
                                     else 0
                                 )
-                                g_kategori = st.selectbox("Kategori", mevcut_kategoriler_ortak, index=kat_idx, key="g_kategori")
+                                g_kategori = st.selectbox(
+                                    "Kategori",
+                                    mevcut_kategoriler_ortak,
+                                    index=kat_idx,
+                                    key=f"g_kategori_{key_ek}",
+                                )
 
                                 birimler = ["Kg", "Adet", "Lt"]
-                                brm_idx = birimler.index(ilgili_g.get("birim")) if ilgili_g.get("birim") in birimler else 0
-                                g_birim = st.selectbox("Birim", birimler, index=brm_idx, key="g_birim")
+                                mevcut_brm = ilgili_g.get("birim")
+                                brm_idx = birimler.index(mevcut_brm) if mevcut_brm in birimler else 0
+                                g_birim = st.selectbox(
+                                    "Birim",
+                                    birimler,
+                                    index=brm_idx,
+                                    key=f"g_birim_{key_ek}",
+                                )
                             with c_g3:
                                 mevcut_birim_fiyat = ilgili_g.get("birim_fiyat")
                                 if mevcut_birim_fiyat in (None, ""):
-                                    mevcut_birim_fiyat = float(ilgili_g.get("fiyat", 0.01) or 0.01)
+                                    if eski_miktar_val > 0 and ilgili_g.get("fiyat") not in (None, ""):
+                                        mevcut_birim_fiyat = float(ilgili_g.get("fiyat") or 0.01) / eski_miktar_val
+                                    else:
+                                        mevcut_birim_fiyat = float(ilgili_g.get("fiyat") or 0.01)
+                                mevcut_birim_fiyat_val = max(float(mevcut_birim_fiyat or 0.01), 0.01)
                                 g_fiyat = st.number_input(
                                     "Birim Fiyat (TL)",
                                     min_value=0.01,
-                                    value=float(mevcut_birim_fiyat),
+                                    value=mevcut_birim_fiyat_val,
                                     step=0.1,
-                                    key="g_fiyat",
+                                    key=f"g_fiyat_{key_ek}",
                                 )
 
-                                depo_idx = depolar_list_ortak.index(ilgili_g.get("depo")) if ilgili_g.get("depo") in depolar_list_ortak else 0
-                                g_depo = st.selectbox("Depo Yeri", depolar_list_ortak, index=depo_idx, key="g_depo")
+                                mevcut_depo = ilgili_g.get("depo")
+                                depo_idx = (
+                                    depolar_list_ortak.index(mevcut_depo)
+                                    if mevcut_depo in depolar_list_ortak
+                                    else 0
+                                )
+                                g_depo = st.selectbox(
+                                    "Depo Yeri",
+                                    depolar_list_ortak,
+                                    index=depo_idx,
+                                    key=f"g_depo_{key_ek}",
+                                )
 
                             c_g4, c_g5 = st.columns(2)
                             with c_g4:
-                                skt_mevcut = ilgili_g.get("skt")
+                                skt_mevcut = str(ilgili_g.get("skt") or "").strip()
                                 try:
-                                    skt_dt_obj = datetime.datetime.strptime(skt_mevcut, "%Y-%m-%d").date() if skt_mevcut else None
+                                    skt_dt_obj = (
+                                        datetime.datetime.strptime(skt_mevcut[:10], "%Y-%m-%d").date()
+                                        if skt_mevcut and skt_mevcut not in ("-", "None")
+                                        else None
+                                    )
                                 except Exception:
                                     skt_dt_obj = None
-                                g_skt = st.date_input("📅 Son Tüketim Tarihi (SKT / STT)", value=skt_dt_obj, key="g_skt")
+                                g_skt = st.date_input(
+                                    "📅 Son Tüketim Tarihi (SKT / STT)",
+                                    value=skt_dt_obj,
+                                    key=f"g_skt_{key_ek}",
+                                )
                             with c_g5:
                                 mevcut_ted_adi = str(ilgili_g.get("tedarikci") or "").strip()
                                 ted_secenekleri = ["Belirtilmedi"] + rehber_firma_adlari_ortak
                                 if mevcut_ted_adi and mevcut_ted_adi not in ted_secenekleri:
                                     ted_secenekleri.append(mevcut_ted_adi)
-                                ted_idx = ted_secenekleri.index(mevcut_ted_adi) if mevcut_ted_adi in ted_secenekleri else 0
-                                g_tedarikci_sec = st.selectbox("🏢 Tedarikçi / Satıcı Firma", ted_secenekleri, index=ted_idx, key="g_tedarikci")
+                                ted_idx = (
+                                    ted_secenekleri.index(mevcut_ted_adi)
+                                    if mevcut_ted_adi in ted_secenekleri
+                                    else 0
+                                )
+                                g_tedarikci_sec = st.selectbox(
+                                    "🏢 Tedarikçi / Satıcı Firma",
+                                    ted_secenekleri,
+                                    index=ted_idx,
+                                    key=f"g_tedarikci_{key_ek}",
+                                )
 
-                            if st.button("Değişiklikleri Kaydet", type="primary", key="g_kaydet_btn"):
-                                eski_miktar = float(ilgili_g.get("miktar", 1.0))
-                                eski_kalan = float(ilgili_g.get("kalan", 1.0))
-                                fark = g_miktar - eski_miktar
-                                yeni_kalan = eski_kalan + fark
+                            if st.button("Değişiklikleri Kaydet", type="primary", key=f"g_kaydet_btn_{key_ek}"):
+                                miktar_degisti = abs(float(g_miktar) - eski_miktar_val) > 1e-6
+                                fark = float(g_miktar) - eski_miktar_val
+                                yeni_kalan = (eski_kalan_val + fark) if miktar_degisti else eski_kalan_val
 
-                                if yeni_kalan < 0:
-                                    st.error(f"⚠️ Hata: Yeni miktar, stokta kalan miktardan ({eski_kalan}) daha az olamaz!")
+                                if yeni_kalan < -1e-6:
+                                    st.error(
+                                        f"⚠️ Hata: Yeni toplam miktar ({g_miktar}), "
+                                        f"şimdiye kadar harcanan miktardan ({eski_miktar_val - eski_kalan_val}) az olamaz!"
+                                    )
                                 else:
-                                    ilgili_g["fatura_no"] = g_fatura_no.strip().upper() if g_fatura_no.strip() else "BELİRTİLMEMİŞ"
-                                    ilgili_g["miktar"] = g_miktar
-                                    ilgili_g["kalan"] = yeni_kalan
-                                    ilgili_g["birim_fiyat"] = g_fiyat
-                                    ilgili_g["fiyat"] = g_miktar * g_fiyat
-                                    ilgili_g["kategori"] = g_kategori
-                                    ilgili_g["birim"] = g_birim
-                                    ilgili_g["depo"] = g_depo
-                                    ilgili_g["skt"] = str(g_skt) if g_skt else ""
+                                    yeni_fat_temiz = g_fatura_no.strip().upper() if g_fatura_no.strip() else "BELİRTİLMEMİŞ"
+                                    if yeni_fat_temiz != mevcut_fat_no:
+                                        ilgili_g["fatura_no"] = yeni_fat_temiz
 
-                                    if g_tedarikci_sec == "Belirtilmedi":
-                                        ilgili_g["tedarikci"] = ""
-                                        ilgili_g["tedarikci_id"] = ""
-                                    else:
-                                        ilgili_g["tedarikci"] = g_tedarikci_sec
-                                        eslesen_ted = next(
-                                            (
-                                                t for t in st.session_state.tedarikciler
-                                                if isinstance(t, dict) and str(t.get("firma_adi", "")).strip() == g_tedarikci_sec
-                                            ),
-                                            None,
-                                        )
-                                        ilgili_g["tedarikci_id"] = eslesen_ted.get("id", "") if eslesen_ted else ""
+                                    if miktar_degisti:
+                                        ilgili_g["miktar"] = float(g_miktar)
+                                        ilgili_g["kalan"] = round(max(yeni_kalan, 0.0), 4)
 
-                                    if ilgili_g.get("paket_miktari") != g_paket_miktari:
-                                        ilgili_g["paket_miktari"] = g_paket_miktari
+                                    fiyat_degisti = abs(float(g_fiyat) - mevcut_birim_fiyat_val) > 1e-6
+                                    if fiyat_degisti or miktar_degisti:
+                                        ilgili_g["birim_fiyat"] = float(g_fiyat)
+                                        ilgili_g["fiyat"] = float(ilgili_g.get("miktar", g_miktar)) * float(g_fiyat)
+
+                                    if g_kategori != mevcut_kat:
+                                        ilgili_g["kategori"] = g_kategori
+
+                                    if g_birim != mevcut_brm:
+                                        ilgili_g["birim"] = g_birim
+
+                                    if g_depo != mevcut_depo:
+                                        ilgili_g["depo"] = g_depo
+
+                                    yeni_skt_str = str(g_skt) if g_skt else ""
+                                    eski_skt_norm = str(skt_dt_obj) if skt_dt_obj else ""
+                                    if yeni_skt_str != eski_skt_norm:
+                                        ilgili_g["skt"] = yeni_skt_str
+
+                                    yeni_ted_norm = "" if g_tedarikci_sec == "Belirtilmedi" else g_tedarikci_sec
+                                    if yeni_ted_norm != mevcut_ted_adi:
+                                        if g_tedarikci_sec == "Belirtilmedi":
+                                            ilgili_g["tedarikci"] = ""
+                                            ilgili_g["tedarikci_id"] = ""
+                                        else:
+                                            ilgili_g["tedarikci"] = g_tedarikci_sec
+                                            eslesen_ted = next(
+                                                (
+                                                    t for t in st.session_state.tedarikciler
+                                                    if isinstance(t, dict)
+                                                    and str(t.get("firma_adi", "")).strip() == g_tedarikci_sec
+                                                ),
+                                                None,
+                                            )
+                                            ilgili_g["tedarikci_id"] = eslesen_ted.get("id", "") if eslesen_ted else ""
+
+                                    if abs(float(g_paket_miktari) - mevcut_paket_val) > 1e-6:
+                                        ilgili_g["paket_miktari"] = float(g_paket_miktari)
                                         ilgili_g.pop("paket_durumlari", None)
 
                                     verileri_kaydet(st.session_state.girisler)
-                                    st.success("🎉 Başarılı! Kayıt başarıyla güncellendi.")
+                                    st.success("🎉 Başarılı! Yalnızca değiştirdiğiniz alanlar güncellendi, diğer bilgiler korundu.")
                                     time.sleep(1)
                                     st.rerun()
 
@@ -472,7 +568,8 @@ def mal_alimi_sayfasi(
                     # --- TOPLU GÜNCELLEME (ÇOKLU SEÇİM) ---
                     st.caption(
                         "Geçmişte tedarikçisi, fatura numarası, kategorisi, deposu veya SKT bilgisi eksik/hatalı girilmiş "
-                        "birden fazla kaydı seçip tek seferde güncelleyebilirsiniz. Yalnızca işaretlediğiniz alanlar değiştirilir."
+                        "birden fazla kaydı seçip tek seferde güncelleyebilirsiniz. Yalnızca işaretlediğiniz alanlar değiştirilir; "
+                        "diğer tüm bilgiler olduğu gibi korunur."
                     )
 
                     cf1, cf2 = st.columns([2, 1])
@@ -492,7 +589,7 @@ def mal_alimi_sayfasi(
                         tumunu_sec_chk = st.checkbox(
                             "Filtrelenen tüm kayıtları otomatik seç",
                             value=False,
-                            key="toplu_gncl_tumunu_sec",
+                            key=f"toplu_gncl_tumunu_sec_{toplu_filtre}",
                         )
 
                     filtrelenmis_girisler = []
@@ -519,7 +616,7 @@ def mal_alimi_sayfasi(
                             tarih_kisa = str(g.get("tarih") or "-")[:10]
                             etiket = (
                                 f"{g['id']} | {tarih_kisa} | {g.get('urun', '-')} "
-                                f"({g.get('miktar', 0)} {g.get('birim', '')}) | "
+                                f"(Giriş: {g.get('miktar', 0)} {g.get('birim', '')}, Kalan: {g.get('kalan', 0)} {g.get('birim', '')}) | "
                                 f"Fatura: {fat_goster} | Tedarikçi: {ted_goster}"
                             )
                             toplu_secenek_map[etiket] = g["id"]
@@ -530,62 +627,78 @@ def mal_alimi_sayfasi(
                             options=tum_etiketler,
                             default=tum_etiketler if tumunu_sec_chk else [],
                             placeholder="Birden fazla fatura/ürün kaydı seçebilirsiniz...",
-                            key="toplu_gncl_multiselect",
+                            key=f"toplu_gncl_multiselect_{toplu_filtre}_{tumunu_sec_chk}",
                         )
 
                         if secilen_toplu_etiketler:
+                            secili_imza = "_".join(sorted(toplu_secenek_map[et] for et in secilen_toplu_etiketler))
                             st.info(f"📌 **{len(secilen_toplu_etiketler)} adet** kayıt toplu güncelleme için seçildi.")
 
-                            st.markdown("##### Güncellenecek Alanları İşaretleyin")
+                            st.markdown("##### Güncellenecek Alanları İşaretleyin (İşaretlenmeyen Alanlara Dokunulmaz)")
                             t_col1, t_col2 = st.columns(2)
 
                             with t_col1:
-                                upd_tedarikci_aktif = st.checkbox("🏢 Tedarikçi / Satıcı Firma Güncelle", key="t_chk_ted")
+                                upd_tedarikci_aktif = st.checkbox(
+                                    "🏢 Tedarikçi / Satıcı Firma Güncelle",
+                                    key=f"t_chk_ted_{secili_imza}",
+                                )
                                 ted_secenekleri_toplu = ["Belirtilmedi"] + rehber_firma_adlari_ortak
                                 t_tedarikci_sec = st.selectbox(
                                     "Yeni Tedarikçi / Satıcı Firma",
                                     ted_secenekleri_toplu,
                                     disabled=not upd_tedarikci_aktif,
-                                    key="t_val_ted",
+                                    key=f"t_val_ted_{secili_imza}",
                                 )
 
-                                upd_fatura_aktif = st.checkbox("🧾 Fatura No / Belge No Güncelle", key="t_chk_fat")
+                                upd_fatura_aktif = st.checkbox(
+                                    "🧾 Fatura No / Belge No Güncelle",
+                                    key=f"t_chk_fat_{secili_imza}",
+                                )
                                 t_fatura_no = st.text_input(
                                     "Yeni Fatura No (Örn: FAT-2026-120)",
                                     disabled=not upd_fatura_aktif,
-                                    key="t_val_fat",
+                                    key=f"t_val_fat_{secili_imza}",
                                 ).strip().upper()
 
-                                upd_skt_aktif = st.checkbox("📅 Son Tüketim Tarihi (SKT) Güncelle", key="t_chk_skt")
+                                upd_skt_aktif = st.checkbox(
+                                    "📅 Son Tüketim Tarihi (SKT) Güncelle",
+                                    key=f"t_chk_skt_{secili_imza}",
+                                )
                                 t_skt = st.date_input(
                                     "Yeni Son Tüketim Tarihi",
                                     value=None,
                                     disabled=not upd_skt_aktif,
-                                    key="t_val_skt",
+                                    key=f"t_val_skt_{secili_imza}",
                                 )
 
                             with t_col2:
-                                upd_kategori_aktif = st.checkbox("🗂️ Kategori Güncelle", key="t_chk_kat")
+                                upd_kategori_aktif = st.checkbox(
+                                    "🗂️ Kategori Güncelle",
+                                    key=f"t_chk_kat_{secili_imza}",
+                                )
                                 t_kategori = st.selectbox(
                                     "Yeni Kategori",
                                     mevcut_kategoriler_ortak,
                                     disabled=not upd_kategori_aktif,
-                                    key="t_val_kat",
+                                    key=f"t_val_kat_{secili_imza}",
                                 )
 
-                                upd_depo_aktif = st.checkbox("🏢 Depo Yeri Güncelle", key="t_chk_depo")
+                                upd_depo_aktif = st.checkbox(
+                                    "🏢 Depo Yeri Güncelle",
+                                    key=f"t_chk_depo_{secili_imza}",
+                                )
                                 t_depo = st.selectbox(
                                     "Yeni Depo Yeri",
                                     depolar_list_ortak,
                                     disabled=not upd_depo_aktif,
-                                    key="t_val_depo",
+                                    key=f"t_val_depo_{secili_imza}",
                                 )
 
                             if st.button(
                                 f"✅ Seçili {len(secilen_toplu_etiketler)} Kaydı Toplu Güncelle",
                                 type="primary",
                                 use_container_width=True,
-                                key="t_kaydet_btn",
+                                key=f"t_kaydet_btn_{secili_imza}",
                             ):
                                 secili_alan_var_mi = any([
                                     upd_tedarikci_aktif,
@@ -635,7 +748,7 @@ def mal_alimi_sayfasi(
                                         guncellenen_adet += 1
 
                                     verileri_kaydet(st.session_state.girisler)
-                                    st.success(f"🎉 Başarılı! {guncellenen_adet} adet mal alım kaydı toplu olarak güncellendi.")
+                                    st.success(f"🎉 Başarılı! {guncellenen_adet} adet mal alım kaydında yalnızca seçilen alanlar güncellendi.")
                                     time.sleep(1)
                                     st.rerun()
 
