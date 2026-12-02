@@ -536,7 +536,8 @@ def oturumu_zorla_kapat(mesaj, log_durumu):
     kullanici = st.session_state.get("aktif_kullanici", "misafir")
     token = st.session_state.get("oturum_token", "")
     giris_logla(kullanici, log_durumu)
-    oturum_sil(token)
+    if token:
+        oturum_sil(token)
     if cerez_kontrol is not None:
         cerez_sil()
     _kurum_veri_state_anahtarlarini_temizle()
@@ -547,9 +548,11 @@ def oturumu_zorla_kapat(mesaj, log_durumu):
     st.session_state.pop("_oturum_kurum_id", None)
     st.session_state.pop("aktif_kurum_id", None)
     st.session_state.pop("kullanici_meta", None)
+    st.session_state.pop("_cerez_beklemesi_yapildi", None)
     st.session_state["oturum_mesaji"] = mesaj
     st.query_params.clear()
-
+    st.rerun()
+    
 def hatali_giris_kaydet(anahtar, maks=MAKS_HATALI_GIRIS, taban_sn=KILIT_SURESI_SN):
     simdi = time.time()
     sonuc = {"kalan": maks, "kilit": False}
