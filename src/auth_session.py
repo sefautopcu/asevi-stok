@@ -18,11 +18,13 @@ IP_KILIT_SURESI_SN = 30
 COOKIE_ADI = "aziziye_oturum"
 OTURUM_DOGRULAMA_ARALIGI_SN = 60
 
+
 def _secret_oku(anahtar, varsayilan=""):
     try:
         return st.secrets.get(anahtar, varsayilan)
     except Exception:
         return varsayilan
+
 
 def bosta_kalma_suresi_sn():
     try:
@@ -31,11 +33,13 @@ def bosta_kalma_suresi_sn():
         dk = 30
     return max(5, min(dk, 480)) * 60
 
+
 try:
     import extra_streamlit_components as stx
     cerez_kontrol = stx.CookieManager(key="aziziye_cerez")
 except Exception:
     cerez_kontrol = None
+
 
 def cerez_oku(anahtar=COOKIE_ADI):
     try:
@@ -52,6 +56,7 @@ def cerez_oku(anahtar=COOKIE_ADI):
     except Exception:
         return ""
 
+
 def cerez_yaz(deger, anahtar=COOKIE_ADI, max_age=OTURUM_SURESI_SN):
     if cerez_kontrol is None:
         return
@@ -60,6 +65,7 @@ def cerez_yaz(deger, anahtar=COOKIE_ADI, max_age=OTURUM_SURESI_SN):
         cerez_kontrol.set(anahtar, deger, expires_at=bitis, path="/")
     except Exception:
         pass
+
 
 def cerez_sil(anahtar=COOKIE_ADI):
     if cerez_kontrol is None:
@@ -72,6 +78,7 @@ def cerez_sil(anahtar=COOKIE_ADI):
         except Exception:
             pass
 
+
 def istemci_ip_bilgisi():
     try:
         basliklar = st.context.headers
@@ -83,6 +90,7 @@ def istemci_ip_bilgisi():
         return (ip or "bilinmiyor"), xff[:200]
     except Exception:
         return "bilinmiyor", ""
+
 
 def giris_logla(kullanici, durum):
     if not SUPABASE_URL:
@@ -103,14 +111,17 @@ def giris_logla(kullanici, durum):
     except Exception:
         pass
 
+
 def _token_hashle(token):
     return hashlib.sha256(str(token).encode("utf-8")).hexdigest()
+
 
 def oturum_olustur(kullanici_adi, kurum_id=None):
     token = secrets.token_urlsafe(32)
     simdi = time.time()
     bitis = simdi + OTURUM_SURESI_SN
     kurum_temiz = str(kurum_id or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+    ip, _xff = istemci_ip_bilgisi()
 
     def _ekle(oturumlar):
         yeni_oturumlar = {}
@@ -124,7 +135,10 @@ def oturum_olustur(kullanici_adi, kurum_id=None):
         yeni_oturumlar[_token_hashle(token)] = {
             "kullanici": kullanici_adi,
             "kurum_id": kurum_temiz,
+            "giris_zamani": simdi,
+            "son_etkinlik": simdi,
             "bitis": bitis,
+            "ip": ip,
         }
         return yeni_oturumlar
 
@@ -132,6 +146,7 @@ def oturum_olustur(kullanici_adi, kurum_id=None):
     if durum != "ok":
         raise Exception(f"oturum oluşturulamadı ({sonuc})")
     return token, bitis
+
 
 def oturum_dogrula(token):
     if not token:
@@ -145,14 +160,18 @@ def oturum_dogrula(token):
         return kayit
     return None
 
+
 def oturum_sil(token):
     if not token:
         return
     h = _token_hashle(token)
+
     def _sil(oturumlar):
         oturumlar.pop(h, None)
         return oturumlar
+
     _atomik_dict_guncelle("aktif_oturumlar", _sil)
+
 
 def kullanici_oturumlarini_kapat(kullanici, haric_token=None, kurum_id=None):
     haric = _token_hashle(haric_token) if haric_token else None
@@ -177,6 +196,7 @@ def kullanici_oturumlarini_kapat(kullanici, haric_token=None, kurum_id=None):
 
     _atomik_dict_guncelle("aktif_oturumlar", _filtrele)
 
+
 def giris_kilit_kalan(anahtar):
     from src.supabase_db import _supabase_ham_oku
     durum, kayitlar = _supabase_ham_oku("giris_denemeleri")
@@ -184,9 +204,11 @@ def giris_kilit_kalan(anahtar):
         return 0
     return max(0, int(kayitlar.get(anahtar, {}).get("kilit_bitis", 0) - time.time()))
 
+
 def hatali_giris_kaydet(anahtar, maks=MAKS_HATALI_GIRIS, taban_sn=KILIT_SURESI_SN):
     simdi = time.time()
     sonuc = {"kalan": maks, "kilit": False}
+
     def _guncelle(kayitlar):
         kayitlar = {k: v for k, v in kayitlar.items() if v.get("kilit_bitis", 0) > simdi or simdi - v.get("son", 0) < 3600}
         kayit = kayitlar.get(anahtar, {"sayi": 0, "kilit_sayisi": 0, "kilit_bitis": 0, "son": 0})
@@ -204,10 +226,12 @@ def hatali_giris_kaydet(anahtar, maks=MAKS_HATALI_GIRIS, taban_sn=KILIT_SURESI_S
         sonuc["kalan"] = max(maks - kayit["sayi"], 0)
         kayitlar[anahtar] = kayit
         return kayitlar
+
     durum, _ = _atomik_dict_guncelle("giris_denemeleri", _guncelle)
     if durum != "ok":
         return 0, True
     return sonuc["kalan"], sonuc["kilit"]
+
 
 def giris_denemesini_sifirla(anahtar=None, *ek_anahtarlar):
     if anahtar is None:

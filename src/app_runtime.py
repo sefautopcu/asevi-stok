@@ -33,6 +33,7 @@ import logging
 from src.rapor_mail import zamanlanmis_rapor_maili_gonder
 from src.tema_ui import _tema_tercihini_yukle, tema_baglamini_hazirla, tema_stillerini_uygula
 from src.giris_ekrani_ui import giris_ekrani_goster
+from src.aktif_oturumlar_ui import aktif_oturumlar_sekmesini_goster
 from src.demo_ortami import (
     demo_erisim_kodu_dogrula,
     demo_oturumunu_yukle,
@@ -3246,8 +3247,8 @@ elif menu == "Kullanıcı Ayarları":
             cerez_kontrol, html_escape, bosta_kalma_suresi_sn,
             kullanici_db, ESKI_VARSAYILAN_HASHLER,
         )
-        sekme_k, sekme_s, sekme_l, sekme_y = st.tabs([
-            "👤 Kullanıcılar", "🔑 Şifrem", "📜 Giriş Kayıtları", "💾 Yedekleme",
+        sekme_k, sekme_s, sekme_l, sekme_o, sekme_y = st.tabs([
+            "👤 Kullanıcılar", "🔑 Şifrem", "📜 Giriş Kayıtları", "🛡️ Aktif Oturumlar", "💾 Yedekleme",
         ])
         kullanici_yonetim_sekmesini_goster(
             sekme_k, st, kullanici_db, ESKI_VARSAYILAN_HASHLER, gecerli_menuler,
@@ -3270,6 +3271,14 @@ elif menu == "Kullanıcı Ayarları":
         )
         kullanici_islemi_geri_al_alani(
             st, kullanici_db, otomatik_yedek_al, kullanıcıları_kaydet, giris_logla,
+        )
+        aktif_oturumlar_sekmesini_goster(
+            sekme_o,
+            st,
+            ham_oku_fn=_supabase_ham_oku,
+            kaydet_fn=supabase_veri_kaydet,
+            token_hash_fn=_token_hashle,
+            giris_logla_fn=giris_logla,
         )
 
 
