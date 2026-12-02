@@ -216,6 +216,3 @@ def giris_denemesini_sifirla(anahtar=None, *ek_anahtarlar):
     anahtarlar = (anahtar,) + ek_anahtarlar
     from src.cekirdek import giris_sayaclarini_sifirla
     _atomik_dict_guncelle("giris_denemeleri", lambda kayitlar: giris_sayaclarini_sifirla(kayitlar, anahtarlar))
-```[cite: 7]
-
-1. madde tamamlandıktan sonra **2. maddeye (Kurum tanımlandıktan sonra otomatik mail gönderimi)** geçmek için `src/rapor_mail.py` veya lisans/kurum oluşturma dosyanı paylaşabilirsin.
