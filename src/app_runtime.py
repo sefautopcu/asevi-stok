@@ -157,8 +157,10 @@ def _aktif_kurum_kodu() -> str:
     meta = st.session_state.get("kullanici_meta")
     if isinstance(meta, dict) and meta.get("kurum_id"):
         return str(meta["kurum_id"]).strip().lower()
+    qp_kurum = str(st.query_params.get("kurum", "")).strip().lower()
+    if qp_kurum:
+        return qp_kurum
     return str(st.session_state.get("aktif_kurum_id") or "aziziye-asevi").strip().lower() or "aziziye-asevi"
-
 
 def _izole_kayit_id(kayit_id: str) -> str:
     kid = str(kayit_id or "").strip()
@@ -465,13 +467,16 @@ def oturumu_baslat(kullanici_adi, kurum_id=None):
         "kurum_id": _etkin_kurum,
         "rol": _k_bilgi.get("rol", "kullanici"),
     }
+    if _etkin_kurum != "aziziye-asevi":
+        st.query_params["kurum"] = _etkin_kurum
+    elif "kurum" in st.query_params:
+        del st.query_params["kurum"]
 
     if kullanici_adi != "misafir":
         st.session_state.pop("ilk_kurulum_sifreleri", None)
     if cerez_kontrol is not None:
         cerez_yaz(token)
     st.rerun()
-
 
 def sifre_degistir(kullanici, yeni_sifre, haric_token=None, zorunlu=False):
     kullanicilar = st.session_state.setdefault("kullanicilar", {})
@@ -523,8 +528,9 @@ def oturumu_kapat():
     st.session_state.oturum_token = ""
     st.session_state.oturum_bitis = 0
     st.session_state.pop("_oturum_kurum_id", None)
+    st.session_state.pop("aktif_kurum_id", None)
+    st.session_state.pop("kullanici_meta", None)
     st.query_params.clear()
-
 
 def oturumu_zorla_kapat(mesaj, log_durumu):
     kullanici = st.session_state.get("aktif_kullanici", "misafir")
@@ -539,10 +545,10 @@ def oturumu_zorla_kapat(mesaj, log_durumu):
     st.session_state.oturum_token = ""
     st.session_state.oturum_bitis = 0
     st.session_state.pop("_oturum_kurum_id", None)
+    st.session_state.pop("aktif_kurum_id", None)
+    st.session_state.pop("kullanici_meta", None)
     st.session_state["oturum_mesaji"] = mesaj
-    if "token" in st.query_params:
-        del st.query_params["token"]
-
+    st.query_params.clear()
 
 def hatali_giris_kaydet(anahtar, maks=MAKS_HATALI_GIRIS, taban_sn=KILIT_SURESI_SN):
     simdi = time.time()
@@ -1296,6 +1302,13 @@ if not st.session_state.oturum_aktif:
             st.rerun()
     if aday_token:
         kayit = oturum_dogrula(aday_token)
+        _qp_kurum = str(st.query_params.get("kurum", "")).strip().lower()
+        if kayit and _qp_kurum and _qp_kurum != "aziziye-asevi":
+            from src.kullanici_yonetimi import kurum_kullanicilarini_getir
+            _qp_kullanicilar = kurum_kullanicilarini_getir(_qp_kurum)
+            if _qp_kullanicilar:
+                st.session_state.kullanicilar = _qp_kullanicilar
+
         if kayit and kayit.get("kullanici") in st.session_state.kullanicilar:
             st.session_state.oturum_aktif = True
             st.session_state.aktif_kullanici = kayit["kullanici"]
@@ -1305,21 +1318,20 @@ if not st.session_state.oturum_aktif:
             st.session_state["_oturum_son_dogrulama"] = time.time()
 
             _k_bilgi = st.session_state.kullanicilar.get(kayit["kullanici"], {})
-            _etkin_kurum = str(
-                _k_bilgi.get("kurum_id")
-                or st.session_state.get("aktif_kurum_id")
+            _etkin_kurum = (
+                _qp_kurum
+                or str(_k_bilgi.get("kurum_id") or "").strip().lower()
+                or str(st.session_state.get("aktif_kurum_id") or "").strip().lower()
                 or "aziziye-asevi"
-            ).strip().lower() or "aziziye-asevi"
+            )
             st.session_state["aktif_kurum_id"] = _etkin_kurum
             st.session_state["_oturum_kurum_id"] = _etkin_kurum
             st.session_state["kullanici_meta"] = {
                 "kurum_id": _etkin_kurum,
                 "rol": _k_bilgi.get("rol", "kullanici"),
             }
-        else:
-            if cerez_kontrol is not None and not st.session_state.get("_cerez_temizlendi"):
-                cerez_sil()
-                st.session_state["_cerez_temizlendi"] = True
+            if _etkin_kurum != "aziziye-asevi":
+                st.query_params["kurum"] = _etkin_kurum                
 
 if st.session_state.oturum_aktif and not st.session_state.get("demo_modu", False) and (
     not st.session_state.oturum_token

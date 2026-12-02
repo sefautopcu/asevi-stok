@@ -20,8 +20,33 @@ _MASKE_GRUP_IKONLARI = {
 }
 
 
+def _aktif_kurum_kodunu_coz(st, varsayilan="aziziye-asevi") -> str:
+    meta = st.session_state.get("kullanici_meta")
+    if isinstance(meta, dict) and meta.get("kurum_id"):
+        return str(meta["kurum_id"]).strip().lower()
+    qp_kurum = str(st.query_params.get("kurum", "")).strip().lower()
+    if qp_kurum:
+        return qp_kurum
+    return str(st.session_state.get("aktif_kurum_id") or varsayilan).strip().lower() or varsayilan
+
+
+def _kurum_bazli_kullanicilari_kaydet(st, kullanici_db, kullanıcıları_kaydet, kurum_id: str) -> None:
+    kullanıcıları_kaydet(kullanici_db)
+    try:
+        from src.kullanici_yonetimi import kurum_kullanicilari_kaydet
+        kurum_kullanicilari_kaydet(kullanici_db, kurum_id)
+    except Exception:
+        pass
+    st.session_state.kullanicilar = dict(kullanici_db)
+
+
 def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILAN_HASHLER, gecerli_menuler, otomatik_yedek_al, kullanici_oturumlarini_kapat, kullanıcıları_kaydet, giris_logla, sifre_hashle_yeni, sifre_politika_hatasi, sifre_degistir):
     with sekme_k:
+        aktif_kurum_kodu = _aktif_kurum_kodunu_coz(st)
+        for k_obj in kullanici_db.values():
+            if isinstance(k_obj, dict) and not k_obj.get("kurum_id"):
+                k_obj["kurum_id"] = aktif_kurum_kodu
+
         toplam_kullanici = len(kullanici_db)
         yetkili_sayisi = sum(
             1
@@ -141,7 +166,6 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
             if secilen_k_adi:
                 k_obj = kullanici_db[secilen_k_adi]
 
-                # Seçili kullanıcı için lüks kimlik ve güvenlik özeti kartı
                 secili_rol = html.escape(str(k_obj.get("rol", "Personel")))
                 secili_salt = "Salt Okunur" if k_obj.get("salt_okunur", False) else "Tam Yazma Yetkili"
                 secili_maske_sayi = len(k_obj.get("maskeli_alanlar", []))
@@ -220,7 +244,6 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
                     if kullaniciyi_sil:
                         otomatik_yedek_al("Kullanıcı silme: " + str(secilen_k_adi))
 
-                        # Geri al butonu için mevcut halini kaydet
                         st.session_state["son_kullanici_islem"] = {
                             "tur": "sil",
                             "kullanici_adi": secilen_k_adi,
@@ -228,7 +251,7 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
                         }
 
                         del kullanici_db[secilen_k_adi]
-                        kullanıcıları_kaydet(kullanici_db)
+                        _kurum_bazli_kullanicilari_kaydet(st, kullanici_db, kullanıcıları_kaydet, aktif_kurum_kodu)
                         kullanici_oturumlarini_kapat(secilen_k_adi)
                         giris_logla("admin", f"kullanıcı silindi: {secilen_k_adi}")
                         st.toast(f"🗑️ '{secilen_k_adi}' kullanıcısı silindi!", icon="✅")
@@ -241,21 +264,20 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
                         else:
                             otomatik_yedek_al("Kullanıcı güncelleme: " + str(secilen_k_adi))
 
-                            # Geri al butonu için güncelleme öncesi halini kaydet
                             st.session_state["son_kullanici_islem"] = {
                                 "tur": "guncelle",
                                 "kullanici_adi": secilen_k_adi,
                                 "eski_obje": dict(kullanici_db[secilen_k_adi]),
                             }
 
+                            k_obj["kurum_id"] = str(k_obj.get("kurum_id") or aktif_kurum_kodu).strip().lower()
                             k_obj["rol"] = yeni_rol
                             k_obj["salt_okunur"] = yeni_salt_okunur
                             k_obj["maskeli_alanlar"] = yeni_maskeler
                             k_obj["yasakli_menuler"] = yeni_yasaklar
                             if yeni_sifre_k:
                                 sifre_degistir(secilen_k_adi, yeni_sifre_k, zorunlu=sifre_zorunlu_k)
-                            else:
-                                kullanıcıları_kaydet(kullanici_db)
+                            _kurum_bazli_kullanicilari_kaydet(st, kullanici_db, kullanıcıları_kaydet, aktif_kurum_kodu)
                             giris_logla("admin", f"kullanıcı ayarları güncellendi: {secilen_k_adi}")
                             st.toast(f"✅ '{secilen_k_adi}' ayarları kaydedildi!", icon="🎉")
                             time.sleep(1)
@@ -292,6 +314,7 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
                 yeni_user_data = {
                     "sifre": sifre_hashle_yeni(yeni_sifre),
                     "rol": yeni_k_rol,
+                    "kurum_id": aktif_kurum_kodu,
                     "salt_okunur": yeni_k_salt,
                     "maskeli_alanlar": [],
                     "yasakli_menuler": [],
@@ -304,15 +327,15 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
                     "kullanici_adi": yeni_k_adi,
                 }
 
-                kullanıcıları_kaydet(kullanici_db)
+                _kurum_bazli_kullanicilari_kaydet(st, kullanici_db, kullanıcıları_kaydet, aktif_kurum_kodu)
                 giris_logla("admin", f"kullanıcı eklendi: {yeni_k_adi}")
                 st.toast(f"🎉 Yeni kullanıcı '{yeni_k_adi}' eklendi!", icon="✨")
                 time.sleep(1)
                 st.rerun()
 
-# ... mevcut kodlarınızın sonuna ekleyin ...
 
 from typing import Any, Dict, Optional, Tuple
+from src.kullanici_yonetimi import kullanıcıları_yukle, kullanıcıları_kaydet as _varsayilan_kullanicilari_kaydet
 
 
 def kurum_kullanicilarini_getir(kurum_id: str) -> Dict[str, Dict[str, Any]]:
@@ -343,7 +366,7 @@ def kurum_kullanicisi_ekle(
         "kurum_id": kurum_id,
         "sifre_degistirilmeli": True,
     }
-    kullanıcıları_kaydet(tum)
+    _varsayilan_kullanicilari_kaydet(tum)
     return True, f"'{kullanici_adi}' kullanıcısı oluşturuldu."
 
 
@@ -353,7 +376,7 @@ def kurum_kullanicisi_sil(kullanici_adi: str) -> Tuple[bool, str]:
     if kullanici_adi not in tum:
         return False, f"'{kullanici_adi}' bulunamadı."
     del tum[kullanici_adi]
-    kullanıcıları_kaydet(tum)
+    _varsayilan_kullanicilari_kaydet(tum)
     return True, f"'{kullanici_adi}' silindi."
 
 
@@ -372,5 +395,5 @@ def kurum_kullanicisi_guncelle(
     if yeni_sifre:
         tum[kullanici_adi]["sifre"] = sifre_hashle_yeni(yeni_sifre)
         tum[kullanici_adi]["sifre_degistirilmeli"] = True
-    kullanıcıları_kaydet(tum)
+    _varsayilan_kullanicilari_kaydet(tum)
     return True, f"'{kullanici_adi}' güncellendi."
