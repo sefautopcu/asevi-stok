@@ -439,10 +439,6 @@ def yedek_geri_yukle(paket):
 
 
 def oturumu_baslat(kullanici_adi, kurum_id=None):
-    try:
-        token, bitis = oturum_olustur(kullanici_adi)
-    except Exception as e:
-        _veritabani_hatasi_dur(str(e))
     _k_bilgi = st.session_state.kullanicilar.get(kullanici_adi, {})
     _etkin_kurum = str(
         kurum_id
@@ -450,6 +446,10 @@ def oturumu_baslat(kullanici_adi, kurum_id=None):
         or st.session_state.get("aktif_kurum_id")
         or "aziziye-asevi"
     ).strip().lower() or "aziziye-asevi"
+    try:
+        token, bitis = oturum_olustur(kullanici_adi, kurum_id=_etkin_kurum)
+    except Exception as e:
+        _veritabani_hatasi_dur(str(e))
 
     _onceki_kurum = st.session_state.get("_oturum_kurum_id")
     if _onceki_kurum and _onceki_kurum != _etkin_kurum:
@@ -1364,8 +1364,8 @@ if st.session_state.oturum_aktif and SUPABASE_URL and SUPABASE_KEY:
             _kayit = (_oturumlar or {}).get(_token_hashle(st.session_state.oturum_token)) if isinstance(_oturumlar, dict) else None
             if not _kayit or _kayit.get("bitis", 0) <= _simdi:
                 oturumu_zorla_kapat(
-                    "Oturumunuz sonlandırıldı (başka bir yerden kapatıldı, şifreniz değişti veya süre doldu). Lütfen yeniden giriş yapın.",
-                    "oturum sunucuda geçersiz, kapatıldı",
+                    "Hesabınızla başka bir cihazdan oturum açıldığı veya oturumunuz sonlandırıldığı için çıkış yapıldı. Lütfen yeniden giriş yapın.",
+                    "başka cihazdan giriş veya sunucu oturum sonlandırma",
                 )
         if st.session_state.oturum_aktif and not st.session_state.get("demo_modu", False):
             from src.kullanici_yonetimi import kurum_kullanicilarini_getir
@@ -1384,7 +1384,7 @@ if st.session_state.oturum_aktif and SUPABASE_URL and SUPABASE_KEY:
                 st.session_state.kullanicilar = _guncel_k_sozluk
                 if st.session_state.aktif_kullanici not in st.session_state.kullanicilar:
                     oturumu_zorla_kapat("Hesabınız bulunamadı. Lütfen yöneticiyle iletişime geçin.", "hesap silinmiş, oturum kapandı")
-
+                    
 if st.session_state.oturum_aktif:
     if "arayuz_sayfa_ayarlari" not in st.session_state:
         st.session_state.arayuz_sayfa_ayarlari = arayuz_sayfa_ayarlarini_yukle()

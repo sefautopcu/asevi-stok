@@ -106,19 +106,30 @@ def giris_logla(kullanici, durum):
 def _token_hashle(token):
     return hashlib.sha256(str(token).encode("utf-8")).hexdigest()
 
-def oturum_olustur(kullanici_adi):
+def oturum_olustur(kullanici_adi, kurum_id=None):
     token = secrets.token_urlsafe(32)
     simdi = time.time()
     bitis = simdi + OTURUM_SURESI_SN
+    kurum_temiz = str(kurum_id or "aziziye-asevi").strip().lower() or "aziziye-asevi"
 
     def _ekle(oturumlar):
-        oturumlar = {h: o for h, o in oturumlar.items() if o.get("bitis", 0) > simdi}
-        oturumlar[_token_hashle(token)] = {"kullanici": kullanici_adi, "bitis": bitis}
-        return oturumlar
+        yeni_oturumlar = {}
+        for h, o in oturumlar.items():
+            if not isinstance(o, dict) or o.get("bitis", 0) <= simdi:
+                continue
+            o_kurum = str(o.get("kurum_id") or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+            if o.get("kullanici") == kullanici_adi and o_kurum == kurum_temiz:
+                continue
+            yeni_oturumlar[h] = o
+        yeni_oturumlar[_token_hashle(token)] = {
+            "kullanici": kullanici_adi,
+            "kurum_id": kurum_temiz,
+            "bitis": bitis,
+        }
+        return yeni_oturumlar
 
     durum, sonuc = _atomik_dict_guncelle("aktif_oturumlar", _ekle)
     if durum != "ok":
-        # UI'a bağımlılığı kaldırmak için hata fırlatıyoruz. app_runtime içinde yakalayacağız.
         raise Exception(f"oturum oluşturulamadı ({sonuc})")
     return token, bitis
 
@@ -143,10 +154,27 @@ def oturum_sil(token):
         return oturumlar
     _atomik_dict_guncelle("aktif_oturumlar", _sil)
 
-def kullanici_oturumlarini_kapat(kullanici, haric_token=None):
+def kullanici_oturumlarini_kapat(kullanici, haric_token=None, kurum_id=None):
     haric = _token_hashle(haric_token) if haric_token else None
+    kurum_temiz = str(kurum_id).strip().lower() if kurum_id else None
+
     def _filtrele(oturumlar):
-        return {h: o for h, o in oturumlar.items() if o.get("kullanici") != kullanici or h == haric}
+        yeni = {}
+        for h, o in oturumlar.items():
+            if h == haric:
+                yeni[h] = o
+                continue
+            if not isinstance(o, dict):
+                continue
+            if o.get("kullanici") == kullanici:
+                if kurum_temiz is None:
+                    continue
+                o_kurum = str(o.get("kurum_id") or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+                if o_kurum == kurum_temiz:
+                    continue
+            yeni[h] = o
+        return yeni
+
     _atomik_dict_guncelle("aktif_oturumlar", _filtrele)
 
 def giris_kilit_kalan(anahtar):
@@ -188,3 +216,6 @@ def giris_denemesini_sifirla(anahtar=None, *ek_anahtarlar):
     anahtarlar = (anahtar,) + ek_anahtarlar
     from src.cekirdek import giris_sayaclarini_sifirla
     _atomik_dict_guncelle("giris_denemeleri", lambda kayitlar: giris_sayaclarini_sifirla(kayitlar, anahtarlar))
+```[cite: 7]
+
+1. madde tamamlandıktan sonra **2. maddeye (Kurum tanımlandıktan sonra otomatik mail gönderimi)** geçmek için `src/rapor_mail.py` veya lisans/kurum oluşturma dosyanı paylaşabilirsin.
