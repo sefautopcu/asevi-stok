@@ -268,3 +268,37 @@ def kullanıcıları_yukle():
 def kullanıcıları_kaydet(veri):
     from src.app_runtime import supabase_veri_kaydet
     supabase_veri_kaydet("kullanici_yetkileri", veri)
+
+def _kurum_kullanici_kayit_anahtari(kurum_id: str) -> str:
+    temiz = str(kurum_id or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+    if temiz == "aziziye-asevi":
+        return "kullanici_yetkileri"
+    return f"kurum_kullanicilari_{temiz}"
+
+
+def kurum_kullanicilarini_getir(kurum_id: str = "aziziye-asevi") -> dict:
+    temiz = str(kurum_id or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+    if temiz == "aziziye-asevi":
+        return kullanıcıları_yukle()
+
+    try:
+        from src.lisans_db import kurum_kullanicilarini_yukle as _lisans_db_kullanici_yukle
+        veri = _lisans_db_kullanici_yukle(temiz)
+        if isinstance(veri, dict):
+            return {str(k).strip().lower(): v for k, v in veri.items()}
+    except Exception:
+        pass
+    return {}
+
+
+def kurum_kullanicilari_kaydet(kullanicilar_dict: dict, kurum_id: str = "aziziye-asevi") -> None:
+    temiz = str(kurum_id or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+    if temiz == "aziziye-asevi":
+        kullanıcıları_kaydet(kullanicilar_dict)
+        return
+
+    try:
+        from src.lisans_db import kurum_kullanicilarini_kaydet as _lisans_db_kullanici_kaydet
+        _lisans_db_kullanici_kaydet(temiz, kullanicilar_dict)
+    except Exception:
+        pass

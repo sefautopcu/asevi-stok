@@ -38,7 +38,6 @@ from src.demo_ortami import (
     demo_oturumunu_yukle,
     demo_talebi_olustur,
 )
-from src.ui_kartlar import kurumsal_logo_baslik_goster
 from src.ui_kartlar import (
     hosgeldiniz_tarih_bari_goster,
     kurumsal_logo_baslik_goster,
@@ -64,6 +63,7 @@ from src.kullanici_yonetimi import (
     varsayilan_misafir_kaydi, varsayilan_kullanicilar_olustur,
     kullanıcıları_yukle, kullanıcıları_kaydet
 )
+from src.lisans_db import kurum_kaydi_getir
 from src.veri_yonetimi import (
     varsayilan_resmi_tatiller, varsayilan_depolar, varsayilan_demirbaslar, varsayilan_widgets,
     widgetlari_yukle, widgetlari_kaydet, depoları_yukle, depoları_kaydet,
@@ -89,17 +89,16 @@ from src.rota_teslimat_ui import rota_teslimat_sayfasi
 from src.denetim_izi_ui import denetim_izi_sayfasi
 from src.sabah_brifingi_ui import sabah_brifingi_sayfasi
 from src.lisans_ui import super_admin_lisans_paneli_goster
-from src.demo_ortami import demo_oturumunu_yukle
 from src.lisans_bekcisi import (
     aktif_kurum_lisans_durumu_getir,
     lisans_kilidi_ekrani_goster,
     menu_lisans_izni_var_mi,
 )
 from src.auth_session import (
-    OTURUM_SURESI_SN, MAKS_HATALI_GIRIS, KILIT_SURESI_SN, IP_MAKS_HATALI_GIRIS, 
+    OTURUM_SURESI_SN, MAKS_HATALI_GIRIS, KILIT_SURESI_SN, IP_MAKS_HATALI_GIRIS,
     IP_KILIT_SURESI_SN, COOKIE_ADI, OTURUM_DOGRULAMA_ARALIGI_SN,
     bosta_kalma_suresi_sn, cerez_kontrol, cerez_oku, cerez_yaz, cerez_sil,
-    istemci_ip_bilgisi, giris_logla, _token_hashle, oturum_olustur, oturum_dogrula, 
+    istemci_ip_bilgisi, giris_logla, _token_hashle, oturum_olustur, oturum_dogrula,
     oturum_sil, kullanici_oturumlarini_kapat,
     giris_kilit_kalan, hatali_giris_kaydet, giris_denemesini_sifirla
 )
@@ -144,15 +143,45 @@ from src.cekirdek import (
 from src.besin_hesaplama import urun_kalori_hesapla
 
 
-# Sayfa Yapılandırması: Streamlit'te İLK komut olmak zorundadır
 st.set_page_config(
-    page_title="Aziziye - Aşevi Takip Sistemi",
+    page_title="sefaasevi - Aşevi Takip Sistemi",
     page_icon="🍲",
     layout="wide",
 )
 
 APP_VERSION = "v2.1.0"
 LAST_UPDATE = "Aralık 2026"
+
+
+def _aktif_kurum_kodu() -> str:
+    meta = st.session_state.get("kullanici_meta")
+    if isinstance(meta, dict) and meta.get("kurum_id"):
+        return str(meta["kurum_id"]).strip().lower()
+    return str(st.session_state.get("aktif_kurum_id") or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+
+
+def _izole_kayit_id(kayit_id: str) -> str:
+    kid = str(kayit_id or "").strip()
+    kurum = _aktif_kurum_kodu()
+    if not kid or kurum == "aziziye-asevi":
+        return kid
+    onek = f"{kurum}__"
+    return kid if kid.startswith(onek) else f"{onek}{kid}"
+
+
+def _kurum_veri_state_anahtarlarini_temizle() -> None:
+    temizlenecekler = {
+        "girisler", "kullanim_loglari", "silinen_urun_loglari",
+        "ihtiyac_sahipleri", "dagitim_loglari", "personeller",
+        "personel_izinleri", "resmi_tatiller", "yemek_uretim_arsivi",
+        "depolar", "demirbaslar", "kritik_seviyeler", "tedarikciler",
+        "arac_seferleri", "haftalik_menu", "rota_teslimat",
+        "denetim_izi", "sabah_brifingi_uyarilari", "dashboard_widgets",
+        "arayuz_sayfa_ayarlari", "_db_hash", "_otomatik_rapor_kontrol_edildi",
+    }
+    for anahtar in temizlenecekler:
+        st.session_state.pop(anahtar, None)
+
 
 from src.rapor_icerik import (
     _rapor_dagitim_kisi_sayisi,
@@ -178,7 +207,7 @@ def _rapor_icerigi_olustur(rapor_baslik, rapor_tarih_str, baslangic_str, bitis_s
         rapor_tarih_str,
         baslangic_str,
         bitis_str,
-        supabase_ham_oku=_supabase_ham_oku,
+        supabase_ham_oku=lambda k: _supabase_ham_oku(_izole_kayit_id(k)),
         yemek_menu_ogelerini_kayittan_al=yemek_menu_ogelerini_kayittan_al,
         yemek_menu_alanlari=yemek_menu_alanlari,
     )
@@ -189,7 +218,7 @@ def manuel_rapor_maili_gonder(rapor_tipi="gunluk"):
         rapor_tipi=rapor_tipi,
         st=st,
         log=log,
-        supabase_ham_oku=_supabase_ham_oku,
+        supabase_ham_oku=lambda k: _supabase_ham_oku(_izole_kayit_id(k)),
         smtp_gonder=_smtp_gonder_senkron,
         yemek_menu_ogelerini_kayittan_al=yemek_menu_ogelerini_kayittan_al,
         yemek_menu_alanlari=yemek_menu_alanlari,
@@ -210,7 +239,6 @@ def _rapor_gonderim_tamamlandi(rapor_tipi, deger, claim_id):
     )
 
 
-# FERNET_KEY tanımlı değilse uygulama BİLEREK durdurulur...
 if fernet_motoru is None:
     st.error(
         "🔐 **FERNET_KEY tanımlı değil veya geçersiz.** Güvenlik ve veri kaybını önlemek için "
@@ -223,10 +251,6 @@ if fernet_motoru is None:
     )
     st.stop()
 
-
-# =========================================================================
-# SUPABASE BULUT VERİTABANI BAĞLANTI FONKSİYONLARI
-# =========================================================================
 
 KAYIT_ESLEME = {
     "girisler": "girisler",
@@ -256,7 +280,8 @@ ONBELLEKSIZ_ANAHTARLAR = {
 
 
 def _guvenli_dict_guncelle(kayit_id, guncelleme_fn):
-    durum, mevcut = _supabase_ham_oku(kayit_id)
+    hedef_id = _izole_kayit_id(kayit_id)
+    durum, mevcut = _supabase_ham_oku(hedef_id)
     if durum == "hata":
         return durum, mevcut
     mevcut_dict = mevcut if isinstance(mevcut, dict) else {}
@@ -291,16 +316,17 @@ def _veritabani_hatasi_dur(mesaj):
 def supabase_veri_oku(kayit_id, varsayilan_deger, kritik=True):
     if not SUPABASE_URL or not SUPABASE_KEY:
         return varsayilan_deger
-    if kayit_id in ONBELLEKSIZ_ANAHTARLAR:
-        durum, veri = _supabase_ham_oku(kayit_id)
+    hedef_id = _izole_kayit_id(kayit_id)
+    if kayit_id in ONBELLEKSIZ_ANAHTARLAR or hedef_id != kayit_id:
+        durum, veri = _supabase_ham_oku(hedef_id)
     else:
-        durum, veri = _supabase_ham_oku_cached(kayit_id)
+        durum, veri = _supabase_ham_oku_cached(hedef_id)
     if durum == "hata":
         if kritik:
-            _veritabani_hatasi_dur(f"'{kayit_id}' okunamadı ({veri})")
+            _veritabani_hatasi_dur(f"'{hedef_id}' okunamadı ({veri})")
         return varsayilan_deger
     if kayit_id in KAYIT_ESLEME:
-        _taban_hashler()[kayit_id] = _veri_hash(veri) if durum == "ok" else "__yok__"
+        _taban_hashler()[hedef_id] = _veri_hash(veri) if durum == "ok" else "__yok__"
     return veri if durum == "ok" else varsayilan_deger
 
 
@@ -323,12 +349,13 @@ def supabase_veri_kaydet(kayit_id, veri_objesi, zorla=False):
         return
     if not SUPABASE_URL or not SUPABASE_KEY:
         return
+    hedef_id = _izole_kayit_id(kayit_id)
     if kayit_id in KAYIT_ESLEME and not zorla:
-        durum, mevcut = _supabase_ham_oku(kayit_id)
+        durum, mevcut = _supabase_ham_oku(hedef_id)
         if durum == "hata":
-            _veritabani_hatasi_dur(f"'{kayit_id}' doğrulanamadı ({mevcut})")
+            _veritabani_hatasi_dur(f"'{hedef_id}' doğrulanamadı ({mevcut})")
         guncel = _veri_hash(mevcut) if durum == "ok" else "__yok__"
-        taban = _taban_hashler().get(kayit_id)
+        taban = _taban_hashler().get(hedef_id)
         if taban is not None and taban != guncel:
             _cakisma_ve_dur()
     try:
@@ -338,18 +365,18 @@ def supabase_veri_kaydet(kayit_id, veri_objesi, zorla=False):
                 "Content-Type": "application/json",
                 "Prefer": "resolution=merge-duplicates,return=representation",
             }),
-            json={"id": kayit_id, "veri": veri_objesi},
+            json={"id": hedef_id, "veri": veri_objesi},
             timeout=10,
         )
     except Exception as e:
-        _veritabani_hatasi_dur(f"'{kayit_id}' kaydedilemedi (Bağlantı hatası: {type(e).__name__})")
+        _veritabani_hatasi_dur(f"'{hedef_id}' kaydedilemedi (Bağlantı hatası: {type(e).__name__})")
     if r.status_code not in (200, 201):
-        _veritabani_hatasi_dur(f"'{kayit_id}' kaydedilemedi (HTTP {r.status_code})")
+        _veritabani_hatasi_dur(f"'{hedef_id}' kaydedilemedi (HTTP {r.status_code})")
     if kayit_id in KAYIT_ESLEME:
         try:
-            _taban_hashler()[kayit_id] = _veri_hash(r.json()[0]["veri"])
+            _taban_hashler()[hedef_id] = _veri_hash(r.json()[0]["veri"])
         except Exception:
-            _taban_hashler().pop(kayit_id, None)
+            _taban_hashler().pop(hedef_id, None)
 
 
 def yedek_paketi_olustur():
@@ -357,7 +384,8 @@ def yedek_paketi_olustur():
         return None
     veri = {}
     for anahtar in YEDEK_ANAHTARLARI:
-        durum, icerik = _supabase_ham_oku(anahtar)
+        hedef_anahtar = _izole_kayit_id(anahtar)
+        durum, icerik = _supabase_ham_oku(hedef_anahtar)
         if durum == "hata":
             return None
         if durum == "ok":
@@ -366,6 +394,7 @@ def yedek_paketi_olustur():
         "_meta": {
             "zaman": simdi_tr_str("%Y-%m-%d %H:%M:%S"),
             "surum": 1,
+            "kurum_id": _aktif_kurum_kodu(),
             "olusturan": st.session_state.get("aktif_kullanici", ""),
         },
         "veri": veri,
@@ -407,32 +436,57 @@ def yedek_geri_yukle(paket):
     return True, f"{len(yazilacak)} bölüm geri yüklendi."
 
 
-def oturumu_baslat(kullanici_adi):
+def oturumu_baslat(kullanici_adi, kurum_id=None):
     try:
         token, bitis = oturum_olustur(kullanici_adi)
     except Exception as e:
         _veritabani_hatasi_dur(str(e))
+    _k_bilgi = st.session_state.kullanicilar.get(kullanici_adi, {})
+    _etkin_kurum = str(
+        kurum_id
+        or _k_bilgi.get("kurum_id")
+        or st.session_state.get("aktif_kurum_id")
+        or "aziziye-asevi"
+    ).strip().lower() or "aziziye-asevi"
+
+    _onceki_kurum = st.session_state.get("_oturum_kurum_id")
+    if _onceki_kurum and _onceki_kurum != _etkin_kurum:
+        _kurum_veri_state_anahtarlarini_temizle()
+
     st.session_state.oturum_aktif = True
     st.session_state.aktif_kullanici = kullanici_adi
     st.session_state.oturum_token = token
     st.session_state.oturum_bitis = bitis
     st.session_state["son_etkinlik"] = time.time()
     st.session_state["_oturum_son_dogrulama"] = time.time()
+    st.session_state["aktif_kurum_id"] = _etkin_kurum
+    st.session_state["_oturum_kurum_id"] = _etkin_kurum
+    st.session_state["kullanici_meta"] = {
+        "kurum_id": _etkin_kurum,
+        "rol": _k_bilgi.get("rol", "kullanici"),
+    }
+
     if kullanici_adi != "misafir":
         st.session_state.pop("ilk_kurulum_sifreleri", None)
-
     if cerez_kontrol is not None:
         cerez_yaz(token)
     st.rerun()
 
 
 def sifre_degistir(kullanici, yeni_sifre, haric_token=None, zorunlu=False):
-    k = st.session_state.kullanicilar[kullanici]
+    kullanicilar = st.session_state.setdefault("kullanicilar", {})
+    k = kullanicilar.setdefault(kullanici, {"rol": "kullanici"})
     k["sifre"] = sifre_hashle_yeni(yeni_sifre)
     if zorunlu:
         k["sifre_degistirilmeli"] = True
+        st.session_state.pop("_sifre_degisimi_tamamlandi_kullanici", None)
     else:
         k.pop("sifre_degistirilmeli", None)
+        st.session_state["_sifre_degisimi_tamamlandi_kullanici"] = kullanici
+
+    if st.session_state.get("demo_modu", False):
+        return
+
     kullanıcıları_kaydet(st.session_state.kullanicilar)
     kullanici_oturumlarini_kapat(kullanici, haric_token)
     giris_logla(kullanici, "şifre değiştirildi")
@@ -444,10 +498,12 @@ def oturumu_kapat():
     oturum_sil(token)
     if cerez_kontrol is not None:
         cerez_sil()
+    _kurum_veri_state_anahtarlarini_temizle()
     st.session_state.oturum_aktif = False
     st.session_state.aktif_kullanici = "misafir"
     st.session_state.oturum_token = ""
     st.session_state.oturum_bitis = 0
+    st.session_state.pop("_oturum_kurum_id", None)
     st.query_params.clear()
 
 
@@ -458,14 +514,17 @@ def oturumu_zorla_kapat(mesaj, log_durumu):
     oturum_sil(token)
     if cerez_kontrol is not None:
         cerez_sil()
+    _kurum_veri_state_anahtarlarini_temizle()
     st.session_state.oturum_aktif = False
     st.session_state.aktif_kullanici = "misafir"
     st.session_state.oturum_token = ""
     st.session_state.oturum_bitis = 0
+    st.session_state.pop("_oturum_kurum_id", None)
     st.session_state["oturum_mesaji"] = mesaj
     if "token" in st.query_params:
         del st.query_params["token"]
-        
+
+
 def hatali_giris_kaydet(anahtar, maks=MAKS_HATALI_GIRIS, taban_sn=KILIT_SURESI_SN):
     simdi = time.time()
     sonuc = {"kalan": maks, "kilit": False}
@@ -510,6 +569,7 @@ def giris_denemesini_sifirla(anahtar=None, *ek_anahtarlar):
         lambda kayitlar: giris_sayaclarini_sifirla(kayitlar, anahtarlar),
     )
 
+
 _tema_paleti = tema_baglamini_hazirla(st, cerez_oku)
 tema_stillerini_uygula(st, _tema_paleti)
 border_color = _tema_paleti["border_color"]
@@ -525,6 +585,7 @@ def silme_onay_kutusu(anahtar):
     return st.checkbox(
         "⚠️ Bu işlemin geri alınamayacağını anlıyorum, silmeyi onaylıyorum.", key=anahtar
     )
+
 
 ARAYUZ_SAYFA_AYARLARI_ID = "arayuz_sayfa_ayarlari"
 SAYFA_GRUPLARI = (
@@ -791,19 +852,11 @@ def admin_sayfa_duzenleyici(
             ),
             max_chars=100,
         )
-        yeni_baslik = sayfa_basligi
-        if ozel_sayfa:
-            yeni_baslik = st.text_input(
-                "Özel sayfanın ana başlığı",
-                value=ozel_sayfa["baslik"],
-                max_chars=100,
-            )
-        else:
-            yeni_baslik = st.text_input(
-                "Sayfa içerik başlığı",
-                value=sayfa_basligi,
-                max_chars=160,
-            )
+        yeni_baslik = st.text_input(
+            "Özel sayfanın ana başlığı" if ozel_sayfa else "Sayfa içerik başlığı",
+            value=sayfa_basligi,
+            max_chars=100 if ozel_sayfa else 160,
+        )
         grup_secimi = st.selectbox(
             "Menü grubu",
             grup_secenekleri,
@@ -975,13 +1028,9 @@ def test_verisi_kayit_uygun_mu(kayit, kapsam, girisler):
     if kapsam == "iade":
         tur = str(kayit.get("tur", "")).strip().lower()
         return tur in {
-            "iade",
-            "i̇ade",
-            "iade edilen",
-            "ürün iadesi",
-            "urun iadesi",
-            "tedarikçi iadesi",
-            "tedarikci iadesi",
+            "iade", "i̇ade", "iade edilen",
+            "ürün iadesi", "urun iadesi",
+            "tedarikçi iadesi", "tedarikci iadesi",
         }
     if kapsam == "yemek_kullanim":
         return str(kayit.get("tur", "")).strip().casefold().startswith(
@@ -1014,10 +1063,8 @@ def test_verisi_kayit_etiketi_olustur(koleksiyon, kayit, indeks):
         "ihtiyac_sahipleri": ("id", "ad_soyad", "hane", "eklenme_tarihi"),
         "dagitimlar": ("id", "tarih", "kisi", "menu", "porsiyon"),
         "personeller": ("id", "ad_soyad", "gorev", "baslama_tarihi"),
-        "personel_izinleri": (
-            "id", "personel_ad", "izin_turu", "baslangic", "bitis"
-        ),
-    }.get(koleksiyon, ())    
+        "personel_izinleri": ("id", "personel_ad", "izin_turu", "baslangic", "bitis"),
+    }.get(koleksiyon, ())
     detay = " | ".join(
         f"{alan}: {kayit[alan]}"
         for alan in alanlar
@@ -1028,130 +1075,42 @@ def test_verisi_kayit_etiketi_olustur(koleksiyon, kayit, indeks):
 
 def test_verisi_sayfa_koleksiyonlari():
     return {
-        "Güncel Stok Durumu": [
-            ("stok", "girisler", "verileri_kaydet", "tum"),
-        ],
-        "Yeni Mal Alımı / Fatura Ekle": [
-            ("faturalar", "girisler", "verileri_kaydet", "tum"),
-        ],
+        "Güncel Stok Durumu": [("stok", "girisler", "verileri_kaydet", "tum")],
+        "Yeni Mal Alımı / Fatura Ekle": [("faturalar", "girisler", "verileri_kaydet", "tum")],
         "Ürün Sil / Düzenle": [
             ("stok", "girisler", "verileri_kaydet", "tum"),
-            (
-                "silinen_urunler",
-                "silinen_urun_loglari",
-                "silinen_urun_loglarini_kaydet",
-                "tum",
-            ),
+            ("silinen_urunler", "silinen_urun_loglari", "silinen_urun_loglarini_kaydet", "tum"),
         ],
-        "Fire / Zayiat Girişi": [
-            ("fire", "kullanim_loglari", "loglari_kaydet", "fire"),
-        ],
+        "Fire / Zayiat Girişi": [("fire", "kullanim_loglari", "loglari_kaydet", "fire")],
         "Depo Yönetimi": [
             ("depolar", "depolar", "depoları_kaydet", "kullanilmayan_depo"),
-            (
-                "kategoriler",
-                "kategoriler",
-                "supabase_veri_kaydet",
-                "kullanilmayan_kategori",
-            ),
+            ("kategoriler", "kategoriler", "supabase_veri_kaydet", "kullanilmayan_kategori"),
         ],
-        "Demirbaş Yönetimi": [
-            ("demirbaslar", "demirbaslar", "demirbasları_kaydet", "tum"),
-        ],
-        "Tedarikçi ve Firma Rehberi": [
-            ("tedarikciler", "tedarikciler", "tedarikcileri_kaydet", "tum"),
-        ],
+        "Demirbaş Yönetimi": [("demirbaslar", "demirbaslar", "demirbasları_kaydet", "tum")],
+        "Tedarikçi ve Firma Rehberi": [("tedarikciler", "tedarikciler", "tedarikcileri_kaydet", "tum")],
         "Günlük Yemek Üretimi & Maliyet Raporu": [
-            (
-                "yemek_arsivi",
-                "yemek_uretim_arsivi",
-                "yemek_uretim_arsivini_kaydet",
-                "tum",
-            ),
-            (
-                "yemek_kullanim",
-                "kullanim_loglari",
-                "loglari_kaydet",
-                "yemek_kullanim",
-            ),
+            ("yemek_arsivi", "yemek_uretim_arsivi", "yemek_uretim_arsivini_kaydet", "tum"),
+            ("yemek_kullanim", "kullanim_loglari", "loglari_kaydet", "yemek_kullanim"),
         ],
         "İhtiyaç Sahibi & Yemek Dağıtım Takibi": [
-            (
-                "ihtiyac_sahipleri",
-                "ihtiyac_sahipleri",
-                "ihtiyac_sahiplerini_kaydet",
-                "tum",
-            ),
+            ("ihtiyac_sahipleri", "ihtiyac_sahipleri", "ihtiyac_sahiplerini_kaydet", "tum"),
             ("dagitimlar", "dagitim_loglari", "dagitim_loglarini_kaydet", "tum"),
         ],
-        "Personel & Çalışma Süresi Takibi": [            
+        "Personel & Çalışma Süresi Takibi": [
             ("personeller", "personeller", "personelleri_kaydet", "tum"),
-            (
-                "personel_izinleri",
-                "personel_izinleri",
-                "personel_izinlerini_kaydet",
-                "tum",
-            ),
+            ("personel_izinleri", "personel_izinleri", "personel_izinlerini_kaydet", "tum"),
         ],
     }
 
+
 EK_TEST_VERISI_SAYFA_KOLEKSIYONLARI = {
-    "Sıcak Yemek Dağıtım Araç ve Sefer Takibi": [
-        (
-            "arac_seferleri",
-            "arac_seferleri",
-            "arac_seferlerini_kaydet",
-            "tum",
-        ),
-    ],
-    "İade Edilen Ürünler": [
-        (
-            "iade",
-            "kullanim_loglari",
-            "loglari_kaydet",
-            "iade",
-        ),
-    ],
-    "Hazır Yemek Reçeteleri": [
-        (
-            "yemek_receteleri",
-            "yemek_receteleri",
-            "yemek_receteleri_listesini_kaydet",
-            "tum",
-        ),
-    ],
-    "Haftalık Menü Planlama": [
-        (
-            "haftalik_menu",
-            "haftalik_menu",
-            "haftalik_menu_kaydet",
-            "tum",
-        ),
-    ],
-    "Rota & Teslimat Takibi": [
-        (
-            "rota_teslimat",
-            "rota_teslimat",
-            "rota_teslimat_kaydet",
-            "tum",
-        ),
-    ],
-    "Denetim İzi (Audit Log)": [
-        (
-            "denetim_izi",
-            "denetim_izi",
-            "denetim_izi_kaydet",
-            "tum",
-        ),
-    ],
-    "Kritik Uyarı Merkezi & Sabah Brifingi": [
-        (
-            "sabah_brifingi_uyarilari",
-            "sabah_brifingi_uyarilari",
-            "sabah_brifingi_kaydet",
-            "tum",
-        ),
-    ],
+    "Sıcak Yemek Dağıtım Araç ve Sefer Takibi": [("arac_seferleri", "arac_seferleri", "arac_seferlerini_kaydet", "tum")],
+    "İade Edilen Ürünler": [("iade", "kullanim_loglari", "loglari_kaydet", "iade")],
+    "Hazır Yemek Reçeteleri": [("yemek_receteleri", "yemek_receteleri", "yemek_receteleri_listesini_kaydet", "tum")],
+    "Haftalık Menü Planlama": [("haftalik_menu", "haftalik_menu", "haftalik_menu_kaydet", "tum")],
+    "Rota & Teslimat Takibi": [("rota_teslimat", "rota_teslimat", "rota_teslimat_kaydet", "tum")],
+    "Denetim İzi (Audit Log)": [("denetim_izi", "denetim_izi", "denetim_izi_kaydet", "tum")],
+    "Kritik Uyarı Merkezi & Sabah Brifingi": [("sabah_brifingi_uyarilari", "sabah_brifingi_uyarilari", "sabah_brifingi_kaydet", "tum")],
 }
 
 _HARIC_SESSION_LISTELERI = {
@@ -1162,11 +1121,9 @@ _HARIC_SESSION_LISTELERI = {
 
 
 def dinamik_test_verisi_koleksiyonlarini_al():
-    """Sabit 10 sayfayı koruyarak yeni eklenen modülleri ve sayfaları otomatik listeler."""
     birlesik = dict(test_verisi_sayfa_koleksiyonlari())
     birlesik.update(EK_TEST_VERISI_SAYFA_KOLEKSIYONLARI)
 
-    # 1) Kod Yazmadan Sayfa Düzenleyici ile eklenen özel sayfaları otomatik dahil et
     arayuz_ayarlari = st.session_state.get("arayuz_sayfa_ayarlari", {})
     for ozel in arayuz_ayarlari.get("ozel_sayfalar", []):
         baslik = str(ozel.get("baslik") or "").strip()
@@ -1176,7 +1133,6 @@ def dinamik_test_verisi_koleksiyonlarini_al():
                 ("bloklar", f"ozel_bloklar_{sayfa_id}", "supabase_veri_kaydet", "tum")
             ]
 
-    # 2) Gelecekte eklenecek yeni modüllerin session_state listelerini otomatik algıla
     tanimli_state_anahtarlari = {
         state_key
         for koleksiyonlar in birlesik.values()
@@ -1193,9 +1149,7 @@ def dinamik_test_verisi_koleksiyonlarini_al():
         kaydet_fn_adi = f"{anahtar}_kaydet"
         if kaydet_fn_adi in globals() and callable(globals()[kaydet_fn_adi]):
             okunabilir_ad = anahtar.replace("_", " ").title()
-            birlesik[okunabilir_ad] = [
-                (anahtar, anahtar, kaydet_fn_adi, "tum")
-            ]
+            birlesik[okunabilir_ad] = [(anahtar, anahtar, kaydet_fn_adi, "tum")]
 
     return birlesik
 
@@ -1221,7 +1175,7 @@ def test_verilerini_temizle(sayfa, secimler):
     _dinamik_fn = globals().get("dinamik_test_verisi_koleksiyonlarini_al")
     sayfa_koleksiyonlari = (
         _dinamik_fn() if callable(_dinamik_fn) else test_verisi_sayfa_koleksiyonlari()
-    )    
+    )
     if sayfa not in sayfa_koleksiyonlari:
         raise ValueError("Test verisi temizliği için geçersiz sayfa seçildi.")
 
@@ -1231,9 +1185,7 @@ def test_verilerini_temizle(sayfa, secimler):
     girisler = st.session_state.get("girisler", [])
 
     for koleksiyon, state_key, kaydet_fonksiyonu, kapsam in sayfa_koleksiyonlari[sayfa]:
-        secilen_indeksler = {
-            str(indeks) for indeks in secimler.get(koleksiyon, [])
-        }
+        secilen_indeksler = {str(indeks) for indeks in secimler.get(koleksiyon, [])}
         kayitlar = st.session_state.get(state_key, [])
         yeni_kayitlar = []
         degisti = False
@@ -1332,6 +1284,19 @@ if not st.session_state.oturum_aktif:
             st.session_state.oturum_bitis = kayit["bitis"]
             st.session_state["son_etkinlik"] = time.time()
             st.session_state["_oturum_son_dogrulama"] = time.time()
+
+            _k_bilgi = st.session_state.kullanicilar.get(kayit["kullanici"], {})
+            _etkin_kurum = str(
+                _k_bilgi.get("kurum_id")
+                or st.session_state.get("aktif_kurum_id")
+                or "aziziye-asevi"
+            ).strip().lower() or "aziziye-asevi"
+            st.session_state["aktif_kurum_id"] = _etkin_kurum
+            st.session_state["_oturum_kurum_id"] = _etkin_kurum
+            st.session_state["kullanici_meta"] = {
+                "kurum_id": _etkin_kurum,
+                "rol": _k_bilgi.get("rol", "kullanici"),
+            }
         else:
             if cerez_kontrol is not None and not st.session_state.get("_cerez_temizlendi"):
                 cerez_sil()
@@ -1341,7 +1306,7 @@ if st.session_state.oturum_aktif and not st.session_state.get("demo_modu", False
     not st.session_state.oturum_token
     or st.session_state.aktif_kullanici not in st.session_state.kullanicilar
     or time.time() > st.session_state.oturum_bitis
-):    
+):
     oturum_sil(st.session_state.oturum_token)
     st.session_state.oturum_aktif = False
     st.session_state.aktif_kullanici = "misafir"
@@ -1371,10 +1336,21 @@ if st.session_state.oturum_aktif and SUPABASE_URL and SUPABASE_KEY:
                     "Oturumunuz sonlandırıldı (başka bir yerden kapatıldı, şifreniz değişti veya süre doldu). Lütfen yeniden giriş yapın.",
                     "oturum sunucuda geçersiz, kapatıldı",
                 )
-        if st.session_state.oturum_aktif:
-            _kd, _ = _supabase_ham_oku("kullanici_yetkileri")
-            if _kd == "ok":
-                st.session_state.kullanicilar = kullanıcıları_yukle()
+        if st.session_state.oturum_aktif and not st.session_state.get("demo_modu", False):
+            from src.kullanici_yonetimi import kurum_kullanicilarini_getir
+            _aktif_k_kodu = _aktif_kurum_kodu()
+            _guncel_k_sozluk = kurum_kullanicilarini_getir(_aktif_k_kodu)
+            if _guncel_k_sozluk:
+                _aktif_k_adi = st.session_state.get("aktif_kullanici", "")
+                if (
+                    st.session_state.get("_sifre_degisimi_tamamlandi_kullanici") == _aktif_k_adi
+                    and _aktif_k_adi in _guncel_k_sozluk
+                ):
+                    _guncel_k_sozluk[_aktif_k_adi].pop("sifre_degistirilmeli", None)
+                    _mevcut_hash = st.session_state.get("kullanicilar", {}).get(_aktif_k_adi, {}).get("sifre")
+                    if _mevcut_hash:
+                        _guncel_k_sozluk[_aktif_k_adi]["sifre"] = _mevcut_hash
+                st.session_state.kullanicilar = _guncel_k_sozluk
                 if st.session_state.aktif_kullanici not in st.session_state.kullanicilar:
                     oturumu_zorla_kapat("Hesabınız bulunamadı. Lütfen yöneticiyle iletişime geçin.", "hesap silinmiş, oturum kapandı")
 
@@ -1382,7 +1358,7 @@ if st.session_state.oturum_aktif:
     if "arayuz_sayfa_ayarlari" not in st.session_state:
         st.session_state.arayuz_sayfa_ayarlari = arayuz_sayfa_ayarlarini_yukle()
     if st.session_state.get("demo_modu", False):
-            demo_oturumunu_yukle(st.session_state)
+        demo_oturumunu_yukle(st.session_state)
     if "girisler" not in st.session_state:
         st.session_state.girisler = idleri_benzersiz_yap(verileri_yukle(), "FAT-")
     if "kullanim_loglari" not in st.session_state:
@@ -1510,11 +1486,22 @@ if "kisi_silme_mesaji" not in st.session_state:
 
 
 # =========================================================================
-# GİRİŞ KONTROLÜ / AÇILIŞ GİRİŞ EKRANI
+# ZORUNLU ŞİFRE DEĞİŞİMİ
 # =========================================================================
-_aktif_kb = st.session_state.kullanicilar.get(st.session_state.aktif_kullanici, {})
-if st.session_state.aktif_kullanici != "misafir" and (
-    _aktif_kb.get("sifre_degistirilmeli") or _aktif_kb.get("sifre", "") in ESKI_VARSAYILAN_HASHLER
+_aktif_k_adi_zs = st.session_state.get("aktif_kullanici", "misafir")
+_aktif_kb = st.session_state.get("kullanicilar", {}).get(_aktif_k_adi_zs, {})
+_sifre_kapisi_atla = (
+    st.session_state.get("demo_modu", False)
+    or st.session_state.get("_sifre_degisimi_tamamlandi_kullanici") == _aktif_k_adi_zs
+)
+if (
+    st.session_state.get("oturum_aktif", False)
+    and _aktif_k_adi_zs != "misafir"
+    and not _sifre_kapisi_atla
+    and (
+        _aktif_kb.get("sifre_degistirilmeli")
+        or _aktif_kb.get("sifre", "") in ESKI_VARSAYILAN_HASHLER
+    )
 ):
     _z1, _z2, _z3 = st.columns([1, 1.6, 1])
     with _z2:
@@ -1537,7 +1524,7 @@ if st.session_state.aktif_kullanici != "misafir" and (
                     st.error("Yeni şifre eskisiyle aynı olamaz.")
                 else:
                     sifre_degistir(
-                        st.session_state.aktif_kullanici, z_yeni1,
+                        _aktif_k_adi_zs, z_yeni1,
                         haric_token=st.session_state.oturum_token,
                     )
                     st.success("Şifreniz güncellendi.")
@@ -1548,12 +1535,9 @@ if st.session_state.aktif_kullanici != "misafir" and (
     st.stop()
 
 # =========================================================================
-# ANA UYGULAMA İÇERİĞİ
+# ANA UYGULAMA İÇERİĞİ / GİRİŞ EKRANI
 # =========================================================================
 if not st.session_state.oturum_aktif:
-    login_accent = accent_color
-    
-    # 1. CSS'leri Uygula
     login_sayfasi_stillerini_uygula(
         accent_color=accent_color,
         card_bg=card_bg,
@@ -1562,11 +1546,9 @@ if not st.session_state.oturum_aktif:
         subtext_color=subtext_color
     )
 
-    # 2. Ekranı Sol ve Sağ Olarak İkiye Böl
     login_layout = st.container(key="login-layout")
     login_left, login_right = login_layout.columns([1, 1], gap="large")
 
-    # 3. SOL TARAF (Tanıtım Kartları)
     with login_left:
         st.markdown(
             """
@@ -1592,7 +1574,7 @@ if not st.session_state.oturum_aktif:
                         </svg>
                     </div>
                     <div>
-                        <h1 style="margin:0;line-height:1.12;">Aziziye <span class="login-brand-accent">Aşevi</span></h1>
+                        <h1 style="margin:0;line-height:1.12;">sefa<span class="login-brand-accent">asevi</span></h1>
                         <h3 style="margin:4px 0 0 0;">Yönetim &amp; Takip Sistemi</h3>
                     </div>
                 </div>
@@ -1679,7 +1661,7 @@ if not st.session_state.oturum_aktif:
                     </div>
                     <div class="login-feature-footer">Excel &amp; PDF Dışa Aktarım</div>
                 </article>
-            </section>            
+            </section>
             """,
             unsafe_allow_html=True,
         )
@@ -1688,7 +1670,6 @@ if not st.session_state.oturum_aktif:
             unsafe_allow_html=True,
         )
 
-    # 4. SAĞ TARAF (Giriş Formu)
     with login_right.container(key="login-card"):
         st.markdown(
             """
@@ -1710,7 +1691,7 @@ if not st.session_state.oturum_aktif:
             <p class="login-subtitle">Devam etmek için hesabınızla giriş yapın</p>
             """,
             unsafe_allow_html=True,
-        )        
+        )
 
         if st.session_state.get("oturum_mesaji"):
             st.warning(st.session_state.pop("oturum_mesaji"))
@@ -1734,7 +1715,20 @@ if not st.session_state.oturum_aktif:
             kalan_sure = max(int(st.session_state.kilitlenme_bitis_zamani - simdikiekran_zaman), kalan_kilit_db)
             st.error(f"⚠️ Çok fazla hatalı giriş yaptınız! Güvenlik nedeniyle girişler {kalan_sure} saniye süreyle kilitlendi.")
         else:
-            with st.form("merkezi_giris_formu"):
+            _varsayilan_kurum_kodu = str(
+                st.session_state.get("aktif_kurum_id")
+                or secret_deger("KURUM_ID", "aziziye-asevi")
+                or "aziziye-asevi"
+            ).strip().lower()
+
+            with st.form("merkezi_giris_formu_v2"):
+                st.markdown("**Kurum Kodu**")
+                kurum_kodu_inp = st.text_input(
+                    "Kurum Kodu",
+                    value=_varsayilan_kurum_kodu,
+                    placeholder="Örn: aziziye-asevi veya testasevi",
+                    label_visibility="collapsed",
+                ).strip().lower()
                 st.markdown("**Kullanıcı Adı**")
                 k_adi_inp = st.text_input(
                     "Kullanıcı Adı",
@@ -1751,57 +1745,69 @@ if not st.session_state.oturum_aktif:
                 submit_btn = st.form_submit_button("Giriş Yap", use_container_width=True, type="primary")
 
             if submit_btn:
+                hedef_kurum_kodu = kurum_kodu_inp or "aziziye-asevi"
                 if not k_adi_inp or not sifre_inp:
                     st.error("Lütfen kullanıcı adı ve şifre giriniz.")
                 else:
-                    # Boşlukları temizleyerek okuyalım
-                    master_key = str(secret_deger("MASTER_KEY", "")).strip()
-                    girilen_sifre = sifre_inp.strip()
-                    
-                    # GEÇİCİ DEBUG: Eğer master key okunamıyorsa bu yazı çıkar. Test bittikten sonra silebilirsin.
-                    if not master_key:
-                        st.warning("⚠️ Debug: MASTER_KEY secrets dosyasından okunamadı (Boş).")
+                    from src.kullanici_yonetimi import kurum_kullanicilarini_getir, kurum_kullanicilari_kaydet
+                    from src.lisans_db import kurum_aktif_lisans_getir
+                    from src.lisans_yonetimi import lisans_durumu_degerlendir
 
-                    # MASTER KEY KONTROLÜ
-                    if master_key and girilen_sifre == master_key:
-                        if k_adi_inp not in st.session_state.kullanicilar:
-                            st.error("Admin kullanıcısı veritabanında bulunamadı.")
-                            hatali_giris_kaydet(master_key, 5, 120)
-                            giris_logla("master key", "hatalı kurtarma anahtarı")
-                            st.error("Hatalı Kurtarma Anahtarı!")
-                        else:
-                            gecici_sifre = secrets.token_urlsafe(8)
-                            st.session_state.kullanicilar[k_adi_inp]["sifre"] = sifre_hashle_yeni(gecici_sifre)
-                            st.session_state.kullanicilar[k_adi_inp]["sifre_degistirilmeli"] = True
-                            kullanıcıları_kaydet(st.session_state.kullanicilar)
-                            kullanici_oturumlarini_kapat(k_adi_inp)
-                            giris_denemesini_sifirla()
-                            giris_logla(k_adi_inp, "şifre master key ile sıfırlandı")
-                            st.success(f"**{k_adi_inp}** için geçici şifre üretildi. Lütfen bu şifreyle giriş yapın:")
-                            st.code(gecici_sifre)
-                            st.stop()
-
-                    # NORMAL GİRİŞ KONTROLÜ
-                    elif k_adi_inp not in st.session_state.kullanicilar:
-                        st.error("Kullanıcı bulunamadı!")
+                    _giris_lisans = lisans_durumu_degerlendir(kurum_aktif_lisans_getir(hedef_kurum_kodu))
+                    if not _giris_lisans.get("aktif"):
+                        st.error(
+                            f"🔒 '{hedef_kurum_kodu}' kurumu için aktif lisans bulunamadı: "
+                            f"{_giris_lisans.get('mesaj', '')}"
+                        )
                     else:
-                        kullanici_verisi = st.session_state.kullanicilar[k_adi_inp]
-                        
-                        if sifre_dogrula(girilen_sifre, kullanici_verisi.get("sifre", "")):
-                            giris_denemesini_sifirla(k_adi_inp, ip_anahtar)
-                            giris_logla(k_adi_inp, "başarılı giriş")
-                            oturumu_baslat(k_adi_inp)
-                        else:
-                            kalan, kilitlendi = hatali_giris_kaydet(k_adi_inp)
-                            if ip_anahtar:
-                                hatali_giris_kaydet(ip_anahtar)
-                            giris_logla(k_adi_inp, "hatalı şifre")
-                            
-                            if kilitlendi:
-                                st.error("Çok fazla hatalı deneme! Hesabınız geçici olarak kilitlendi.")
+                        _hedef_kullanicilar = kurum_kullanicilarini_getir(hedef_kurum_kodu)
+                        st.session_state["aktif_kurum_id"] = hedef_kurum_kodu
+                        st.session_state.kullanicilar = _hedef_kullanicilar
+                        st.session_state["_aktif_kurum_maks_kullanici"] = int(
+                            _giris_lisans.get("maks_kullanici") or 999
+                        )
+
+                        master_key = str(secret_deger("MASTER_KEY", "")).strip()
+                        girilen_sifre = sifre_inp.strip()
+
+                        if master_key and girilen_sifre == master_key:
+                            if k_adi_inp not in _hedef_kullanicilar:
+                                st.error("Admin kullanıcısı veritabanında bulunamadı.")
+                                hatali_giris_kaydet(master_key, 5, 120)
+                                giris_logla("master key", "hatalı kurtarma anahtarı")
+                                st.error("Hatalı Kurtarma Anahtarı!")
                             else:
-                                st.error(f"Hatalı şifre! Kalan deneme hakkınız: {kalan}")
-            # 5. LÜKS KURUMSAL DEMO, TEKLİF & YASAL BİLGİLENDİRME ALANI
+                                gecici_sifre = secrets.token_urlsafe(8)
+                                _hedef_kullanicilar[k_adi_inp]["sifre"] = sifre_hashle_yeni(gecici_sifre)
+                                _hedef_kullanicilar[k_adi_inp]["sifre_degistirilmeli"] = True
+                                kurum_kullanicilari_kaydet(_hedef_kullanicilar, hedef_kurum_kodu)
+                                kullanici_oturumlarini_kapat(k_adi_inp)
+                                giris_denemesini_sifirla()
+                                giris_logla(k_adi_inp, "şifre master key ile sıfırlandı")
+                                st.success(f"**{k_adi_inp}** için geçici şifre üretildi. Lütfen bu şifreyle giriş yapın:")
+                                st.code(gecici_sifre)
+                                st.stop()
+
+                        elif k_adi_inp not in _hedef_kullanicilar:
+                            st.error("Kullanıcı bulunamadı!")
+                        else:
+                            kullanici_verisi = _hedef_kullanicilar[k_adi_inp]
+
+                            if sifre_dogrula(girilen_sifre, kullanici_verisi.get("sifre", "")):
+                                giris_denemesini_sifirla(k_adi_inp, ip_anahtar)
+                                giris_logla(k_adi_inp, "başarılı giriş")
+                                oturumu_baslat(k_adi_inp, kurum_id=hedef_kurum_kodu)
+                            else:
+                                kalan, kilitlendi = hatali_giris_kaydet(k_adi_inp)
+                                if ip_anahtar:
+                                    hatali_giris_kaydet(ip_anahtar)
+                                giris_logla(k_adi_inp, "hatalı şifre")
+
+                                if kilitlendi:
+                                    st.error("Çok fazla hatalı deneme! Hesabınız geçici olarak kilitlendi.")
+                                else:
+                                    st.error(f"Hatalı şifre! Kalan deneme hakkınız: {kalan}")
+
     with login_right.container(key="login-support"):
         st.markdown(
             """
@@ -1810,7 +1816,6 @@ if not st.session_state.oturum_aktif:
             unsafe_allow_html=True,
         )
 
-        # Seçim durumu (kapalı / demo_kodu / teklif_talebi / destek / kvkk / gizlilik)
         aktif_alt_panel = st.session_state.get("login_alt_panel", "")
 
         b_kod, b_talep = st.columns(2, gap="small")
@@ -1833,7 +1838,6 @@ if not st.session_state.oturum_aktif:
                 st.session_state["login_alt_panel"] = "" if aktif_alt_panel == "teklif_talebi" else "teklif_talebi"
                 st.rerun()
 
-        # A) DEMO ERİŞİM KODU PANELİ
         if aktif_alt_panel == "demo_kodu":
             st.markdown(
                 """
@@ -1857,10 +1861,13 @@ if not st.session_state.oturum_aktif:
             if st.button("🚀 Canlı Demo Ortamını Başlat", use_container_width=True, type="primary", key="btn_demo_kod_giris"):
                 d_gecerli, d_mesaj, d_kayit = demo_erisim_kodu_dogrula(demo_kod_inp)
                 if d_gecerli:
+                    _kurum_veri_state_anahtarlarini_temizle()
                     st.session_state.oturum_aktif = True
                     st.session_state.aktif_kullanici = "demo_yonetici"
                     st.session_state["demo_modu"] = True
                     st.session_state["demo_kurum_adi"] = d_kayit.get("kurum_adi", "Demo Kurum")
+                    st.session_state["aktif_kurum_id"] = "demo-kurum"
+                    st.session_state["kullanici_meta"] = {"kurum_id": "demo-kurum", "rol": "admin"}
                     st.session_state.oturum_token = "demo-oturum-token"
                     st.session_state.oturum_bitis = time.time() + 7200
                     st.session_state["son_etkinlik"] = time.time()
@@ -1869,7 +1876,6 @@ if not st.session_state.oturum_aktif:
                 else:
                     st.error(d_mesaj)
 
-        # B) SİZE ÖZEL TEKLİF & DEMO TALEBİ FORMU
         if aktif_alt_panel == "teklif_talebi":
             st.markdown(
                 """
@@ -1912,7 +1918,6 @@ if not st.session_state.oturum_aktif:
                     else:
                         st.error(msg_talep)
 
-        # C) ALT İLETİŞİM & YASAL METİNLER (GERÇEK POP-UP MODAL PENCERELERİ)
         @st.dialog("✉️ Kurumsal İletişim & Teknik Destek", width="small")
         def _popup_iletisim():
             st.markdown(
@@ -1972,12 +1977,25 @@ if not st.session_state.oturum_aktif:
             if st.button("🛡️ Gizlilik", use_container_width=True, type="secondary", key="btn_alt_gizlilik"):
                 _popup_gizlilik()
 
-    # Giriş yapılmadıysa kodun devamını (ana sayfayı) durdur.
-    st.stop()             
-                
+    st.stop()
+
+
 # =========================================================================
-# ZORUNLU ŞİFRE DEĞİŞİMİ
+# KURUM KİMLİĞİ, ROL VE ÜST BAR
 # =========================================================================
+_aktif_kurum_kodu_str = _aktif_kurum_kodu()
+_aktif_kurum_kaydi = kurum_kaydi_getir(_aktif_kurum_kodu_str) or {}
+if st.session_state.get("demo_modu", False) and st.session_state.get("demo_kurum_adi"):
+    _gorunen_kurum_adi = str(st.session_state["demo_kurum_adi"])
+else:
+    _gorunen_kurum_adi = str(
+        _aktif_kurum_kaydi.get("kurum_adi")
+        or ("AZİZİYE AŞEVİ" if _aktif_kurum_kodu_str == "aziziye-asevi" else _aktif_kurum_kodu_str.upper())
+    )
+_gorunen_alt_baslik = str(
+    _aktif_kurum_kaydi.get("alt_baslik") or "Stok, Depo & Mutfak Yönetim Sistemi"
+)
+
 _aktif_rol_kodu = supabase_anahtar_rolu() if SUPABASE_URL else "yerel"
 _rls_etiket = (
     "RLS · Service Role"
@@ -2009,7 +2027,6 @@ _sag_guvenlik_html = ust_guvenlik_rozetleri_html(
     salt_okunur=_salt_okunur_ust,
 )
 
-# --- CANLI OPERASYONEL BİLDİRİM VERİLERİ ---
 _bugun_iso_ust = datetime.date.today().strftime("%Y-%m-%d")
 _kritik_stok_ust = sum(
     1 for m in st.session_state.get("malzemeler", [])
@@ -2136,8 +2153,23 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+yonetici_modu = (
+    st.session_state.oturum_aktif
+    and st.session_state.aktif_kullanici == "admin"
+    and _aktif_kurum_kodu_str == "aziziye-asevi"
+)
+saas_super_admin_modu = (
+    st.session_state.oturum_aktif
+    and st.session_state.aktif_kullanici == "admin"
+    and _aktif_kurum_kodu_str == "aziziye-asevi"
+)
+kurum_admin_modu = (
+    st.session_state.oturum_aktif
+    and st.session_state.aktif_kullanici == "admin"
+)
+
 _kurum_lisans = aktif_kurum_lisans_durumu_getir()
-if not _kurum_lisans.get("aktif") and not yonetici_modu:
+if not _kurum_lisans.get("aktif") and not saas_super_admin_modu:
     lisans_kilidi_ekrani_goster(_kurum_lisans)
     st.stop()
 if _kurum_lisans.get("aktif") and _kurum_lisans.get("uyari_seviyesi") == "uyari":
@@ -2156,7 +2188,7 @@ if st.session_state.get("demo_modu", False):
             demo_oturumunu_yukle(st.session_state, sifirla=True)
             st.rerun()
 
-kurumsal_logo_baslik_goster(st, "AZİZİYE AŞEVİ", "Stok, Depo & Mutfak Yönetim Sistemi")
+kurumsal_logo_baslik_goster(st, _gorunen_kurum_adi, _gorunen_alt_baslik)
 _ust_sol_kol, _ust_sag_kol = st.columns([5.6, 1.15], gap="small")
 with _ust_sol_kol:
     hosgeldiniz_tarih_bari_goster(st, bugunun_turkce_tarihi(), sag_rozet_html=_sag_guvenlik_html)
@@ -2210,7 +2242,7 @@ kullanici_adi_goruntule = html_escape(kullanici_adi_goruntule)
 
 kurumsal_logo_baslik_goster(
     st.sidebar,
-    "AZİZİYE AŞEVİ",
+    _gorunen_kurum_adi,
     "Stok & Mutfak Yönetim Sistemi",
 )
 
@@ -2223,7 +2255,7 @@ st.sidebar.markdown(
             </div>
             <div>
                 <div style="font-weight: 600; font-size: 13.5px; color: {text_color};">{kullanici_adi_goruntule}</div>
-                <div style="font-size: 11px; color: {subtext_color};">Aktif Oturum</div>
+                <div style="font-size: 11px; color: {subtext_color};">Kurum: {html_escape(_aktif_kurum_kodu_str)}</div>
             </div>
         </div>
     </div>
@@ -2272,10 +2304,6 @@ st.sidebar.markdown(
     unsafe_allow_html=True,
 )
 
-yonetici_modu = (
-    st.session_state.oturum_aktif
-    and st.session_state.aktif_kullanici == "admin"
-)
 misafir_modu = (
     not st.session_state.oturum_aktif
     or st.session_state.aktif_kullanici == "misafir"
@@ -2325,7 +2353,7 @@ menu_gruplari = {
         ("Sıcak Yemek Dağıtım Araç ve Sefer Takibi", str(len([s for s in st.session_state.arac_seferleri if s.get("durum") == "Devam Ediyor"]))),
         ("Rota & Teslimat Takibi", str(len([k for k in st.session_state.rota_teslimat if k.get("teslim_durumu") == "Bekliyor"]))),
         ("Personel & Çalışma Süresi Takibi", str(len(st.session_state.personeller))),
-    ],    
+    ],
     "📈 Raporlama & Analiz": [
         ("Operasyonel Analiz ve Uç Değer Raporları", ""),
         ("Kullanım Takibi", ""),
@@ -2336,17 +2364,11 @@ menu_gruplari = {
     ],
 }
 
-if yonetici_modu:
-    menu_gruplari["⚙️ Sistem Ayarları"] = [
-        (
-            "Kullanıcı Ayarları",
-            str(len(st.session_state.kullanicilar)),
-        ),
-        (
-            "SaaS Lisans & Müşteri Yönetimi",
-            "PRO",
-        ),
-    ]
+if kurum_admin_modu:
+    _ayar_menuleri = [("Kullanıcı Ayarları", str(len(st.session_state.kullanicilar)))]
+    if saas_super_admin_modu:
+        _ayar_menuleri.append(("SaaS Lisans & Müşteri Yönetimi", "PRO"))
+    menu_gruplari["⚙️ Sistem Ayarları"] = _ayar_menuleri
 
 _arayuz_ayar = st.session_state.arayuz_sayfa_ayarlari
 _orijinal_menu_gruplari = menu_gruplari
@@ -2408,9 +2430,9 @@ for grup_adi, alt_menuler in menu_gruplari.items():
             "Tedarikçi ve Firma Rehberi",
         ]:
             continue
-        if not yonetici_modu and m in yasakli_menuler_listesi:
+        if not kurum_admin_modu and m in yasakli_menuler_listesi:
             continue
-        if not yonetici_modu and not menu_lisans_izni_var_mi(m, _kurum_lisans):
+        if not saas_super_admin_modu and not menu_lisans_izni_var_mi(m, _kurum_lisans):
             continue
         if (
             not sidebar_arama
@@ -2458,7 +2480,7 @@ st.sidebar.markdown(
     unsafe_allow_html=True,
 )
 st.sidebar.caption(f"🚀 {APP_VERSION} · Son güncelleme: {LAST_UPDATE}")
-if yonetici_modu:
+if saas_super_admin_modu:
     ram_kullanimi = bellek_kullanimi_al()
     if ram_kullanimi > 0:
         st.sidebar.caption(f"💾 **RAM Kullanımı:** {ram_kullanimi} MB")
@@ -2524,7 +2546,7 @@ def tablo_to_excel_bytes(veri_listesi, baslik_str):
 def tablo_to_html_pdf_bytes(baslik, veri_listesi):
     tr_zaman = simdi_tr_str("%Y-%m-%d %H:%M:%S")
 
-    html = f"""
+    html_str = f"""
     <!DOCTYPE html>
     <html>
     <head>
@@ -2547,20 +2569,20 @@ def tablo_to_html_pdf_bytes(baslik, veri_listesi):
     """
     if veri_listesi:
         headers = list(veri_listesi[0].keys())
-        html += "<table><tr>"
+        html_str += "<table><tr>"
         for h in headers:
-            html += f"<th>{html_escape(str(h))}</th>"
-        html += "</tr>"
+            html_str += f"<th>{html_escape(str(h))}</th>"
+        html_str += "</tr>"
         for item in veri_listesi:
-            html += "<tr>"
+            html_str += "<tr>"
             for h in headers:
-                html += f"<td>{html_escape(str(item.get(h, '')))}</td>"
-            html += "</tr>"
-        html += "</table>"
+                html_str += f"<td>{html_escape(str(item.get(h, '')))}</td>"
+            html_str += "</tr>"
+        html_str += "</table>"
     else:
-        html += "<p>Kayıt bulunamadı.</p>"
-    html += "</body></html>"
-    return html.encode("utf-8")
+        html_str += "<p>Kayıt bulunamadı.</p>"
+    html_str += "</body></html>"
+    return html_str.encode("utf-8")
 
 
 def ortak_indirme_alani(excel_veri, pdf_veri, dosya_adi_koku, unique_key):
@@ -2578,9 +2600,7 @@ def ortak_indirme_alani(excel_veri, pdf_veri, dosya_adi_koku, unique_key):
                 label="📥 Raporu İndir",
                 data=excel_veri,
                 file_name=f"{dosya_adi_koku}.xlsx",
-                mime=(
-                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                ),
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 key=f"btn_{unique_key}",
             )
         else:
@@ -2599,21 +2619,21 @@ def ozel_html_tablo_goster(veri_listesi):
         return
 
     headers = list(veri_listesi[0].keys())
-    html = "<table class='custom-table'><thead><tr>"
+    html_str = "<table class='custom-table'><thead><tr>"
     for h in headers:
-        html += f"<th>{html_escape(str(h))}</th>"
-    html += "</tr></thead><tbody>"
+        html_str += f"<th>{html_escape(str(h))}</th>"
+    html_str += "</tr></thead><tbody>"
 
     for row in veri_listesi:
-        html += "<tr>"
+        html_str += "<tr>"
         for h in headers:
-            html += f"<td>{html_escape(str(row.get(h, '')))}</td>"
-        html += "</tr>"
-    html += "</tbody></table>"
-    st.markdown(html, unsafe_allow_html=True)
+            html_str += f"<td>{html_escape(str(row.get(h, '')))}</td>"
+        html_str += "</tr>"
+    html_str += "</tbody></table>"
+    st.markdown(html_str, unsafe_allow_html=True)
 
 
-if yonetici_modu and SUPABASE_URL and supabase_anahtar_rolu() == "anon":
+if saas_super_admin_modu and SUPABASE_URL and supabase_anahtar_rolu() == "anon":
     st.warning(
         "🛡️ **Güvenlik uyarısı:** Supabase için herkese açık (anon) anahtar kullanıyorsunuz. "
         "Veritabanını RLS ile kilitleyip `secrets` içinde `service_role` anahtarını kullanın "
@@ -2622,7 +2642,7 @@ if yonetici_modu and SUPABASE_URL and supabase_anahtar_rolu() == "anon":
 
 menu = st.session_state.aktif_menu
 
-if not yonetici_modu and menu in yasakli_menuler_listesi:
+if not kurum_admin_modu and menu in yasakli_menuler_listesi:
     st.warning("⚠️ Bu sayfaya erişim yetkiniz bulunmamaktadır.")
     st.session_state.aktif_menu = "Kurumsal Dashboard & Özet"
     st.query_params["menu"] = "Kurumsal Dashboard & Özet"
@@ -2660,8 +2680,6 @@ st.markdown(
 from src.dashboard_utils import dashboard_ozet_hesapla, dashboard_operasyonel_istatistikleri
 from src.dashboard_ui import dashboard_sayfasi
 from src.demirbas_ui import demirbas_yonetim_sayfasi
-from src.veri_yonetimi import tedarikcileri_kaydet, tedarikcileri_yukle
-from src.tedarikciler_ui import tedarikci_rehberi_sayfasi
 from src.depo_yonetim_ui import depo_yonetim_sayfasi
 from src.envanter_rapor_ui import kapsamli_envanter_rapor_sayfasi
 from src.fire_ui import fire_zayiat_sayfasi
@@ -2708,7 +2726,7 @@ if _ozel_sayfa:
 
 elif menu in {"Kurumsal Dashboard & Özet", "Genel Bakış"}:
     dashboard_sayfasi(
-        st, aktif_k_maskeleri, yonetici_modu, components,
+        st, aktif_k_maskeleri, kurum_admin_modu, components,
         dashboard_ozet_hesapla, dashboard_operasyonel_istatistikleri,
         "", requests, datetime, html_escape,
     )
@@ -2729,13 +2747,13 @@ elif menu == "Yeni Mal Alımı / Fatura Ekle":
     )
 elif menu == "Depo Yönetimi":
     depo_yonetim_sayfasi(
-        st, misafir_modu, yonetici_modu, supabase_veri_oku, otomatik_yedek_al,
+        st, misafir_modu, kurum_admin_modu, supabase_veri_oku, otomatik_yedek_al,
         depoları_kaydet, verileri_kaydet, supabase_veri_kaydet,
         silme_onay_kutusu, ozel_html_tablo_goster,
     )
 elif menu == "Demirbaş Yönetimi":
     demirbas_yonetim_sayfasi(
-        st, misafir_modu, salt_okunur_modu, yonetici_modu,
+        st, misafir_modu, salt_okunur_modu, kurum_admin_modu,
         tablo_to_excel_bytes, tablo_to_html_pdf_bytes, ortak_indirme_alani,
         ozel_html_tablo_goster, otomatik_yedek_al, demirbasları_kaydet,
         yeni_id_uret, silme_onay_kutusu,
@@ -2747,7 +2765,7 @@ elif menu == "QR Kod ile Hızlı Sarfiyat":
     )
 elif menu == "Ürün Sil / Düzenle":
     urun_sil_duzenle_sayfasi(
-        st, misafir_modu, salt_okunur_modu, yonetici_modu, verileri_kaydet,
+        st, misafir_modu, salt_okunur_modu, kurum_admin_modu, verileri_kaydet,
         silinen_urun_loglarini_kaydet, otomatik_yedek_al, simdi_tr_str,
         silme_onay_kutusu, tablo_to_excel_bytes, tablo_to_html_pdf_bytes,
         ortak_indirme_alani, ozel_html_tablo_goster,
@@ -2771,7 +2789,7 @@ elif menu == "Günlük Yemek Üretimi & Maliyet Raporu":
         otomatik_yedek_al, verileri_kaydet, loglari_kaydet,
         yemek_uretim_arsivini_kaydet, simdi_tr_str, tablo_to_excel_bytes,
         tablo_to_html_pdf_bytes, ortak_indirme_alani, ozel_html_tablo_goster,
-        urun_kalori_hesapla, yonetici_modu,
+        urun_kalori_hesapla, kurum_admin_modu,
         yemek_malzeme_kullanim_istatistikleri,
         yemek_malzeme_kullanim_uyarilari,
         yemek_sepeti_stok_hatalari,
@@ -2781,7 +2799,7 @@ elif menu == "Hazır Yemek Reçeteleri":
         SAYFA_ANAHTARI_YEMEK_RECETELERI in yasakli_menuler_listesi
         or "Hazır Yemek Reçeteleri" in yasakli_menuler_listesi
     )
-    if _recete_maskeli and not yonetici_modu:
+    if _recete_maskeli and not kurum_admin_modu:
         st.warning("⚠️ Bu sayfaya erişim yetkiniz bulunmamaktadır.")
     else:
         yemek_receteleri_sayfasi(
@@ -2797,7 +2815,7 @@ elif menu == "Hazır Yemek Reçeteleri":
                 if g.get("urun")
             ],
             aktif_k_maskeleri=aktif_k_maskeleri,
-        )        
+        )
 elif menu == "Kalori Hesaplama Aracı":
     kalori_hesaplama_sayfasi(
         st, supabase_veri_oku, supabase_veri_kaydet, urun_kalori_hesapla,
@@ -2808,12 +2826,12 @@ elif menu == "İhtiyaç Sahibi & Yemek Dağıtım Takibi":
     tab1, tab2, tab3 = st.tabs(["👥 İhtiyaç Sahipleri", "🍲 Toplu Dağıtım", "📊 Dağıtım Sayaçları"])
     ihtiyac_sahibi_listesi_tabini_goster(
         tab1, st, aktif_k_maskeleri, tablo_to_excel_bytes, tablo_to_html_pdf_bytes,
-        ortak_indirme_alani, salt_okunur_modu, yonetim_modu, simdi_tr_str,
-        yeni_id_uret, ihtiyac_sahiplerini_kaydet, yonetici_modu, silme_onay_kutusu,
+        ortak_indirme_alani, salt_okunur_modu, kurum_admin_modu, simdi_tr_str,
+        yeni_id_uret, ihtiyac_sahiplerini_kaydet, kurum_admin_modu, silme_onay_kutusu,
         otomatik_yedek_al, ozel_html_tablo_goster,
     )
     toplu_yemek_dagitimi_tabini_goster(
-        tab2, st, aktif_k_maskeleri, yonetim_modu, html_escape, simdi_tr_str,
+        tab2, st, aktif_k_maskeleri, kurum_admin_modu, html_escape, simdi_tr_str,
         yeni_id_uret, dagitim_loglarini_kaydet, tablo_to_excel_bytes,
         tablo_to_html_pdf_bytes, ortak_indirme_alani, ozel_html_tablo_goster,
     )
@@ -2824,7 +2842,7 @@ elif menu == "İhtiyaç Sahibi & Yemek Dağıtım Takibi":
     )
 elif menu == "Personel & Çalışma Süresi Takibi":
     personel_ve_calisma_suresi_sayfasi(
-        st, misafir_modu, salt_okunur_modu, yonetici_modu, aktif_k_maskeleri,
+        st, misafir_modu, salt_okunur_modu, kurum_admin_modu, aktif_k_maskeleri,
         idleri_benzersiz_yap, otomatik_yedek_al, personelleri_kaydet,
         personel_izinlerini_kaydet, yeni_id_uret, simdi_tr_str, silme_onay_kutusu,
         net_calisma_gunu_hesapla, tablo_to_excel_bytes, tablo_to_html_pdf_bytes,
@@ -2850,11 +2868,11 @@ elif menu == "Kullanım Takibi":
         tablo_to_excel_bytes, tablo_to_html_pdf_bytes, ortak_indirme_alani,
         ozel_html_tablo_goster,
     )
-    if yonetici_modu:
+    if kurum_admin_modu:
         st.markdown("---")
         from src.veri_yonetimi import stok_mutabakat_paneli_goster
         stok_mutabakat_paneli_goster(st, ozel_html_tablo_goster)
-        
+
 elif menu == "Kapsamlı Envanter ve Hareket Raporu":
     kapsamli_envanter_rapor_sayfasi(
         st, misafir_modu, st.session_state.get("girisler", []),
@@ -2881,7 +2899,7 @@ elif menu == "Tedarikçi ve Firma Rehberi":
         tablo_to_html_pdf_bytes,
         ortak_indirme_alani,
         ozel_html_tablo_goster,
-        yonetici_modu,
+        kurum_admin_modu,
     )
 
 elif menu == "Sıcak Yemek Dağıtım Araç ve Sefer Takibi":
@@ -2889,7 +2907,7 @@ elif menu == "Sıcak Yemek Dağıtım Araç ve Sefer Takibi":
         st,
         misafir_modu,
         salt_okunur_modu,
-        yonetici_modu,
+        kurum_admin_modu,
         aktif_k_maskeleri,
         otomatik_yedek_al,
         arac_seferlerini_kaydet,
@@ -2907,7 +2925,7 @@ elif menu == "Haftalık Menü Planlama":
         st,
         misafir_modu,
         salt_okunur_modu,
-        yonetici_modu,
+        kurum_admin_modu,
         aktif_k_maskeleri,
         otomatik_yedek_al,
         haftalik_menu_kaydet,
@@ -2917,7 +2935,7 @@ elif menu == "Haftalık Menü Planlama":
         tablo_to_html_pdf_bytes,
         ortak_indirme_alani,
         ozel_html_tablo_goster,
-        yemek_receteleri_yukle_fn=yemek_receteleri_listesini_yukle,        
+        yemek_receteleri_yukle_fn=yemek_receteleri_listesini_yukle,
     )
 
 elif menu == "Rota & Teslimat Takibi":
@@ -2925,7 +2943,7 @@ elif menu == "Rota & Teslimat Takibi":
         st,
         misafir_modu,
         salt_okunur_modu,
-        yonetici_modu,
+        kurum_admin_modu,
         aktif_k_maskeleri,
         otomatik_yedek_al,
         rota_teslimat_kaydet,
@@ -2943,7 +2961,7 @@ elif menu == "Denetim İzi (Audit Log)":
         st,
         misafir_modu,
         salt_okunur_modu,
-        yonetici_modu,
+        kurum_admin_modu,
         aktif_k_maskeleri,
         otomatik_yedek_al,
         denetim_izi_kaydet,
@@ -2963,7 +2981,7 @@ elif menu == "Kritik Uyarı Merkezi & Sabah Brifingi":
         st,
         misafir_modu,
         salt_okunur_modu,
-        yonetici_modu,
+        kurum_admin_modu,
         aktif_k_maskeleri,
         otomatik_yedek_al,
         sabah_brifingi_kaydet,
@@ -2981,7 +2999,7 @@ elif menu == "Kritik Uyarı Merkezi & Sabah Brifingi":
     )
 
 elif menu == "Kullanıcı Ayarları":
-    if not yonetici_modu:
+    if not kurum_admin_modu:
         st.warning("⚠️ Bu sayfaya erişim yetkiniz yalnızca **Admin** kullanıcısına aittir.")
     else:
         st.markdown(
@@ -3022,6 +3040,7 @@ elif menu == "Kullanıcı Ayarları":
             st, kullanici_db, otomatik_yedek_al, kullanıcıları_kaydet, giris_logla,
         )
 
+
 def test_temizlik_ui_goster(
     supabase_ham_oku=None,
     atomik_liste_guncelle=None,
@@ -3029,7 +3048,6 @@ def test_temizlik_ui_goster(
     supabase_veri_oku=None,
     test_verilerini_temizle_fn=None,
 ):
-    """Kullanıcı Ayarları altında sayfa bazlı test verisi temizleme arayüzünü gösterir."""
     temizle_fn = test_verilerini_temizle_fn or test_verilerini_temizle
     koleksiyonlar_fn = globals().get("dinamik_test_verisi_koleksiyonlarini_al") or globals().get("test_verisi_sayfa_koleksiyonlari")
     uygun_mu_fn = globals().get("test_verisi_kayit_uygun_mu")
@@ -3052,7 +3070,7 @@ def test_temizlik_ui_goster(
             st.session_state["yemek_receteleri"] = yemek_receteleri_listesini_yukle()
         secimler = {}
 
-        for koleksiyon, state_key, _kaydet, kapsam in sayfa_koleksiyonlari.get(            
+        for koleksiyon, state_key, _kaydet, kapsam in sayfa_koleksiyonlari.get(
             secili_sayfa, []
         ):
             kayitlar = st.session_state.get(state_key, [])
@@ -3090,9 +3108,7 @@ def test_temizlik_ui_goster(
                 st.error(f"Temizlik sırasında hata oluştu: {exc}")
 
 
-# --- FONKSİYON ÇAĞRILARI (SADECE KULLANICI AYARLARI SAYFASINDA ÇALIŞACAK) ---
 if st.session_state.aktif_menu == "Kullanıcı Ayarları":
-    
     with st.expander("🧩 Kod Yazmadan Sayfa Düzenleyici", expanded=True):
         admin_sayfa_duzenleyici(
             st,
@@ -3114,19 +3130,58 @@ if st.session_state.aktif_menu == "Kullanıcı Ayarları":
     )
 
 elif menu == "SaaS Lisans & Müşteri Yönetimi":
-    if not yonetici_modu:
-        st.warning("⚠️ Bu sayfaya erişim yetkiniz yalnızca **Admin** kullanıcısına aittir.")
+    if not saas_super_admin_modu:
+        st.warning("⚠️ Bu sayfaya erişim yetkiniz yalnızca ana sistem yöneticisine aittir.")
     else:
         super_admin_lisans_paneli_goster()
 
-# --- Aziziye Aşevi Faz 1: Yan Menü ve Sayfa Maskeleme Entegrasyonu ---
+if _k_bilgi_ust.get("rol") == "kurum_yonetici":
+    from src.kullanici_yonetimi import (
+        kurum_kullanicilarini_getir,
+        kurum_kullanicisi_ekle,
+    )
+    _kurum_id = _k_bilgi_ust.get("kurum_id", "aziziye-asevi")
+
+    st.markdown("### 👥 Kurum Kullanıcı Yönetimi")
+    st.caption(f"**{_kurum_id}** kurumuna bağlı kullanıcıları yönetin.")
+
+    _kullanicilar = kurum_kullanicilarini_getir(_kurum_id)
+    if _kullanicilar:
+        _tablo = [
+            {"Kullanıcı Adı": k, "Ad Soyad": v.get("ad_soyad", ""), "Rol": v.get("rol", "")}
+            for k, v in _kullanicilar.items()
+        ]
+        st.dataframe(pd.DataFrame(_tablo), use_container_width=True, hide_index=True)
+    else:
+        st.info("Bu kuruma bağlı henüz kullanıcı yok.")
+
+    with st.form("yeni_kurum_kullanici_formu"):
+        st.markdown("**Yeni Kullanıcı Ekle**")
+        yk1, yk2 = st.columns(2)
+        with yk1:
+            y_kadi = st.text_input("Kullanıcı Adı *")
+            y_adsoyad = st.text_input("Ad Soyad *")
+        with yk2:
+            y_sifre = st.text_input("Geçici Şifre *", type="password")
+            y_rol = st.selectbox("Rol", ["depo_sorumlusu", "asci", "rapor_gorevlisi", "kurum_yonetici"])
+        if st.form_submit_button("➕ Kullanıcı Ekle"):
+            if not y_kadi or not y_sifre or not y_adsoyad:
+                st.error("Kullanıcı adı, ad soyad ve şifre zorunludur.")
+            else:
+                ok, msg = kurum_kullanicisi_ekle(y_kadi, y_sifre, y_adsoyad, y_rol, _kurum_id)
+                if ok:
+                    st.success(msg)
+                    st.rerun()
+                else:
+                    st.error(msg)
+
+
 MENU_GRUBU_URETIM_MUTFAK = "🍲 Üretim & Mutfak"
 
 
 def maskeli_sayfalari_recete_icin_hazirla(
     maskeli_sayfalar: list[str] | None = None,
 ) -> set[str]:
-    """Mevcut sayfa maskeleme listesini bozmadan normalize edilmiş maskeli sayfa kümesi döndürür."""
     return {str(s).strip() for s in (maskeli_sayfalar or []) if str(s).strip()}
 
 
@@ -3134,7 +3189,6 @@ def uretim_mutfak_menulerini_hazirla(
     mevcut_alt_sayfalar: list[str] | None = None,
     maskeli_sayfalar: list[str] | None = None,
 ) -> list[str]:
-    """'🍲 Üretim & Mutfak' altındaki sayfaları maskeleme listesine göre döndürür."""
     maskeli = maskeli_sayfalari_recete_icin_hazirla(maskeli_sayfalar)
     sayfalar = list(mevcut_alt_sayfalar or [])
     if SAYFA_BASLIGI_YEMEK_RECETELERI not in sayfalar:
@@ -3158,7 +3212,6 @@ def yemek_receteleri_sayfasini_ac(
     son_fiyat_saglayici=None,
     maskeli_sayfalar: list[str] | None = None,
 ) -> bool:
-    """Seçili sayfa Hazır Yemek Reçeteleri ise ve maskelenmemişse render eder."""
     maskeli = maskeli_sayfalari_recete_icin_hazirla(maskeli_sayfalar)
     if secili_sayfa in (
         SAYFA_BASLIGI_YEMEK_RECETELERI,

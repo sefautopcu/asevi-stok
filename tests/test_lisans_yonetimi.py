@@ -1,5 +1,7 @@
 # tests/test_lisans_yonetimi.py
 import datetime
+from src.lisans_db import MODUL_ETIKETLERI
+from src.lisans_ui import super_admin_lisans_paneli_goster
 from src.lisans_yonetimi import (
     bitis_tarihi_hesapla,
     lisans_anahtari_dogrula,

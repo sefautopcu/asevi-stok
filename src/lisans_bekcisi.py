@@ -33,17 +33,30 @@ MENU_MODUL_ESLESMESI: Dict[str, str] = {
 
 
 def aktif_kurum_id_al() -> str:
-    """Streamlit secrets veya ortam değişkeninden aktif kurum kodunu okur."""
+    """Giriş yapan kullanıcının oturum bilgisinden kurum kodunu alır."""
+    # 1. Öncelik: Streamlit session_state üzerinden giriş yapan kullanıcının kurum_id'si
+    try:
+        kullanici_meta = st.session_state.get("kullanici_meta", {})
+        oturum_kurum = kullanici_meta.get("kurum_id", "")
+        if oturum_kurum:
+            return kurum_kodu_temizle(str(oturum_kurum))
+    except Exception:
+        pass
+
+    # 2. Öncelik: Streamlit secrets
     try:
         if "KURUM_ID" in st.secrets and str(st.secrets["KURUM_ID"]).strip():
             return kurum_kodu_temizle(str(st.secrets["KURUM_ID"]))
     except Exception:
         pass
+        
+    # 3. Öncelik: Çevre değişkenleri (env)
     import os
-
     env_kurum = os.getenv("KURUM_ID", "").strip()
     if env_kurum:
         return kurum_kodu_temizle(env_kurum)
+        
+    # 4. Varsayılan (Geriye dönük uyumluluk için)
     return "aziziye-asevi"
 
 

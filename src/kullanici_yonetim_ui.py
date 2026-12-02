@@ -309,3 +309,68 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
                 st.toast(f"🎉 Yeni kullanıcı '{yeni_k_adi}' eklendi!", icon="✨")
                 time.sleep(1)
                 st.rerun()
+
+# ... mevcut kodlarınızın sonuna ekleyin ...
+
+from typing import Any, Dict, Optional, Tuple
+
+
+def kurum_kullanicilarini_getir(kurum_id: str) -> Dict[str, Dict[str, Any]]:
+    """Belirtilen kuruma ait kullanıcıları döndürür."""
+    tum_kullanicilar = kullanıcıları_yukle()
+    return {
+        k: v for k, v in tum_kullanicilar.items()
+        if isinstance(v, dict) and v.get("kurum_id") == kurum_id
+    }
+
+
+def kurum_kullanicisi_ekle(
+    kullanici_adi: str,
+    sifre: str,
+    ad_soyad: str,
+    rol: str,
+    kurum_id: str,
+) -> Tuple[bool, str]:
+    """Belirtilen kuruma yeni kullanıcı ekler."""
+    from src.cekirdek import sifre_hashle_yeni
+    tum = kullanıcıları_yukle()
+    if kullanici_adi in tum:
+        return False, f"'{kullanici_adi}' kullanıcı adı zaten mevcut."
+    tum[kullanici_adi] = {
+        "sifre": sifre_hashle_yeni(sifre),
+        "ad_soyad": ad_soyad,
+        "rol": rol,
+        "kurum_id": kurum_id,
+        "sifre_degistirilmeli": True,
+    }
+    kullanıcıları_kaydet(tum)
+    return True, f"'{kullanici_adi}' kullanıcısı oluşturuldu."
+
+
+def kurum_kullanicisi_sil(kullanici_adi: str) -> Tuple[bool, str]:
+    """Belirtilen kullanıcıyı siler."""
+    tum = kullanıcıları_yukle()
+    if kullanici_adi not in tum:
+        return False, f"'{kullanici_adi}' bulunamadı."
+    del tum[kullanici_adi]
+    kullanıcıları_kaydet(tum)
+    return True, f"'{kullanici_adi}' silindi."
+
+
+def kurum_kullanicisi_guncelle(
+    kullanici_adi: str,
+    yeni_rol: Optional[str] = None,
+    yeni_sifre: Optional[str] = None,
+) -> Tuple[bool, str]:
+    """Kullanıcının rolünü veya şifresini günceller."""
+    from src.cekirdek import sifre_hashle_yeni
+    tum = kullanıcıları_yukle()
+    if kullanici_adi not in tum:
+        return False, f"'{kullanici_adi}' bulunamadı."
+    if yeni_rol:
+        tum[kullanici_adi]["rol"] = yeni_rol
+    if yeni_sifre:
+        tum[kullanici_adi]["sifre"] = sifre_hashle_yeni(yeni_sifre)
+        tum[kullanici_adi]["sifre_degistirilmeli"] = True
+    kullanıcıları_kaydet(tum)
+    return True, f"'{kullanici_adi}' güncellendi."

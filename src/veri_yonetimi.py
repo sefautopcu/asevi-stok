@@ -1,883 +1,1234 @@
-# src/veri_yonetimi.py
-from src.dagitim_loglari_sql import (
-    dagitim_loglari_sql_kaydet,
-    dagitim_loglari_sql_oku,
-)
-from src.dashboard_widgets_sql import (
-    dashboard_widgets_sql_kaydet,
-    dashboard_widgets_sql_oku,
-)
-from src.demirbaslar_listesi_sql import (
-    demirbaslar_listesi_sql_kaydet,
-    demirbaslar_listesi_sql_oku,
-)
-from src.depolar_listesi_sql import (
-    depolar_listesi_sql_kaydet,
-    depolar_listesi_sql_oku,
-)
-from src.kritik_seviyeler_sql import (
-    kritik_seviyeler_sql_kaydet,
-    kritik_seviyeler_sql_oku,
-)
-from src.kullanim_loglari_sql import (
-    kullanim_loglari_sql_kaydet,
-    kullanim_loglari_sql_oku,
-)
-from src.personel_izinleri_sql import (
-    personel_izinleri_sql_kaydet,
-    personel_izinleri_sql_oku,
-)
-from src.silinen_urun_loglari_sql import (
-    silinen_urun_loglari_sql_kaydet,
-    silinen_urun_loglari_sql_oku,
-)
-from src.stok_sql_db import stok_girisleri_sql_kaydet, stok_girisleri_sql_oku
-from src.yemek_uretim_arsivi_sql import (
-    yemek_uretim_arsivi_sql_kaydet,
-    yemek_uretim_arsivi_sql_oku,
-)
-from src.tedarikciler_sql import (
-    tedarikciler_sql_kaydet,
-    tedarikciler_sql_oku,
-)
-from src.arac_seferleri_sql import (
-    arac_seferleri_sql_kaydet,
-    arac_seferleri_sql_oku,
-)
-from src.haftalik_menu_sql import (
-    haftalik_menu_sql_kaydet,
-    haftalik_menu_sql_oku,
-)
-from src.rota_teslimat_sql import (
-    rota_teslimat_sql_kaydet,
-    rota_teslimat_sql_oku,
-)
-from src.denetim_izi_sql import (
-    denetim_izi_sql_kaydet,
-    denetim_izi_sql_oku,
-    denetim_kaydini_satira_donustur,
-)
-from src.sabah_brifingi_sql import (
-    sabah_brifingi_sql_kaydet,
-    sabah_brifingi_sql_oku,
-    sabah_uyarisini_satira_donustur,
-)
+import datetime
+import itertools
+import json
+import time
+import streamlit as st
 
-varsayilan_resmi_tatiller = [
-    {"tarih": "2026-01-01", "aciklama": "Yılbaşı"},
-    {"tarih": "2026-04-23", "aciklama": "Ulusal Egemenlik ve Çocuk Bayramı"},
-    {"tarih": "2026-05-01", "aciklama": "Emek ve Dayanışma Günü"},
-    {"tarih": "2026-05-19", "aciklama": "Atatürk'ü Anma, Gençlik ve Spor Bayramı"},
-    {"tarih": "2026-07-15", "aciklama": "Demokrasi ve Millî Birlik Günü"},
-    {"tarih": "2026-08-30", "aciklama": "Zafer Bayramı"},
-    {"tarih": "2026-10-29", "aciklama": "Cumhuriyet Bayramı"},
-]
-
-varsayilan_depolar = [
-    "Soğuk Hava Deposu +5/+6",
-    "Soğuk Hava Deposu -18",
-    "Sebze Deposu",
-    "Kuru Gıda Deposu"
-]
-
-varsayilan_demirbaslar = [
-    {
-        "id": "DEM-001",
-        "ad": "Endüstriyel Çorba Kazanı",
-        "kategori": "Mutfak Ekipmanı",
-        "adet": 2,
-        "durum": "Sağlam",
-        "zimmet": "Aşçıbaşı",
-        "tarih": "2026-01-15"
-    }
-]
-
-varsayilan_widgets = [
-    {
-        "id": "w1",
-        "baslik": "Kategori Bazlı Stok Dağılımı (Sütun Grafik)",
-        "tur": "Sütun Grafik",
-        "aktif": True,
-    },
-    {
-        "id": "w2",
-        "baslik": "Aylık Fire ve Zayiat Trendi (Çizgi Grafik)",
-        "tur": "Çizgi Grafik",
-        "aktif": True,
-    },
-]
-
-# --- Aziziye Aşevi Faz 1: Hazir Yemek Receteleri Entegrasyonu ---
+from src.arac_seferleri_sql import arac_seferleri_sql_oku, arac_seferleri_sql_kaydet
+from src.dagitim_loglari_sql import dagitim_loglari_sql_oku, dagitim_loglari_sql_kaydet
+from src.dashboard_widgets_sql import dashboard_widgets_sql_oku, dashboard_widgets_sql_kaydet
+from src.demirbaslar_listesi_sql import demirbaslar_listesi_sql_oku, demirbaslar_listesi_sql_kaydet
+from src.denetim_izi_sql import denetim_izi_sql_oku, denetim_izi_sql_kaydet
+from src.depolar_listesi_sql import depolar_listesi_sql_oku, depolar_listesi_sql_kaydet
+from src.haftalik_menu_sql import haftalik_menu_sql_oku, haftalik_menu_sql_kaydet
+from src.kritik_seviyeler_sql import kritik_seviyeler_sql_oku, kritik_seviyeler_sql_kaydet
+from src.kullanim_loglari_sql import kullanim_loglari_sql_oku, kullanim_loglari_sql_kaydet
+from src.personel_izinleri_sql import personel_izinleri_sql_oku, personel_izinleri_sql_kaydet
+from src.rota_teslimat_sql import rota_teslimat_sql_oku, rota_teslimat_sql_kaydet
+from src.sabah_brifingi_sql import sabah_brifingi_sql_oku, sabah_brifingi_sql_kaydet
+from src.silinen_urun_loglari_sql import silinen_urun_loglari_sql_oku, silinen_urun_loglari_sql_kaydet
+from src.tedarikciler_sql import tedarikciler_sql_oku, tedarikciler_sql_kaydet
 from src.yemek_receteleri_sql import (
-    hesapla_kalori_ve_maliyet as recete_hesapla_kalori_ve_maliyet,
-    yemek_receteleri_sql_kaydet,
     yemek_receteleri_sql_oku,
+    yemek_receteleri_sql_kaydet,
+    hesapla_kalori_ve_maliyet,
 )
+from src.yemek_uretim_arsivi_sql import yemek_uretim_arsivi_sql_oku, yemek_uretim_arsivi_sql_kaydet
+
+_ID_SAYACI = itertools.count(1)
 
 
-def veri_yemek_receteleri_getir(
-    client=None, bellek_depo=None, filtre_aktif=None
-):
-    return yemek_receteleri_sql_oku(
-        client=client, bellek_depo=bellek_depo, filtre_aktif=filtre_aktif
-    )
+def _benzersiz_id(onek: str) -> str:
+    return f"{onek}-{int(time.time() * 1000)}-{next(_ID_SAYACI)}"
 
 
-def veri_yemek_recetesi_kaydet(
-    recete, client=None, bellek_depo=None, son_fiyat_saglayici=None
-):
-    saglayici = son_fiyat_saglayici
-    if saglayici is None and "en_son_urun_birim_fiyati" in globals():
-        saglayici = globals()["en_son_urun_birim_fiyati"]
-    return yemek_receteleri_sql_kaydet(
-        recete=recete,
-        client=client,
-        bellek_depo=bellek_depo,
-        son_fiyat_saglayici=saglayici,
-    )
+def veri_recete_kalori_maliyet_hesapla(*args, **kwargs):
+    return hesapla_kalori_ve_maliyet(*args, **kwargs)
 
 
-def veri_recete_kalori_maliyet_hesapla(
-    kalemler, porsiyon_sayisi=1.0, son_fiyat_saglayici=None
-):
-    saglayici = son_fiyat_saglayici
-    if saglayici is None and "en_son_urun_birim_fiyati" in globals():
-        saglayici = globals()["en_son_urun_birim_fiyati"]
-    return recete_hesapla_kalori_ve_maliyet(
-        kalemler=kalemler,
-        porsiyon_sayisi=porsiyon_sayisi,
-        son_fiyat_saglayici=saglayici,
-    )
+def _kalemleri_fiyatla(kalemler, son_fiyat_saglayici=None):
+    if not callable(son_fiyat_saglayici) or not isinstance(kalemler, list):
+        return kalemler or []
+    zengin = []
+    for k in kalemler:
+        if not isinstance(k, dict):
+            zengin.append(k)
+            continue
+        yeni = dict(k)
+        urun_adi = str(yeni.get("urun_adi") or yeni.get("urun") or "").strip()
+        if urun_adi and yeni.get("birim_fiyat") in (None, ""):
+            try:
+                yeni["birim_fiyat"] = float(son_fiyat_saglayici(urun_adi) or 0.0)
+            except Exception:
+                yeni["birim_fiyat"] = 0.0
+        zengin.append(yeni)
+    return zengin
+
+
+def veri_yemek_recetesi_kaydet(recete=None, bellek_depo=None, son_fiyat_saglayici=None, **kwargs):
+    if recete is None and "recete" in kwargs:
+        recete = kwargs.pop("recete")
+    if not isinstance(recete, dict):
+        raise ValueError("Geçerli bir reçete sözlüğü gerekli.")
+
+    kopya = dict(recete)
+    if "kalemler" in kopya:
+        kopya["kalemler"] = _kalemleri_fiyatla(kopya.get("kalemler"), son_fiyat_saglayici=son_fiyat_saglayici)
+
+    if bellek_depo is not None:
+        return yemek_receteleri_sql_kaydet(recete=kopya, bellek_depo=bellek_depo, **kwargs)
+
+    mevcut = yemek_receteleri_listesini_yukle()
+    kayit = yemek_receteleri_sql_kaydet(recete=kopya, bellek_depo=mevcut, **kwargs)
+    yemek_receteleri_listesini_kaydet(mevcut)
+    return kayit
+
+
+def veri_yemek_receteleri_getir(bellek_depo=None, filtre_aktif=False, **kwargs):
+    if bellek_depo is not None:
+        kayitlar = yemek_receteleri_sql_oku(bellek_depo=bellek_depo, **kwargs)
+    else:
+        kayitlar = yemek_receteleri_listesini_yukle()
+
+    if not isinstance(kayitlar, list):
+        return []
+    if not filtre_aktif:
+        return kayitlar
+
+    aktifler = []
+    for r in kayitlar:
+        if not isinstance(r, dict):
+            continue
+        durum = str(r.get("durum") or "Aktif").strip().casefold()
+        if durum not in {"pasif", "iptal", "silindi", "arsiv"}:
+            aktifler.append(r)
+    return aktifler
 
 
 def _supabase_baglamini_al():
-    from src.app_runtime import (
-        SUPABASE_KEY,
-        SUPABASE_URL,
-        _supa_basliklar,
-        get_http_session,
-        supabase_veri_kaydet,
-        supabase_veri_oku,
-    )
-    return (
-        SUPABASE_URL,
-        SUPABASE_KEY,
-        _supa_basliklar,
-        get_http_session,
-        supabase_veri_oku,
-        supabase_veri_kaydet,
-    )
+    from src.supabase_db import SUPABASE_URL, SUPABASE_KEY, _supa_basliklar, get_http_session, _supabase_ham_oku
+    try:
+        from src.app_runtime import supabase_veri_kaydet as _runtime_kaydet
+    except Exception:
+        _runtime_kaydet = None
+
+    def _guvenli_kaydet(kayit_id, veri_objesi, zorla=False):
+        if st.session_state.get("demo_modu", False):
+            return
+        if callable(_runtime_kaydet):
+            _runtime_kaydet(kayit_id, veri_objesi, zorla=zorla)
+            return
+        if not SUPABASE_URL or not SUPABASE_KEY:
+            return
+        try:
+            get_http_session().post(
+                f"{SUPABASE_URL}/rest/v1/asevi_veritabani",
+                headers=_supa_basliklar({
+                    "Content-Type": "application/json",
+                    "Prefer": "resolution=merge-duplicates,return=representation",
+                }),
+                json={"id": _izole_kayit_anahtari_veri(kayit_id), "veri": veri_objesi},
+                timeout=10,
+            )
+        except Exception:
+            pass
+
+    def _guvenli_oku(kayit_id, varsayilan_deger, kritik=False):
+        if not SUPABASE_URL or not SUPABASE_KEY:
+            return varsayilan_deger
+        durum, veri = _supabase_ham_oku(_izole_kayit_anahtari_veri(kayit_id))
+        return veri if durum == "ok" else varsayilan_deger
+
+    return SUPABASE_URL, SUPABASE_KEY, _supa_basliklar, get_http_session, _guvenli_oku, _guvenli_kaydet
+
+
+def _aktif_kurum_kodu_veri() -> str:
+    try:
+        meta = st.session_state.get("kullanici_meta")
+        if isinstance(meta, dict) and meta.get("kurum_id"):
+            return str(meta["kurum_id"]).strip().lower()
+        return str(st.session_state.get("aktif_kurum_id") or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+    except Exception:
+        return "aziziye-asevi"
+
+
+def _izole_kayit_anahtari_veri(kayit_id: str) -> str:
+    kid = str(kayit_id or "").strip()
+    kurum = _aktif_kurum_kodu_veri()
+    if not kid or kurum == "aziziye-asevi":
+        return kid
+    onek = f"{kurum}__"
+    return kid if kid.startswith(onek) else f"{onek}{kid}"
+
+
+def _kurum_izole_kaydet(kayit_id: str, veri, zorla: bool = False) -> None:
+    if st.session_state.get("demo_modu", False):
+        return
+    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    if not url or not anahtar:
+        return
+    kurum = _aktif_kurum_kodu_veri()
+    if kurum == "aziziye-asevi":
+        supabase_veri_kaydet(kayit_id, veri, zorla=zorla)
+        return
+
+    hedef_id = _izole_kayit_anahtari_veri(kayit_id)
+    try:
+        resp = session_fn().post(
+            f"{url}/rest/v1/asevi_veritabani",
+            headers=basliklar_fn({
+                "Content-Type": "application/json",
+                "Prefer": "resolution=merge-duplicates,return=representation",
+            }),
+            json={"id": hedef_id, "veri": veri},
+            timeout=10,
+        )
+        if resp.status_code in (200, 201) and "_db_hash" in st.session_state:
+            try:
+                from src.cekirdek import _veri_hash
+                st.session_state["_db_hash"][hedef_id] = _veri_hash(resp.json()[0]["veri"])
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
+def _sql_kurum_uyumlu_mu() -> bool:
+    return _aktif_kurum_kodu_veri() == "aziziye-asevi"
+
+
+def varsayilan_resmi_tatiller():
+    return [
+        {"tarih": "2026-01-01", "ad": "Yılbaşı"},
+        {"tarih": "2026-03-20", "ad": "Ramazan Bayramı Arifesi"},
+        {"tarih": "2026-03-21", "ad": "Ramazan Bayramı 1. Gün"},
+        {"tarih": "2026-03-22", "ad": "Ramazan Bayramı 2. Gün"},
+        {"tarih": "2026-03-23", "ad": "Ramazan Bayramı 3. Gün"},
+        {"tarih": "2026-04-23", "ad": "Ulusal Egemenlik ve Çocuk Bayramı"},
+        {"tarih": "2026-05-01", "ad": "Emek ve Dayanışma Günü"},
+        {"tarih": "2026-05-19", "ad": "Atatürk'ü Anma, Gençlik ve Spor Bayramı"},
+        {"tarih": "2026-05-26", "ad": "Kurban Bayramı Arifesi"},
+        {"tarih": "2026-05-27", "ad": "Kurban Bayramı 1. Gün"},
+        {"tarih": "2026-05-28", "ad": "Kurban Bayramı 2. Gün"},
+        {"tarih": "2026-05-29", "ad": "Kurban Bayramı 3. Gün"},
+        {"tarih": "2026-05-30", "ad": "Kurban Bayramı 4. Gün"},
+        {"tarih": "2026-07-15", "ad": "Demokrasi ve Millî Birlik Günü"},
+        {"tarih": "2026-08-30", "ad": "Zafer Bayramı"},
+        {"tarih": "2026-10-29", "ad": "Cumhuriyet Bayramı"},
+    ]
+
+
+def varsayilan_depolar():
+    return ["Ana Depo", "Soğuk Hava Deposu", "Kuru Gıda Deposu", "Temizlik & Sarf Deposu"]
+
+
+def varsayilan_demirbaslar():
+    return []
+
+
+def varsayilan_widgets():
+    return {
+        "kpi_stok_degeri": True,
+        "kpi_kritik_stok": True,
+        "kpi_ihtiyac_sahibi": True,
+        "kpi_bugun_dagitilan": True,
+        "kpi_aktif_personel": True,
+        "kpi_aylik_fatura": True,
+        "kpi_aylik_fire": True,
+        "kpi_aylik_uretim": True,
+        "grafik_kategori": True,
+        "grafik_aylik_hareket": True,
+        "grafik_depo_dagilimi": True,
+        "grafik_personel_izin": True,
+        "tablo_kritik_stoklar": True,
+        "tablo_son_islemler": True,
+    }
 
 
 def widgetlari_yukle():
-    url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
+    varsayilan = varsayilan_widgets()
+    _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    if not _sql_kurum_uyumlu_mu():
+        w = supabase_veri_oku("dashboard_widgets", {})
+        if isinstance(w, dict):
+            varsayilan.update(w)
+        return varsayilan
+
+    url, anahtar, basliklar_fn, session_fn, _, _ = _supabase_baglamini_al()
     if url and anahtar:
-        durum, sql_kayitlar = dashboard_widgets_sql_oku(url, basliklar_fn, session_fn)
-        if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
-            return sql_kayitlar
-    return supabase_veri_oku("dashboard_widgets", varsayilan_widgets)
+        try:
+            durum, sql_kayit = dashboard_widgets_sql_oku(url, basliklar_fn, session_fn)
+            if durum == "ok" and isinstance(sql_kayit, dict) and len(sql_kayit) > 0:
+                varsayilan.update(sql_kayit)
+                return varsayilan
+        except Exception:
+            pass
+    w = supabase_veri_oku("dashboard_widgets", {})
+    if isinstance(w, dict):
+        varsayilan.update(w)
+    return varsayilan
 
 
-def widgetlari_kaydet(veri):
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
+def widgetlari_kaydet(w_dict):
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("dashboard_widgets", w_dict, zorla=True)
         return
-    sql_ok, _ = dashboard_widgets_sql_kaydet(veri, url, basliklar_fn, session_fn)
-    if sql_ok:
-        supabase_veri_kaydet("dashboard_widgets", veri, zorla=True)
-    else:
-        supabase_veri_kaydet("dashboard_widgets", veri)
+    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    if url and anahtar:
+        try:
+            sql_ok, _ = dashboard_widgets_sql_kaydet(w_dict, url, basliklar_fn, session_fn)
+            if sql_ok:
+                supabase_veri_kaydet("dashboard_widgets", w_dict, zorla=True)
+                return
+        except Exception:
+            pass
+    supabase_veri_kaydet("dashboard_widgets", w_dict)
 
 
 def depoları_yukle():
-    url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
+    _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    if not _sql_kurum_uyumlu_mu():
+        d = supabase_veri_oku("depolar_listesi", None)
+        return d if isinstance(d, list) and len(d) > 0 else varsayilan_depolar()
+
+    url, anahtar, basliklar_fn, session_fn, _, _ = _supabase_baglamini_al()
     if url and anahtar:
-        durum, sql_kayitlar = depolar_listesi_sql_oku(url, basliklar_fn, session_fn)
-        if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
-            return sql_kayitlar
-    return supabase_veri_oku("depolar_listesi", varsayilan_depolar)
+        try:
+            durum, sql_kayitlar = depolar_listesi_sql_oku(url, basliklar_fn, session_fn)
+            if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
+                return sql_kayitlar
+        except Exception:
+            pass
+    d = supabase_veri_oku("depolar_listesi", None)
+    return d if isinstance(d, list) and len(d) > 0 else varsayilan_depolar()
 
 
-def depoları_kaydet(veri):
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
+def depoları_kaydet(dep_listesi):
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("depolar_listesi", dep_listesi, zorla=True)
         return
-    sql_ok, _ = depolar_listesi_sql_kaydet(veri, url, basliklar_fn, session_fn)
-    if sql_ok:
-        supabase_veri_kaydet("depolar_listesi", veri, zorla=True)
-    else:
-        supabase_veri_kaydet("depolar_listesi", veri)
+    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    if url and anahtar:
+        try:
+            sql_ok, _ = depolar_listesi_sql_kaydet(dep_listesi, url, basliklar_fn, session_fn)
+            if sql_ok:
+                supabase_veri_kaydet("depolar_listesi", dep_listesi, zorla=True)
+                return
+        except Exception:
+            pass
+    supabase_veri_kaydet("depolar_listesi", dep_listesi)
 
 
 def demirbasları_yukle():
-    url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
+    _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    if not _sql_kurum_uyumlu_mu():
+        d = supabase_veri_oku("demirbaslar_listesi", None)
+        return d if isinstance(d, list) else varsayilan_demirbaslar()
+
+    url, anahtar, basliklar_fn, session_fn, _, _ = _supabase_baglamini_al()
     if url and anahtar:
-        durum, sql_kayitlar = demirbaslar_listesi_sql_oku(url, basliklar_fn, session_fn)
-        if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
-            return sql_kayitlar
-    return supabase_veri_oku("demirbaslar_listesi", varsayilan_demirbaslar)
+        try:
+            durum, sql_kayitlar = demirbaslar_listesi_sql_oku(url, basliklar_fn, session_fn)
+            if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
+                return sql_kayitlar
+        except Exception:
+            pass
+    d = supabase_veri_oku("demirbaslar_listesi", None)
+    return d if isinstance(d, list) else varsayilan_demirbaslar()
 
 
-def demirbasları_kaydet(veri):
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
+def demirbasları_kaydet(dem_listesi):
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("demirbaslar_listesi", dem_listesi, zorla=True)
         return
-    sql_ok, _ = demirbaslar_listesi_sql_kaydet(veri, url, basliklar_fn, session_fn)
-    if sql_ok:
-        supabase_veri_kaydet("demirbaslar_listesi", veri, zorla=True)
-    else:
-        supabase_veri_kaydet("demirbaslar_listesi", veri)
+    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    if url and anahtar:
+        try:
+            sql_ok, _ = demirbaslar_listesi_sql_kaydet(dem_listesi, url, basliklar_fn, session_fn)
+            if sql_ok:
+                supabase_veri_kaydet("demirbaslar_listesi", dem_listesi, zorla=True)
+                return
+        except Exception:
+            pass
+    supabase_veri_kaydet("demirbaslar_listesi", dem_listesi)
 
 
 def kritik_seviyeleri_yukle():
-    url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
+    _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    if not _sql_kurum_uyumlu_mu():
+        k = supabase_veri_oku("kritik_seviyeler", {})
+        return k if isinstance(k, dict) else {}
+
+    url, anahtar, basliklar_fn, session_fn, _, _ = _supabase_baglamini_al()
     if url and anahtar:
-        durum, sql_kayitlar = kritik_seviyeler_sql_oku(url, basliklar_fn, session_fn)
-        if durum == "ok" and isinstance(sql_kayitlar, dict) and len(sql_kayitlar) > 0:
-            return sql_kayitlar
-    return supabase_veri_oku("kritik_seviyeler", {})
+        try:
+            durum, sql_kayit = kritik_seviyeler_sql_oku(url, basliklar_fn, session_fn)
+            if durum == "ok" and isinstance(sql_kayit, dict) and len(sql_kayit) > 0:
+                return sql_kayit
+        except Exception:
+            pass
+    k = supabase_veri_oku("kritik_seviyeler", {})
+    return k if isinstance(k, dict) else {}
 
 
-def kritik_seviyeleri_kaydet(veri):
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
+def kritik_seviyeleri_kaydet(k_dict):
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("kritik_seviyeler", k_dict, zorla=True)
         return
-    sql_ok, _ = kritik_seviyeler_sql_kaydet(veri, url, basliklar_fn, session_fn)
-    if sql_ok:
-        supabase_veri_kaydet("kritik_seviyeler", veri, zorla=True)
-    else:
-        supabase_veri_kaydet("kritik_seviyeler", veri)
+    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    if url and anahtar:
+        try:
+            sql_ok, _ = kritik_seviyeler_sql_kaydet(k_dict, url, basliklar_fn, session_fn)
+            if sql_ok:
+                supabase_veri_kaydet("kritik_seviyeler", k_dict, zorla=True)
+                return
+        except Exception:
+            pass
+    supabase_veri_kaydet("kritik_seviyeler", k_dict)
 
 
 def verileri_yukle():
-    url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
-    if url and anahtar:
-        durum, sql_kayitlar = stok_girisleri_sql_oku(url, basliklar_fn, session_fn)
-        if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
-            return sql_kayitlar
-    return supabase_veri_oku("girisler", [])
+    _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    veri = supabase_veri_oku("girisler", [])
+    return veri if isinstance(veri, list) else []
 
 
 def verileri_kaydet(veri):
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("girisler", veri, zorla=True)
         return
-    sql_ok, _ = stok_girisleri_sql_kaydet(veri, url, basliklar_fn, session_fn)
-    if sql_ok:
-        supabase_veri_kaydet("girisler", veri, zorla=True)
-    else:
-        supabase_veri_kaydet("girisler", veri)
+    _, _, _, _, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    supabase_veri_kaydet("girisler", veri)
 
 
 def loglari_yukle():
-    url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
+    _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    if not _sql_kurum_uyumlu_mu():
+        veri = supabase_veri_oku("kullanim_loglari", [])
+        return veri if isinstance(veri, list) else []
+
+    url, anahtar, basliklar_fn, session_fn, _, _ = _supabase_baglamini_al()
     if url and anahtar:
-        durum, sql_kayitlar = kullanim_loglari_sql_oku(url, basliklar_fn, session_fn)
-        if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
-            return sql_kayitlar
-    return supabase_veri_oku("kullanim_loglari", [])
+        try:
+            durum, sql_kayitlar = kullanim_loglari_sql_oku(url, basliklar_fn, session_fn)
+            if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
+                return sql_kayitlar
+        except Exception:
+            pass
+    veri = supabase_veri_oku("kullanim_loglari", [])
+    return veri if isinstance(veri, list) else []
 
 
-def loglari_kaydet(veri):
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
+def loglari_kaydet(log_listesi):
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("kullanim_loglari", log_listesi, zorla=True)
         return
-    sql_ok, _ = kullanim_loglari_sql_kaydet(veri, url, basliklar_fn, session_fn)
-    if sql_ok:
-        supabase_veri_kaydet("kullanim_loglari", veri, zorla=True)
-    else:
-        supabase_veri_kaydet("kullanim_loglari", veri)
+    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    if url and anahtar:
+        try:
+            sql_ok, _ = kullanim_loglari_sql_kaydet(log_listesi, url, basliklar_fn, session_fn)
+            if sql_ok:
+                supabase_veri_kaydet("kullanim_loglari", log_listesi, zorla=True)
+                return
+        except Exception:
+            pass
+    supabase_veri_kaydet("kullanim_loglari", log_listesi)
+
+
+def loglari_sil_indekslerle(silinecek_indeks_seti):
+    mevcut = st.session_state.get("kullanim_loglari", [])
+    yeni_liste = [item for idx, item in enumerate(mevcut) if idx not in silinecek_indeks_seti]
+    st.session_state.kullanim_loglari = yeni_liste
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("kullanim_loglari", yeni_liste, zorla=True)
+        return
+    loglari_kaydet(yeni_liste)
 
 
 def silinen_urun_loglarini_yukle():
-    url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
+    _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    if not _sql_kurum_uyumlu_mu():
+        veri = supabase_veri_oku("silinen_urun_loglari", [])
+        return veri if isinstance(veri, list) else []
+
+    url, anahtar, basliklar_fn, session_fn, _, _ = _supabase_baglamini_al()
     if url and anahtar:
-        durum, sql_kayitlar = silinen_urun_loglari_sql_oku(url, basliklar_fn, session_fn)
-        if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
-            return sql_kayitlar
-    return supabase_veri_oku("silinen_urun_loglari", [])
+        try:
+            durum, sql_kayitlar = silinen_urun_loglari_sql_oku(url, basliklar_fn, session_fn)
+            if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
+                return sql_kayitlar
+        except Exception:
+            pass
+    veri = supabase_veri_oku("silinen_urun_loglari", [])
+    return veri if isinstance(veri, list) else []
 
 
-def silinen_urun_loglarini_kaydet(veri):
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
+def silinen_urun_loglarini_kaydet(log_listesi):
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("silinen_urun_loglari", log_listesi, zorla=True)
         return
-    sql_ok, _ = silinen_urun_loglari_sql_kaydet(veri, url, basliklar_fn, session_fn)
-    if sql_ok:
-        supabase_veri_kaydet("silinen_urun_loglari", veri, zorla=True)
-    else:
-        supabase_veri_kaydet("silinen_urun_loglari", veri)
+    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    if url and anahtar:
+        try:
+            sql_ok, _ = silinen_urun_loglari_sql_kaydet(log_listesi, url, basliklar_fn, session_fn)
+            if sql_ok:
+                supabase_veri_kaydet("silinen_urun_loglari", log_listesi, zorla=True)
+                return
+        except Exception:
+            pass
+    supabase_veri_kaydet("silinen_urun_loglari", log_listesi)
+
+
+def silinen_urun_loglarini_sil_indekslerle(silinecek_indeks_seti):
+    mevcut = st.session_state.get("silinen_urun_loglari", [])
+    yeni_liste = [item for idx, item in enumerate(mevcut) if idx not in silinecek_indeks_seti]
+    st.session_state.silinen_urun_loglari = yeni_liste
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("silinen_urun_loglari", yeni_liste, zorla=True)
+        return
+    silinen_urun_loglarini_kaydet(yeni_liste)
 
 
 def dagitim_loglarini_yukle():
-    url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
+    _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    if not _sql_kurum_uyumlu_mu():
+        veri = supabase_veri_oku("dagitim_loglari", [])
+        return veri if isinstance(veri, list) else []
+
+    url, anahtar, basliklar_fn, session_fn, _, _ = _supabase_baglamini_al()
     if url and anahtar:
-        durum, sql_kayitlar = dagitim_loglari_sql_oku(url, basliklar_fn, session_fn)
-        if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
-            return sql_kayitlar
-    return supabase_veri_oku("dagitim_loglari", [])
+        try:
+            durum, sql_kayitlar = dagitim_loglari_sql_oku(url, basliklar_fn, session_fn)
+            if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
+                return sql_kayitlar
+        except Exception:
+            pass
+    veri = supabase_veri_oku("dagitim_loglari", [])
+    return veri if isinstance(veri, list) else []
 
 
-def dagitim_loglarini_kaydet(veri):
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
+def dagitim_loglarini_kaydet(log_listesi):
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("dagitim_loglari", log_listesi, zorla=True)
         return
-    sql_ok, _ = dagitim_loglari_sql_kaydet(veri, url, basliklar_fn, session_fn)
-    if sql_ok:
-        supabase_veri_kaydet("dagitim_loglari", veri, zorla=True)
-    else:
-        supabase_veri_kaydet("dagitim_loglari", veri)
+    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    if url and anahtar:
+        try:
+            sql_ok, _ = dagitim_loglari_sql_kaydet(log_listesi, url, basliklar_fn, session_fn)
+            if sql_ok:
+                supabase_veri_kaydet("dagitim_loglari", log_listesi, zorla=True)
+                return
+        except Exception:
+            pass
+    supabase_veri_kaydet("dagitim_loglari", log_listesi)
+
+
+def dagitim_loglarini_sil_indekslerle(silinecek_indeks_seti):
+    mevcut = st.session_state.get("dagitim_loglari", [])
+    yeni_liste = [item for idx, item in enumerate(mevcut) if idx not in silinecek_indeks_seti]
+    st.session_state.dagitim_loglari = yeni_liste
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("dagitim_loglari", yeni_liste, zorla=True)
+        return
+    dagitim_loglarini_kaydet(yeni_liste)
 
 
 def personel_izinlerini_yukle():
-    url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
+    _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    if not _sql_kurum_uyumlu_mu():
+        veri = supabase_veri_oku("personel_izinleri", [])
+        return veri if isinstance(veri, list) else []
+
+    url, anahtar, basliklar_fn, session_fn, _, _ = _supabase_baglamini_al()
     if url and anahtar:
-        durum, sql_kayitlar = personel_izinleri_sql_oku(url, basliklar_fn, session_fn)
-        if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
-            return sql_kayitlar
+        try:
+            durum, sql_kayitlar = personel_izinleri_sql_oku(url, basliklar_fn, session_fn)
+            if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
+                return sql_kayitlar
+        except Exception:
+            pass
     veri = supabase_veri_oku("personel_izinleri", [])
     return veri if isinstance(veri, list) else []
 
 
-def personel_izinlerini_kaydet(veri_listesi):
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
+def personel_izinlerini_kaydet(izin_listesi):
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("personel_izinleri", izin_listesi, zorla=True)
         return
-    sql_ok, _ = personel_izinleri_sql_kaydet(veri_listesi, url, basliklar_fn, session_fn)
-    if sql_ok:
-        supabase_veri_kaydet("personel_izinleri", veri_listesi, zorla=True)
-    else:
-        supabase_veri_kaydet("personel_izinleri", veri_listesi)
+    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    if url and anahtar:
+        try:
+            sql_ok, _ = personel_izinleri_sql_kaydet(izin_listesi, url, basliklar_fn, session_fn)
+            if sql_ok:
+                supabase_veri_kaydet("personel_izinleri", izin_listesi, zorla=True)
+                return
+        except Exception:
+            pass
+    supabase_veri_kaydet("personel_izinleri", izin_listesi)
 
 
 def resmi_tatilleri_yukle():
-    from src.app_runtime import supabase_veri_oku
-    return supabase_veri_oku("resmi_tatiller", varsayilan_resmi_tatiller)
+    _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    t = supabase_veri_oku("resmi_tatiller", None)
+    return t if isinstance(t, list) and len(t) > 0 else varsayilan_resmi_tatiller()
+
+
+def resmi_tatilleri_kaydet(tatil_listesi):
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("resmi_tatiller", tatil_listesi, zorla=True)
+        return
+    _, _, _, _, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    supabase_veri_kaydet("resmi_tatiller", tatil_listesi)
 
 
 def yemek_uretim_arsivini_yukle():
-    url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
+    _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    if not _sql_kurum_uyumlu_mu():
+        veri = supabase_veri_oku("yemek_uretim_arsivi", [])
+        return veri if isinstance(veri, list) else []
+
+    url, anahtar, basliklar_fn, session_fn, _, _ = _supabase_baglamini_al()
     if url and anahtar:
-        durum, sql_kayitlar = yemek_uretim_arsivi_sql_oku(url, basliklar_fn, session_fn)
-        if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
-            return sql_kayitlar
-    return supabase_veri_oku("yemek_uretim_arsivi", [])
+        try:
+            durum, sql_kayitlar = yemek_uretim_arsivi_sql_oku(url, basliklar_fn, session_fn)
+            if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
+                return sql_kayitlar
+        except Exception:
+            pass
+    veri = supabase_veri_oku("yemek_uretim_arsivi", [])
+    return veri if isinstance(veri, list) else []
 
 
-def yemek_uretim_arsivini_kaydet(veri):
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
+def yemek_uretim_arsivini_kaydet(arsiv_listesi):
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("yemek_uretim_arsivi", arsiv_listesi, zorla=True)
         return
-    sql_ok, _ = yemek_uretim_arsivi_sql_kaydet(veri, url, basliklar_fn, session_fn)
-    if sql_ok:
-        supabase_veri_kaydet("yemek_uretim_arsivi", veri, zorla=True)
-    else:
-        supabase_veri_kaydet("yemek_uretim_arsivi", veri)
+    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    if url and anahtar:
+        try:
+            sql_ok, _ = yemek_uretim_arsivi_sql_kaydet(arsiv_listesi, url, basliklar_fn, session_fn)
+            if sql_ok:
+                supabase_veri_kaydet("yemek_uretim_arsivi", arsiv_listesi, zorla=True)
+                return
+        except Exception:
+            pass
+    supabase_veri_kaydet("yemek_uretim_arsivi", arsiv_listesi)
+
+
+def yemek_uretim_arsivini_sil_indekslerle(silinecek_indeks_seti):
+    mevcut = st.session_state.get("yemek_uretim_arsivi", [])
+    yeni_liste = [item for idx, item in enumerate(mevcut) if idx not in silinecek_indeks_seti]
+    st.session_state.yemek_uretim_arsivi = yeni_liste
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("yemek_uretim_arsivi", yeni_liste, zorla=True)
+        return
+    yemek_uretim_arsivini_kaydet(yeni_liste)
 
 
 def test_silme_stoku_iade_et(girisler, silinen_kayitlar):
-    """Silinen test kayıtlarına bağlı stok miktarlarını `girisler` listesindeki `kalan` bakiyesine iade eder."""
-    guncel_girisler = [dict(g) if isinstance(g, dict) else g for g in (girisler or [])]
-    iade_edilen_adet = 0
+    if not isinstance(girisler, list) or not silinen_kayitlar:
+        return girisler, 0.0
 
-    # İç içe malzeme listesi olan üretim arşivi kayıtlarını düz kalemlere aç
-    duz_kalemler = []
-    for kayit in silinen_kayitlar or []:
+    yeni_girisler = [dict(g) if isinstance(g, dict) else g for g in girisler]
+    toplam_iade = 0.0
+
+    for kayit in silinen_kayitlar:
         if not isinstance(kayit, dict):
             continue
+        kalemler = []
         if isinstance(kayit.get("malzemeler"), list) and kayit["malzemeler"]:
             for m in kayit["malzemeler"]:
-                if isinstance(m, dict):
-                    duz_kalemler.append(m)
-        else:
-            duz_kalemler.append(kayit)
+                if isinstance(m, dict) and m.get("urun"):
+                    kalemler.append((
+                        str(m.get("urun", "")).strip(),
+                        m.get("miktar", m.get("kullanilan", 0)),
+                        m.get("fatura_no", ""),
+                    ))
+        elif kayit.get("urun"):
+            kalemler.append((
+                str(kayit.get("urun", "")).strip(),
+                kayit.get("miktar", kayit.get("kalan", 0)),
+                kayit.get("fatura_no", ""),
+            ))
 
-    for kayit in duz_kalemler:
-        urun_adi = str(
-            kayit.get("urun")
-            or kayit.get("urun_adi")
-            or kayit.get("ad")
-            or ""
-        ).strip()
-        if not urun_adi:
-            continue
+        for urun_adi, miktar_val, fatura_no in kalemler:
+            try:
+                miktar = float(miktar_val or 0)
+            except (TypeError, ValueError):
+                miktar = 0.0
+            if not urun_adi or miktar <= 0:
+                continue
 
-        miktar_ham = kayit.get("miktar")
-        if miktar_ham is None:
-            continue
-        try:
-            iade_miktari = float(str(miktar_ham).replace(",", "."))
-        except (TypeError, ValueError):
-            continue
-        if iade_miktari <= 0:
-            continue
+            eslesen = [
+                g for g in yeni_girisler
+                if isinstance(g, dict)
+                and str(g.get("urun", "")).strip().casefold() == urun_adi.casefold()
+                and (not fatura_no or str(g.get("fatura_no", "")).strip() == str(fatura_no).strip())
+            ]
+            if not eslesen:
+                eslesen = [
+                    g for g in yeni_girisler
+                    if isinstance(g, dict)
+                    and str(g.get("urun", "")).strip().casefold() == urun_adi.casefold()
+                ]
+            if eslesen:
+                hedef = eslesen[0]
+                mevcut_kalan = float(hedef.get("kalan", 0) or 0)
+                hedef["kalan"] = round(mevcut_kalan + miktar, 4)
+                toplam_iade += miktar
 
-        # Önce parti bazlı kayıt varsa partilere dağıt, yoksa en yeni partiden başlayarak `kalan` bakiyesine ekle
-        kalan_iade = iade_miktari
-        eslesen_girisler = [
-            g for g in guncel_girisler
-            if isinstance(g, dict)
-            and str(g.get("urun") or g.get("urun_adi") or g.get("ad") or "").strip().lower() == urun_adi.lower()
-        ]
+    return yeni_girisler, toplam_iade
 
-        # Son kullanılan partilere öncelik vermek için ters sırada dolaş
-        for giris in reversed(eslesen_girisler):
-            if kalan_iade <= 1e-9:
-                break
-            mevcut_kalan = float(str(giris.get("kalan", 0) or 0).replace(",", "."))
-            toplam_alim = float(str(giris.get("miktar", mevcut_kalan) or mevcut_kalan).replace(",", "."))
-            bos_kapasite = max(toplam_alim - mevcut_kalan, 0.0)
-
-            if bos_kapasite > 0:
-                eklenecek = min(kalan_iade, bos_kapasite)
-                giris["kalan"] = round(mevcut_kalan + eklenecek, 4)
-                kalan_iade -= eklenecek
-                iade_edilen_adet += 1
-
-        # Tüm partiler dolu olduğu halde hala iade miktarı kaldıysa en son partinin `kalan` alanına ekle
-        if kalan_iade > 1e-9 and eslesen_girisler:
-            son_giris = eslesen_girisler[-1]
-            mevcut_kalan = float(str(son_giris.get("kalan", 0) or 0).replace(",", "."))
-            son_giris["kalan"] = round(mevcut_kalan + kalan_iade, 4)
-            iade_edilen_adet += 1
-
-    return guncel_girisler, iade_edilen_adet
 
 def tedarikcileri_yukle():
-    url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
+    _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    if not _sql_kurum_uyumlu_mu():
+        veri = supabase_veri_oku("tedarikciler", [])
+        return veri if isinstance(veri, list) else []
+
+    url, anahtar, basliklar_fn, session_fn, _, _ = _supabase_baglamini_al()
     if url and anahtar:
-        durum, sql_kayitlar = tedarikciler_sql_oku(url, basliklar_fn, session_fn)
-        if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
-            return sql_kayitlar
+        try:
+            durum, sql_kayitlar = tedarikciler_sql_oku(url, basliklar_fn, session_fn)
+            if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
+                return sql_kayitlar
+        except Exception:
+            pass
     veri = supabase_veri_oku("tedarikciler", [])
     return veri if isinstance(veri, list) else []
 
 
-def tedarikcileri_kaydet(veri):
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
+def tedarikcileri_kaydet(tedarikci_listesi):
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("tedarikciler", tedarikci_listesi, zorla=True)
         return
-    sql_ok, _ = tedarikciler_sql_kaydet(veri, url, basliklar_fn, session_fn)
-    if sql_ok:
-        supabase_veri_kaydet("tedarikciler", veri, zorla=True)
-    else:
-        supabase_veri_kaydet("tedarikciler", veri)
+    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    if url and anahtar:
+        try:
+            sql_ok, _ = tedarikciler_sql_kaydet(tedarikci_listesi, url, basliklar_fn, session_fn)
+            if sql_ok:
+                supabase_veri_kaydet("tedarikciler", tedarikci_listesi, zorla=True)
+                return
+        except Exception:
+            pass
+    supabase_veri_kaydet("tedarikciler", tedarikci_listesi)
 
 
 def arac_seferlerini_yukle():
-    url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
+    _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    if not _sql_kurum_uyumlu_mu():
+        veri = supabase_veri_oku("arac_seferleri", [])
+        return veri if isinstance(veri, list) else []
+
+    url, anahtar, basliklar_fn, session_fn, _, _ = _supabase_baglamini_al()
     if url and anahtar:
-        durum, sql_kayitlar = arac_seferleri_sql_oku(url, basliklar_fn, session_fn)
-        if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
-            return sql_kayitlar
+        try:
+            durum, sql_kayitlar = arac_seferleri_sql_oku(url, basliklar_fn, session_fn)
+            if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
+                return sql_kayitlar
+        except Exception:
+            pass
     veri = supabase_veri_oku("arac_seferleri", [])
     return veri if isinstance(veri, list) else []
 
 
-def arac_seferlerini_kaydet(veri):
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
+def arac_seferlerini_kaydet(sefer_listesi):
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("arac_seferleri", sefer_listesi, zorla=True)
         return
-    sql_ok, _ = arac_seferleri_sql_kaydet(veri, url, basliklar_fn, session_fn)
-    if sql_ok:
-        supabase_veri_kaydet("arac_seferleri", veri, zorla=True)
-    else:
-        supabase_veri_kaydet("arac_seferleri", veri)
+    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    if url and anahtar:
+        try:
+            sql_ok, _ = arac_seferleri_sql_kaydet(sefer_listesi, url, basliklar_fn, session_fn)
+            if sql_ok:
+                supabase_veri_kaydet("arac_seferleri", sefer_listesi, zorla=True)
+                return
+        except Exception:
+            pass
+    supabase_veri_kaydet("arac_seferleri", sefer_listesi)
 
 
 def yemek_receteleri_listesini_yukle():
-    sonuc = yemek_receteleri_sql_oku()
-    if isinstance(sonuc, list):
-        return sonuc
-    if isinstance(sonuc, tuple) and len(sonuc) >= 2 and sonuc[0] == "ok" and isinstance(sonuc[1], list):
-        return sonuc[1]
     _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    if not _sql_kurum_uyumlu_mu():
+        veri = supabase_veri_oku("yemek_receteleri", [])
+        return veri if isinstance(veri, list) else []
+
+    url, anahtar, basliklar_fn, session_fn, _, _ = _supabase_baglamini_al()
+    if url and anahtar:
+        try:
+            durum, sql_kayitlar = yemek_receteleri_sql_oku(url, basliklar_fn, session_fn)
+            if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
+                return sql_kayitlar
+        except Exception:
+            pass
     veri = supabase_veri_oku("yemek_receteleri", [])
     return veri if isinstance(veri, list) else []
 
 
-def yemek_receteleri_listesini_kaydet(veri):
-    liste = veri if isinstance(veri, list) else []
+def yemek_receteleri_listesini_kaydet(recete_listesi):
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("yemek_receteleri", recete_listesi, zorla=True)
+        return
     url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-
     if url and anahtar:
-        aktif_idler = {
-            str(k.get("id")).strip()
-            for k in liste
-            if isinstance(k, dict) and k.get("id")
-        }
         try:
-            mevcut_resp = session_fn().get(
-                f"{url}/rest/v1/yemek_receteleri",
-                headers=basliklar_fn(),
-                params={"select": "id"},
-                timeout=10,
-            )
-            if mevcut_resp.status_code == 200:
-                mevcut_idler = {
-                    str(r.get("id")).strip()
-                    for r in (mevcut_resp.json() or [])
-                    if r.get("id")
-                }
-                for sil_id in mevcut_idler - aktif_idler:
-                    session_fn().delete(
-                        f"{url}/rest/v1/yemek_receteleri",
-                        headers=basliklar_fn({"Prefer": "return=minimal"}),
-                        params={"id": f"eq.{sil_id}"},
-                        timeout=10,
-                    )
+            sql_ok, _ = yemek_receteleri_sql_kaydet(recete_listesi, url, basliklar_fn, session_fn)
+            if sql_ok:
+                supabase_veri_kaydet("yemek_receteleri", recete_listesi, zorla=True)
+                return
         except Exception:
             pass
-
-    for kayit in liste:
-        if isinstance(kayit, dict):
-            yemek_receteleri_sql_kaydet(recete=kayit)
-
-    if url and anahtar:
-        supabase_veri_kaydet("yemek_receteleri", liste, zorla=True)
+    supabase_veri_kaydet("yemek_receteleri", recete_listesi)
 
 
 def haftalik_menu_yukle():
-    url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
+    _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    if not _sql_kurum_uyumlu_mu():
+        veri = supabase_veri_oku("haftalik_menu", [])
+        return veri if isinstance(veri, list) else []
+
+    url, anahtar, basliklar_fn, session_fn, _, _ = _supabase_baglamini_al()
     if url and anahtar:
-        durum, sql_kayitlar = haftalik_menu_sql_oku(url, basliklar_fn, session_fn)
-        if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
-            return sql_kayitlar
+        try:
+            durum, sql_kayitlar = haftalik_menu_sql_oku(url, basliklar_fn, session_fn)
+            if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
+                return sql_kayitlar
+        except Exception:
+            pass
     veri = supabase_veri_oku("haftalik_menu", [])
     return veri if isinstance(veri, list) else []
 
 
-def haftalik_menu_kaydet(veri):
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
+def haftalik_menu_kaydet(menu_listesi):
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("haftalik_menu", menu_listesi, zorla=True)
         return
-    sql_ok, _ = haftalik_menu_sql_kaydet(veri, url, basliklar_fn, session_fn)
-    if sql_ok:
-        supabase_veri_kaydet("haftalik_menu", veri, zorla=True)
-    else:
-        supabase_veri_kaydet("haftalik_menu", veri)
+    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    if url and anahtar:
+        try:
+            sql_ok, _ = haftalik_menu_sql_kaydet(menu_listesi, url, basliklar_fn, session_fn)
+            if sql_ok:
+                supabase_veri_kaydet("haftalik_menu", menu_listesi, zorla=True)
+                return
+        except Exception:
+            pass
+    supabase_veri_kaydet("haftalik_menu", menu_listesi)
 
 
 def rota_teslimat_yukle():
-    url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
+    _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    if not _sql_kurum_uyumlu_mu():
+        veri = supabase_veri_oku("rota_teslimat", [])
+        return veri if isinstance(veri, list) else []
+
+    url, anahtar, basliklar_fn, session_fn, _, _ = _supabase_baglamini_al()
     if url and anahtar:
-        durum, sql_kayitlar = rota_teslimat_sql_oku(url, basliklar_fn, session_fn)
-        if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
-            return sql_kayitlar
+        try:
+            durum, sql_kayitlar = rota_teslimat_sql_oku(url, basliklar_fn, session_fn)
+            if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
+                return sql_kayitlar
+        except Exception:
+            pass
     veri = supabase_veri_oku("rota_teslimat", [])
     return veri if isinstance(veri, list) else []
 
 
-def rota_teslimat_kaydet(veri):
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
+def rota_teslimat_kaydet(rota_listesi):
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("rota_teslimat", rota_listesi, zorla=True)
         return
-    sql_ok, _ = rota_teslimat_sql_kaydet(veri, url, basliklar_fn, session_fn)
-    if sql_ok:
-        supabase_veri_kaydet("rota_teslimat", veri, zorla=True)
-    else:
-        supabase_veri_kaydet("rota_teslimat", veri)
+    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    if url and anahtar:
+        try:
+            sql_ok, _ = rota_teslimat_sql_kaydet(rota_listesi, url, basliklar_fn, session_fn)
+            if sql_ok:
+                supabase_veri_kaydet("rota_teslimat", rota_listesi, zorla=True)
+                return
+        except Exception:
+            pass
+    supabase_veri_kaydet("rota_teslimat", rota_listesi)
 
 
 def denetim_izi_yukle():
-    url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
+    _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    if not _sql_kurum_uyumlu_mu():
+        veri = supabase_veri_oku("denetim_izi", [])
+        return veri if isinstance(veri, list) else []
+
+    url, anahtar, basliklar_fn, session_fn, _, _ = _supabase_baglamini_al()
     if url and anahtar:
-        durum, sql_kayitlar = denetim_izi_sql_oku(url, basliklar_fn, session_fn)
-        if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
-            return sql_kayitlar
+        try:
+            durum, sql_kayitlar = denetim_izi_sql_oku(url, basliklar_fn, session_fn)
+            if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
+                return sql_kayitlar
+        except Exception:
+            pass
     veri = supabase_veri_oku("denetim_izi", [])
     return veri if isinstance(veri, list) else []
 
 
-def denetim_izi_kaydet(veri):
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
+def denetim_izi_kaydet(denetim_listesi):
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("denetim_izi", denetim_listesi, zorla=True)
         return
-    sql_ok, _ = denetim_izi_sql_kaydet(veri, url, basliklar_fn, session_fn)
-    if sql_ok:
-        supabase_veri_kaydet("denetim_izi", veri, zorla=True)
-    else:
-        supabase_veri_kaydet("denetim_izi", veri)
+    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    if url and anahtar:
+        try:
+            sql_ok, _ = denetim_izi_sql_kaydet(denetim_listesi, url, basliklar_fn, session_fn)
+            if sql_ok:
+                supabase_veri_kaydet("denetim_izi", denetim_listesi, zorla=True)
+                return
+        except Exception:
+            pass
+    supabase_veri_kaydet("denetim_izi", denetim_listesi)
 
 
 def denetim_kaydi_ekle(
-    mevcut_kayitlar,
-    modul,
-    islem,
-    kullanici="sistem",
+    liste_veya_kullanici=None,
+    kullanici=None,
     rol="",
+    modul="",
+    islem_turu="",
+    islem="",
     kayit_id="",
+    ozet="",
     onceki_veri=None,
     sonraki_veri=None,
-    maks_kayit=500,
+    liste=None,
+    yeni_id_fn=None,
+    zaman_fn=None,
+    **kwargs,
 ):
-    """Yeni bir denetim izi kaydı oluşturup listenin başına ekler."""
-    liste = list(mevcut_kayitlar) if isinstance(mevcut_kayitlar, list) else []
-    mevcut_id_sayisi = len(liste) + 1
-    yeni_satir = denetim_kaydini_satira_donustur(
-        {
-            "id": f"DNT-{mevcut_id_sayisi:05d}",
-            "kullanici": kullanici,
-            "rol": rol,
-            "modul": modul,
-            "islem": islem,
-            "kayit_id": kayit_id,
-            "onceki_veri": onceki_veri,
-            "sonraki_veri": sonraki_veri,
-        },
-        sira=mevcut_id_sayisi,
-    )
-    mevcut_idler = {str(k.get("id") or "") for k in liste if isinstance(k, dict)}
-    sayac = mevcut_id_sayisi
-    while yeni_satir["id"] in mevcut_idler:
-        sayac += 1
-        yeni_satir["id"] = f"DNT-{sayac:05d}"
+    liste_olarak_verildi = isinstance(liste_veya_kullanici, list) and liste is None
+    if liste_olarak_verildi:
+        hedef = liste_veya_kullanici
+        aktif_kullanici = kullanici if kullanici is not None else kwargs.get("kullanici_adi", "sistem")
+    else:
+        hedef = liste if isinstance(liste, list) else None
+        aktif_kullanici = liste_veya_kullanici if kullanici is None else kullanici
 
-    guncel = [yeni_satir] + liste
-    if maks_kayit and len(guncel) > maks_kayit:
-        guncel = guncel[:maks_kayit]
-    return guncel
+    if hedef is None:
+        hedef = st.session_state.get("denetim_izi")
+        if not isinstance(hedef, list):
+            hedef = []
+            if "denetim_izi" in st.session_state:
+                st.session_state["denetim_izi"] = hedef
+
+    efektif_islem = islem_turu or islem or kwargs.get("eylem") or ""
+
+    try:
+        zaman_str = zaman_fn() if callable(zaman_fn) else datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:
+        zaman_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    if callable(yeni_id_fn):
+        try:
+            denetim_id = yeni_id_fn("DNT")
+        except Exception:
+            denetim_id = _benzersiz_id("DNT")
+    else:
+        denetim_id = _benzersiz_id("DNT")
+
+    def _guvenli_json(val):
+        if val is None:
+            return None
+        try:
+            return json.loads(json.dumps(val, ensure_ascii=False, default=str))
+        except Exception:
+            return str(val)
+
+    kayit = {
+        "id": denetim_id,
+        "tarih_saat": str(zaman_str),
+        "kullanici": str(aktif_kullanici or "sistem"),
+        "rol": str(rol or ""),
+        "kurum_id": _aktif_kurum_kodu_veri(),
+        "modul": str(modul or ""),
+        "islem_turu": str(efektif_islem),
+        "islem": str(efektif_islem),
+        "kayit_id": str(kayit_id or ""),
+        "ozet": str(ozet or ""),
+        "onceki_veri": _guvenli_json(onceki_veri),
+        "sonraki_veri": _guvenli_json(sonraki_veri),
+    }
+    hedef.insert(0, kayit)
+    return hedef if liste_olarak_verildi else kayit
 
 
 def sabah_brifingi_yukle():
-    url, anahtar, basliklar_fn, session_fn, supabase_veri_oku, _ = _supabase_baglamini_al()
+    _, _, _, _, supabase_veri_oku, _ = _supabase_baglamini_al()
+    if not _sql_kurum_uyumlu_mu():
+        veri = supabase_veri_oku("sabah_brifingi_uyarilari", [])
+        return veri if isinstance(veri, list) else []
+
+    url, anahtar, basliklar_fn, session_fn, _, _ = _supabase_baglamini_al()
     if url and anahtar:
-        durum, sql_kayitlar = sabah_brifingi_sql_oku(url, basliklar_fn, session_fn)
-        if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
-            return sql_kayitlar
+        try:
+            durum, sql_kayitlar = sabah_brifingi_sql_oku(url, basliklar_fn, session_fn)
+            if durum == "ok" and isinstance(sql_kayitlar, list) and len(sql_kayitlar) > 0:
+                return sql_kayitlar
+        except Exception:
+            pass
     veri = supabase_veri_oku("sabah_brifingi_uyarilari", [])
     return veri if isinstance(veri, list) else []
 
 
-def sabah_brifingi_kaydet(veri):
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
+def sabah_brifingi_kaydet(uyari_listesi):
+    if not _sql_kurum_uyumlu_mu():
+        _kurum_izole_kaydet("sabah_brifingi_uyarilari", uyari_listesi, zorla=True)
         return
-    sql_ok, _ = sabah_brifingi_sql_kaydet(veri, url, basliklar_fn, session_fn)
-    if sql_ok:
-        supabase_veri_kaydet("sabah_brifingi_uyarilari", veri, zorla=True)
-    else:
-        supabase_veri_kaydet("sabah_brifingi_uyarilari", veri)
+    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    if url and anahtar:
+        try:
+            sql_ok, _ = sabah_brifingi_sql_kaydet(uyari_listesi, url, basliklar_fn, session_fn)
+            if sql_ok:
+                supabase_veri_kaydet("sabah_brifingi_uyarilari", uyari_listesi, zorla=True)
+                return
+        except Exception:
+            pass
+    supabase_veri_kaydet("sabah_brifingi_uyarilari", uyari_listesi)
 
 
 def sabah_brifingi_uyarisi_olustur(
-    mevcut_uyarilar,
-    baslik,
-    kategori="Genel",
-    onem_seviyesi="Orta",
-    detay="",
-    kaynak_id="",
-    tarih="",
-    guncelleyen="",
+    girisler=None,
+    kritik_seviyeler=None,
+    rota_teslimat=None,
+    arac_seferleri=None,
+    mevcut_uyarilar=None,
+    yeni_id_fn=None,
+    zaman_fn=None,
+    skt_esik_gun=3,
+    baslik=None,
+    kategori=None,
+    oncelik=None,
+    onem_seviyesi=None,
+    kaynak_ref=None,
+    kaynak_id=None,
+    detay=None,
+    tarih=None,
+    **kwargs,
 ):
-    """Yeni veya güncellenmiş sabah brifingi uyarısı üretir; aynı kaynak_id için tekrar üretmez."""
-    liste = list(mevcut_uyarilar) if isinstance(mevcut_uyarilar, list) else []
-    hedef_kaynak = str(kaynak_id or "").strip()
-    if hedef_kaynak:
-        for kayit in liste:
-            if isinstance(kayit, dict) and str(kayit.get("kaynak_id") or "").strip() == hedef_kaynak:
-                return liste
+    manuel_uyari_modu = isinstance(girisler, list) and any(
+        v is not None for v in (baslik, onem_seviyesi, kaynak_id, tarih, detay)
+    )
 
-    mevcut_idler = {str(k.get("id") or "").strip() for k in liste if isinstance(k, dict)}
-    sira = len(liste) + 1
-    yeni_id = f"BRF-{sira:04d}"
-    while yeni_id in mevcut_idler:
-        sira += 1
-        yeni_id = f"BRF-{sira:04d}"
+    try:
+        simdi_str = zaman_fn() if callable(zaman_fn) else datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:
+        simdi_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    bugun = datetime.date.today()
 
-    yeni_satir = sabah_uyarisini_satira_donustur(
-        {
-            "id": yeni_id,
-            "tarih": tarih,
-            "kategori": kategori,
-            "onem_seviyesi": onem_seviyesi,
-            "baslik": baslik,
-            "detay": detay,
-            "kaynak_id": hedef_kaynak,
+    def _yeni_id():
+        if callable(yeni_id_fn):
+            try:
+                return yeni_id_fn("BRF")
+            except Exception:
+                pass
+        return _benzersiz_id("BRF")
+
+    if manuel_uyari_modu:
+        hedef_liste = girisler
+        efektif_oncelik = onem_seviyesi or oncelik or "Orta"
+        efektif_ref = str(kaynak_id or kaynak_ref or "").strip()
+        efektif_kat = str(kategori or "Genel").strip()
+        efektif_tarih = str(tarih or simdi_str)
+
+        if efektif_ref:
+            for u in hedef_liste:
+                if not isinstance(u, dict):
+                    continue
+                if str(u.get("durum") or "Aktif") == "Okundu" or bool(u.get("okundu")):
+                    continue
+                mevcut_ref = str(u.get("kaynak_id") or u.get("kaynak_ref") or "").strip()
+                mevcut_kat = str(u.get("kategori") or "").strip()
+                if mevcut_ref == efektif_ref and (not efektif_kat or mevcut_kat == efektif_kat):
+                    return hedef_liste
+
+        yeni_uyari = {
+            "id": _yeni_id(),
+            "tarih": efektif_tarih,
+            "tarih_saat": efektif_tarih,
+            "oncelik": str(efektif_oncelik),
+            "onem_seviyesi": str(efektif_oncelik),
+            "kategori": efektif_kat,
+            "kaynak_ref": efektif_ref,
+            "kaynak_id": efektif_ref,
+            "baslik": str(baslik or ""),
+            "detay": str(detay or baslik or ""),
             "durum": "Aktif",
-            "guncelleyen": guncelleyen,
-        },
-        sira=sira,
-    )
-    return [yeni_satir] + liste
-# =========================================================================
-# STOK & MALİYET MUTABAKAT DENETLEYİCİSİ
-# =========================================================================
+            "okundu": False,
+            "okuyan": "",
+            "okunma_zamani": "",
+        }
+        hedef_liste.insert(0, yeni_uyari)
+        return hedef_liste
 
-def _mutabakat_fatura_alim_tutari(g: dict) -> float:
-    try:
-        if g.get("birim_fiyat") is not None:
-            return float(g.get("fiyat") or 0.0)
-        return float(g.get("fiyat") or 0.0) * float(g.get("miktar") or 0.0)
-    except (TypeError, ValueError):
-        return 0.0
+    giris_listesi = girisler if isinstance(girisler, list) else st.session_state.get("girisler", [])
+    kritik_sozluk = kritik_seviyeler if isinstance(kritik_seviyeler, dict) else st.session_state.get("kritik_seviyeler", {})
+    rota_listesi = rota_teslimat if isinstance(rota_teslimat, list) else st.session_state.get("rota_teslimat", [])
+    sefer_listesi = arac_seferleri if isinstance(arac_seferleri, list) else st.session_state.get("arac_seferleri", [])
+    mevcut_list = mevcut_uyarilar if isinstance(mevcut_uyarilar, list) else []
 
+    mevcut_anahtarlar = set()
+    for u in mevcut_list:
+        if isinstance(u, dict) and str(u.get("durum") or "Aktif") != "Okundu":
+            mevcut_anahtarlar.add(
+                (str(u.get("kategori") or ""), str(u.get("kaynak_ref") or ""))
+            )
 
-def _mutabakat_guncel_stok_tutari(g: dict) -> float:
-    try:
-        kalan = float(g.get("kalan") or 0.0)
-        if kalan <= 0:
-            return 0.0
-        if g.get("birim_fiyat") is not None:
-            birim_f = float(g.get("birim_fiyat") or 0.0)
-        else:
-            birim_f = float(g.get("fiyat") or 0.0)
-        return kalan * birim_f
-    except (TypeError, ValueError):
-        return 0.0
+    urun_kalan = {}
+    for g in giris_listesi:
+        if not isinstance(g, dict):
+            continue
+        ad = str(g.get("urun") or "").strip()
+        if not ad:
+            continue
+        try:
+            kalan = float(g.get("kalan", 0) or 0)
+        except (TypeError, ValueError):
+            kalan = 0.0
+        urun_kalan[ad] = round(urun_kalan.get(ad, 0.0) + max(0.0, kalan), 4)
 
+        skt_raw = str(g.get("skt") or g.get("son_tuketim") or "").strip()[:10]
+        if skt_raw and kalan > 0:
+            try:
+                skt_dt = datetime.datetime.strptime(skt_raw, "%Y-%m-%d").date()
+                kalan_gun = (skt_dt - bugun).days
+                if kalan_gun <= int(skt_esik_gun):
+                    ref = f"SKT:{ad}:{g.get('fatura_no') or g.get('id') or skt_raw}"
+                    if ("SKT", ref) not in mevcut_anahtarlar:
+                        durum_metni = "SKT GEÇTİ" if kalan_gun < 0 else f"{kalan_gun} gün kaldı"
+                        mevcut_list.insert(0, {
+                            "id": _yeni_id(),
+                            "tarih_saat": simdi_str,
+                            "oncelik": "Yüksek" if kalan_gun <= 1 else "Orta",
+                            "kategori": "SKT",
+                            "kaynak_ref": ref,
+                            "baslik": f"SKT Uyarısı: {ad} ({durum_metni})",
+                            "detay": f"Parti SKT: {skt_raw} | Kalan miktar: {kalan}",
+                            "durum": "Aktif",
+                            "okuyan": "",
+                            "okunma_zamani": "",
+                        })
+                        mevcut_anahtarlar.add(("SKT", ref))
+            except ValueError:
+                pass
 
-def stok_mutabakat_analizi_yap(
-    girisler: list,
-    kullanim_loglari: list,
-    yemek_uretim_arsivi: list,
-    silinen_urun_loglari: list | None = None,
-) -> dict:
-    """
-    Toplam Mal Alımı ile (Güncel Stok + Üretim + Fire + Toplu Sarfiyat) arasındaki
-    farkın hangi işlem türlerinden ve satırlardan kaynaklandığını hesaplar.
-    """
-    girisler = girisler or []
-    kullanim_loglari = kullanim_loglari or []
-    yemek_uretim_arsivi = yemek_uretim_arsivi or []
-    silinen_urun_loglari = silinen_urun_loglari or []
+    for ad, esik_val in (kritik_sozluk or {}).items():
+        ad_str = str(ad or "").strip()
+        if not ad_str:
+            continue
+        try:
+            esik = float(esik_val or 0)
+        except (TypeError, ValueError):
+            esik = 0.0
+        if esik > 0:
+            kalan_toplam = urun_kalan.get(ad_str, 0.0)
+            if kalan_toplam <= esik:
+                ref = f"KRITIK:{ad_str}"
+                if ("Kritik Stok", ref) not in mevcut_anahtarlar:
+                    mevcut_list.insert(0, {
+                        "id": _yeni_id(),
+                        "tarih_saat": simdi_str,
+                        "oncelik": "Yüksek" if kalan_toplam <= 0 else "Orta",
+                        "kategori": "Kritik Stok",
+                        "kaynak_ref": ref,
+                        "baslik": f"Kritik Stok: {ad_str} ({kalan_toplam} / Eşik: {esik})",
+                        "detay": f"Mevcut toplam stok ({kalan_toplam}) kritik eşik ({esik}) altında.",
+                        "durum": "Aktif",
+                        "okuyan": "",
+                        "okunma_zamani": "",
+                    })
+                    mevcut_anahtarlar.add(("Kritik Stok", ref))
 
-    toplam_alim = sum(_mutabakat_fatura_alim_tutari(g) for g in girisler)
-    guncel_stok = sum(_mutabakat_guncel_stok_tutari(g) for g in girisler)
+    bekleyen_hane = 0
+    for r in rota_listesi:
+        if isinstance(r, dict) and str(r.get("teslim_durumu") or "") == "Bekliyor":
+            bekleyen_hane += 1
+    if bekleyen_hane > 0:
+        ref = f"ROTA:{bugun.strftime('%Y-%m-%d')}"
+        if ("Dağıtım", ref) not in mevcut_anahtarlar:
+            mevcut_list.insert(0, {
+                "id": _yeni_id(),
+                "tarih_saat": simdi_str,
+                "oncelik": "Orta",
+                "kategori": "Dağıtım",
+                "kaynak_ref": ref,
+                "baslik": f"Bekleyen Rota Teslimatı: {bekleyen_hane} hane",
+                "detay": f"Teslimat teyidi bekleyen {bekleyen_hane} hane kaydı bulunuyor.",
+                "durum": "Aktif",
+                "okuyan": "",
+                "okunma_zamani": "",
+            })
+            mevcut_anahtarlar.add(("Dağıtım", ref))
 
-    # 1. Günlük Yemek Üretimi Arşivi
-    uretim_toplam = 0.0
-    for u in yemek_uretim_arsivi:
-        maliyet = float(u.get("toplam_maliyet") or 0.0)
-        if maliyet == 0.0 and u.get("malzemeler"):
-            maliyet = sum(float(m.get("tutar") or 0.0) for m in u.get("malzemeler", []))
-        uretim_toplam += maliyet
+    aktif_sefer = 0
+    for s in sefer_listesi:
+        if isinstance(s, dict) and str(s.get("durum") or "") == "Devam Ediyor":
+            aktif_sefer += 1
+    if aktif_sefer > 0:
+        ref = f"SEFER:{bugun.strftime('%Y-%m-%d')}"
+        if ("Sefer", ref) not in mevcut_anahtarlar:
+            mevcut_list.insert(0, {
+                "id": _yeni_id(),
+                "tarih_saat": simdi_str,
+                "oncelik": "Düşük",
+                "kategori": "Sefer",
+                "kaynak_ref": ref,
+                "baslik": f"Devam Eden Araç Seferi: {aktif_sefer} sefer",
+                "detay": f"Şu anda sahada tamamlanmamış {aktif_sefer} sıcak yemek dağıtım seferi var.",
+                "durum": "Aktif",
+                "okuyan": "",
+                "okunma_zamani": "",
+            })
+            mevcut_anahtarlar.add(("Sefer", ref))
 
-    # 2. Kullanım Loglarını Türlerine Göre Ayır
-    fire_toplam = 0.0
-    toplu_sarfiyat_toplam = 0.0
-    gunluk_kullanim_log_toplam = 0.0
-    qr_ve_diger_kayitlar = []
-    iade_kayitlari = []
+    return mevcut_list
 
-    for l in kullanim_loglari:
-        tur = str(l.get("tur") or "").strip()
-        tur_kucuk = tur.lower()
-        tutar = float(l.get("tutar") or 0.0)
+def stok_mutabakat_paneli_goster(st_mod=None, tablo_goster_fn=None):
+    ui = st_mod or st
+    girisler = ui.session_state.get("girisler", [])
+    loglar = ui.session_state.get("kullanim_loglari", [])
 
-        if tur == "Fire/Zayiat":
-            fire_toplam += tutar
-        elif "Toplu Sarfiyat" in tur:
-            toplu_sarfiyat_toplam += tutar
-        elif tur_kucuk.startswith("günlük kullanım"):
-            gunluk_kullanim_log_toplam += tutar
-        elif tur_kucuk in {
-            "iade", "i̇ade", "iade edilen",
-            "ürün iadesi", "urun iadesi",
-            "tedarikçi iadesi", "tedarikci iadesi",
-        }:
-            iade_kayitlari.append(l)
-        else:
-            qr_ve_diger_kayitlar.append(l)
+    if not isinstance(girisler, list):
+        girisler = []
+    if not isinstance(loglar, list):
+        loglar = []
 
-    iade_toplam = sum(float(x.get("tutar") or 0.0) for x in iade_kayitlari)
-    qr_ve_diger_toplam = sum(float(x.get("tutar") or 0.0) for x in qr_ve_diger_kayitlar)
-
-    # 3. Silinen Ürün Logları
-    silinen_toplam = 0.0
-    for s in silinen_urun_loglari:
-        silinen_toplam += float(s.get("tutar") or s.get("silinen_tutar") or 0.0)
-
-    # 4. Günlük Üretim Arşivi ile Günlük Kullanım Logları Arasındaki Sapma
-    uretim_arsiv_log_farki = gunluk_kullanim_log_toplam - uretim_toplam
-
-    # 5. Fatura Satır İçi Tutar Tutarsızlıkları (miktar * birim_fiyat != fiyat)
-    fatura_sapmalari = []
-    fatura_sapma_toplam = 0.0
+    urun_giris_kalan = {}
     for g in girisler:
-        if g.get("birim_fiyat") is not None:
-            beklenen = round(float(g.get("miktar") or 0.0) * float(g.get("birim_fiyat") or 0.0), 2)
-            kayitli = round(float(g.get("fiyat") or 0.0), 2)
-            fark = round(kayitli - beklenen, 2)
-            if abs(fark) >= 0.01:
-                fatura_sapma_toplam += fark
-                fatura_sapmalari.append({
-                    "ID": g.get("id", "-"),
-                    "Fatura No": g.get("fatura_no", "-"),
-                    "Ürün": g.get("urun", "-"),
-                    "Kayıtlı Tutar": kayitli,
-                    "Hesaplanan (Miktar×Birim)": beklenen,
-                    "Fark": fark,
-                })
+        if not isinstance(g, dict):
+            continue
+        ad = str(g.get("urun") or "").strip()
+        if not ad:
+            continue
+        try:
+            kalan = float(g.get("kalan", 0) or 0)
+        except (TypeError, ValueError):
+            kalan = 0.0
+        urun_giris_kalan[ad] = round(urun_giris_kalan.get(ad, 0.0) + max(0.0, kalan), 4)
 
-    dort_kalem_toplam = guncel_stok + uretim_toplam + fire_toplam + toplu_sarfiyat_toplam
-    aciklanmayan_fark = round(toplam_alim - dort_kalem_toplam, 2)
-    aciklanan_alt_kalemler = round(
-        iade_toplam + qr_ve_diger_toplam + silinen_toplam + uretim_arsiv_log_farki + fatura_sapma_toplam,
-        2,
-    )
-    kalan_izsiz_fark = round(aciklanmayan_fark - aciklanan_alt_kalemler, 2)
+    urun_log_cikis = {}
+    for l in loglar:
+        if not isinstance(l, dict):
+            continue
+        ad = str(l.get("urun") or "").strip()
+        if not ad:
+            continue
+        try:
+            miktar = float(l.get("miktar", 0) or 0)
+        except (TypeError, ValueError):
+            miktar = 0.0
+        urun_log_cikis[ad] = round(urun_log_cikis.get(ad, 0.0) + max(0.0, miktar), 4)
 
-    return {
-        "toplam_alim": round(toplam_alim, 2),
-        "guncel_stok": round(guncel_stok, 2),
-        "uretim_toplam": round(uretim_toplam, 2),
-        "fire_toplam": round(fire_toplam, 2),
-        "toplu_sarfiyat_toplam": round(toplu_sarfiyat_toplam, 2),
-        "aciklanmayan_fark": aciklanmayan_fark,
-        "alt_kalemler": {
-            "QR Sarfiyat ve Diğer Loglar": round(qr_ve_diger_toplam, 2),
-            "Tedarikçi İadeleri": round(iade_toplam, 2),
-            "Silinen Ürün Kayıtları": round(silinen_toplam, 2),
-            "Üretim Arşivi ↔ Log Farkı": round(uretim_arsiv_log_farki, 2),
-            "Fatura Satır Tutarsızlıkları": round(fatura_sapma_toplam, 2),
-        },
-        "kalan_izsiz_fark": kalan_izsiz_fark,
-        "detay_qr_diger": qr_ve_diger_kayitlar,
-        "detay_iadeler": iade_kayitlari,
-        "detay_fatura_sapmalari": fatura_sapmalari,
-    }
+    tum_urunler = sorted(set(urun_giris_kalan.keys()) | set(urun_log_cikis.keys()))
+    satirlar = []
+    for ad in tum_urunler:
+        kalan_val = urun_giris_kalan.get(ad, 0.0)
+        cikis_val = urun_log_cikis.get(ad, 0.0)
+        satirlar.append({
+            "Ürün": ad,
+            "Parti Kalan Toplam": f"{kalan_val:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."),
+            "Log Çıkış Toplam": f"{cikis_val:,.2f}".replace(",", "X").replace(".", ",").replace("X", "."),
+        })
 
+    ui.subheader("🔍 Stok ve Kullanım Logu Mutabakat Özeti")
+    if not satirlar:
+        ui.info("Mutabakat için henüz stok veya kullanım logu kaydı bulunmuyor.")
+        return
 
-def stok_mutabakat_paneli_goster(st, ozel_html_tablo_goster):
-    """Streamlit ekranında fark dökümünü tablo halinde gösterir."""
-    sonuc = stok_mutabakat_analizi_yap(
-        st.session_state.get("girisler", []),
-        st.session_state.get("kullanim_loglari", []),
-        st.session_state.get("yemek_uretim_arsivi", []),
-        st.session_state.get("silinen_urun_loglari", []),
-    )
-
-    st.markdown("### 🧮 Stok & Maliyet Mutabakat Analizi")
-    ozet_satirlar = [
-        {"Kalem": "Toplam Mal Alımı", "Tutar": f"{sonuc['toplam_alim']:,.2f} ₺"},
-        {"Kalem": "(-) Güncel Stok Değeri", "Tutar": f"{sonuc['guncel_stok']:,.2f} ₺"},
-        {"Kalem": "(-) Günlük Yemek Üretimi", "Tutar": f"{sonuc['uretim_toplam']:,.2f} ₺"},
-        {"Kalem": "(-) Fire / Zayiat", "Tutar": f"{sonuc['fire_toplam']:,.2f} ₺"},
-        {"Kalem": "(-) Toplu Stok Düşümü", "Tutar": f"{sonuc['toplu_sarfiyat_toplam']:,.2f} ₺"},
-        {"Kalem": "= İncelenen Fark", "Tutar": f"{sonuc['aciklanmayan_fark']:,.2f} ₺"},
-    ]
-    for ad, deger in sonuc["alt_kalemler"].items():
-        ozet_satirlar.append({"Kalem": f"↳ {ad}", "Tutar": f"{deger:,.2f} ₺"})
-    ozet_satirlar.append(
-        {"Kalem": "⚠️ Kayıtsız / Manuel Stok Düzeltme Farkı", "Tutar": f"{sonuc['kalan_izsiz_fark']:,.2f} ₺"}
-    )
-    ozel_html_tablo_goster(ozet_satirlar)
-
-    if sonuc["detay_qr_diger"]:
-        with st.expander(f"📋 QR Sarfiyat & Diğer Log Kayıtları ({len(sonuc['detay_qr_diger'])} adet)"):
-            ozel_html_tablo_goster([
-                {
-                    "Tarih": k.get("tarih", "-"),
-                    "Tür": k.get("tur", "-"),
-                    "Ürün": k.get("urun", "-"),
-                    "Miktar": k.get("miktar", 0),
-                    "Tutar": f"{float(k.get('tutar') or 0):,.2f} ₺",
-                    "İşlemi Yapan": k.get("islem_yapan", "-"),
-                }
-                for k in sonuc["detay_qr_diger"]
-            ])
-
-    if sonuc["detay_fatura_sapmalari"]:
-        with st.expander(f"⚠️ Fatura Satır Tutarsızlıkları ({len(sonuc['detay_fatura_sapmalari'])} adet)"):
-            ozel_html_tablo_goster(sonuc["detay_fatura_sapmalari"])
+    if callable(tablo_goster_fn):
+        tablo_goster_fn(satirlar)
+    else:
+        ui.dataframe(satirlar, use_container_width=True, hide_index=True)
