@@ -1,6 +1,5 @@
 # src/lisans_ui.py
 import datetime
-import secrets
 from typing import Any, Dict, List
 import streamlit as st
 
@@ -19,29 +18,10 @@ from src.lisans_yonetimi import (
     kurum_kodu_temizle,
     lisans_durumu_degerlendir,
 )
-
-try:
-    from src.demo_ortami import (
-        demo_talepleri_getir as _demo_talepleri_getir,
-        demo_kodu_olustur_ve_gonder as _demo_kodu_olustur_ve_gonder,
-    )
-except Exception:
-    _demo_talepleri_getir = None
-    _demo_kodu_olustur_ve_gonder = None
-
-try:
-    from src.supabase_db import (
-        _supabase_ham_oku as _supa_ham_oku_demo,
-        _atomik_dict_guncelle as _supa_atomik_demo,
-    )
-except Exception:
-    _supa_ham_oku_demo = None
-    _supa_atomik_demo = None
-
-try:
-    from src.sistem_yardimcilari import _smtp_gonder_senkron as _smtp_gonder_demo
-except Exception:
-    _smtp_gonder_demo = None
+from src.demo_ortami import (
+    demo_erisim_kodu_tanimla,
+    demo_talepleri_ve_kodlari_getir,
+)
 
 
 def _tl_bicimlendir(tutar: Any) -> str:
@@ -62,87 +42,6 @@ def _paket_secenek_listesi(paket_tanimlari: Dict[str, Dict[str, Any]]) -> List[s
     oncelik = ["Baslangic", "Profesyonel", "Kurumsal"]
     kalan = [k for k in paket_tanimlari.keys() if k not in oncelik]
     return oncelik + kalan
-
-
-def _demo_taleplerini_yukle() -> List[Dict[str, Any]]:
-    if callable(_demo_talepleri_getir):
-        try:
-            res = _demo_talepleri_getir()
-            if isinstance(res, list):
-                return res
-        except Exception:
-            pass
-    if callable(_supa_ham_oku_demo):
-        try:
-            durum, veri = _supa_ham_oku_demo("demo_talepleri")
-            if durum == "ok" and isinstance(veri, list):
-                return veri
-            if durum == "ok" and isinstance(veri, dict):
-                return list(veri.values())
-        except Exception:
-            pass
-    return list(st.session_state.get("_demo_talepleri_yerel", []))
-
-
-def _demo_kodu_uret_ve_mail_gonder(
-    talep: Dict[str, Any],
-    gecerlilik_gun: int = 14,
-) -> tuple[bool, str, str]:
-    """Talep için demo erişim kodu üretir, kaydeder ve bilgilendirme e-postası gönderir."""
-    if callable(_demo_kodu_olustur_ve_gonder):
-        try:
-            sonuc = _demo_kodu_olustur_ve_gonder(talep, gecerlilik_gun=gecerlilik_gun)
-            if isinstance(sonuc, tuple) and len(sonuc) >= 3:
-                return bool(sonuc[0]), str(sonuc[1]), str(sonuc[2])
-            if isinstance(sonuc, tuple) and len(sonuc) == 2:
-                return bool(sonuc[0]), str(sonuc[1]), ""
-        except Exception as exc:
-            return False, f"Demo kodu üretilemedi: {exc}", ""
-
-    kod = f"DEMO-{secrets.token_hex(3).upper()}"
-    bitis_tarihi = (
-        datetime.date.today() + datetime.timedelta(days=max(1, int(gecerlilik_gun)))
-    ).isoformat()
-    eposta = str(talep.get("eposta") or talep.get("e_posta") or talep.get("mail") or "").strip()
-    kurum_adi = str(talep.get("kurum_adi") or talep.get("kurum") or "Kurum").strip()
-    ad_soyad = str(talep.get("ad_soyad") or talep.get("ad") or "Yetkili").strip()
-
-    if callable(_supa_atomik_demo):
-        try:
-            def _ekle_kod(kod_map: Dict[str, Any]) -> Dict[str, Any]:
-                guncel = dict(kod_map) if isinstance(kod_map, dict) else {}
-                guncel[kod] = {
-                    "kod": kod,
-                    "kurum_adi": kurum_adi,
-                    "ad_soyad": ad_soyad,
-                    "eposta": eposta,
-                    "bitis_tarihi": bitis_tarihi,
-                    "aktif": True,
-                    "olusturma_tarihi": datetime.date.today().isoformat(),
-                }
-                return guncel
-
-            _supa_atomik_demo("demo_erisim_kodlari", _ekle_kod)
-        except Exception:
-            pass
-
-    mail_durumu = "SMTP ayarlı değil; kod üretildi."
-    if eposta and callable(_smtp_gonder_demo):
-        konu = f"sefaasevi Canlı Demo Erişim Kodunuz ({kod})"
-        icerik = (
-            f"Sayın {ad_soyad},\n\n"
-            f"{kurum_adi} için demo erişim talebiniz onaylanmıştır.\n"
-            f"Demo Erişim Kodunuz: {kod}\n"
-            f"Geçerlilik Tarihi: {bitis_tarihi}\n\n"
-            f"Giriş ekranındaki 'Demo Kodu ile Giriş' alanından bu kodu kullanarak canlı demo ortamını başlatabilirsiniz.\n"
-        )
-        try:
-            g_ok, g_msg = _smtp_gonder_demo(eposta, konu, icerik)
-            mail_durumu = "E-posta gönderildi." if g_ok else f"E-posta gönderilemedi ({g_msg})."
-        except Exception as exc:
-            mail_durumu = f"E-posta gönderilemedi ({exc})."
-
-    return True, f"Demo kodu üretildi ({kod}). {mail_durumu}", kod
 
 
 def super_admin_lisans_paneli_goster() -> None:
@@ -195,7 +94,7 @@ def super_admin_lisans_paneli_goster() -> None:
             "📋 Lisanslar & Süre Yönetimi",
             "🏢 Kurum Rehberi",
             "💳 Paket & Fiyat Ayarları",
-            "📩 Demo Talepleri & Kod Onayı",
+            "📩 Demo Talepleri & Kodları",
         ]
     )
 
@@ -486,80 +385,90 @@ def super_admin_lisans_paneli_goster() -> None:
                 st.error(p_mesaj)
 
     # ------------------------------------------------------------------
-    # SEKME 5: DEMO TALEPLERİ & OTOMATİK KOD / MAİL ONAYI
+    # SEKME 5: DEMO TALEPLERİ & KODLARI
     # ------------------------------------------------------------------
     with sekme5:
-        st.subheader("Gelen Demo Talepleri, Otomatik Demo Kodu ve E-Posta Gönderimi")
+        st.subheader("Gelen Demo Talepleri ve Tanımlı Demo Erişim Kodları")
         st.caption(
-            "Giriş ekranından iletilen demo taleplerini inceleyin, onayladığınızda otomatik "
-            "demo erişim kodu üretin ve talep sahibine e-posta ile gönderin."
+            "Giriş ekranından gelen demo taleplerini inceleyin, onayladığınızda otomatik "
+            "demo kodu üretip talep sahibine e-posta ile gönderin."
         )
 
-        demo_talepleri = _demo_taleplerini_yukle()
-        if demo_talepleri:
-            st.dataframe(demo_talepleri, use_container_width=True, hide_index=True)
+        demo_verisi = demo_talepleri_ve_kodlari_getir()
+        talepler = list(demo_verisi.get("talepler") or [])
+        kodlar = list(demo_verisi.get("kodlar") or [])
 
-            talep_secenekleri = {
-                f"{t.get('kurum_adi') or t.get('kurum') or 'Kurum'} · "
-                f"{t.get('ad_soyad') or t.get('ad') or 'Yetkili'} "
-                f"({t.get('eposta') or t.get('e_posta') or t.get('mail') or '-'})": t
-                for t in demo_talepleri
+        if talepler:
+            st.markdown("#### Gelen Demo Talepleri")
+            st.dataframe(talepler, use_container_width=True, hide_index=True)
+
+            talep_map = {
+                f"{t.get('id', '')} · {t.get('kurum_adi', 'Kurum')} · "
+                f"{t.get('ad_soyad', 'Yetkili')} ({t.get('eposta', '-')}) "
+                f"[{t.get('durum', 'Bekliyor')}]": t
+                for t in talepler
             }
             secili_talep_etiket = st.selectbox(
-                "Onaylanacak Demo Talebi",
-                options=list(talep_secenekleri.keys()),
-                key="demo_onay_talep_sec",
+                "Onaylanacak Talep",
+                options=list(talep_map.keys()),
+                key="demo_talep_sec_box",
             )
-            secili_talep = talep_secenekleri[secili_talep_etiket]
-            demo_gecerlilik_gun = st.number_input(
-                "Demo Kodu Geçerlilik Süresi (Gün)",
+            secili_talep = talep_map[secili_talep_etiket]
+            gecerlilik_gun = st.number_input(
+                "Demo Erişim Kodu Geçerlilik Süresi (Gün)",
                 min_value=1,
                 max_value=90,
-                value=14,
+                value=3,
                 step=1,
-                key="demo_kodu_gun_inp",
+                key="demo_talep_gun_inp",
             )
             if st.button("✅ Talebi Onayla, Demo Kodu Üret ve Mail Gönder", use_container_width=True):
-                d_ok, d_msg, d_kod = _demo_kodu_uret_ve_mail_gonder(
-                    secili_talep,
-                    gecerlilik_gun=int(demo_gecerlilik_gun),
+                ok, msg, uretilen_kod = demo_erisim_kodu_tanimla(
+                    kurum_adi=str(secili_talep.get("kurum_adi") or ""),
+                    yetkili_eposta=str(secili_talep.get("eposta") or ""),
+                    gecerlilik_gun=int(gecerlilik_gun),
+                    talep_id=str(secili_talep.get("id") or ""),
                 )
-                if d_ok:
-                    st.success(f"✅ {d_msg}")
-                    if d_kod:
-                        st.code(d_kod, language="text")
+                if ok:
+                    st.success(f"✅ {msg}")
+                    if uretilen_kod:
+                        st.code(uretilen_kod, language="text")
+                    st.rerun()
                 else:
-                    st.error(d_msg)
+                    st.error(msg)
         else:
-            st.info("Henüz kayıtlı demo talebi bulunmuyor. İsterseniz aşağıdan doğrudan demo kodu üretip e-posta gönderebilirsiniz.")
+            st.info("Henüz kayıtlı demo talebi bulunmuyor.")
 
         st.markdown("---")
-        st.markdown("#### Hızlı Demo Kodu Üret ve E-Posta Gönder")
-        with st.form("hizli_demo_kod_mail_formu"):
-            hd1, hd2 = st.columns(2)
-            with hd1:
-                h_kurum = st.text_input("Kurum Adı *", placeholder="Örn: Palandöken Aşevi")
-                h_ad = st.text_input("Yetkili Ad Soyad *", placeholder="Örn: Ahmet Yılmaz")
-            with hd2:
-                h_mail = st.text_input("Yetkili E-Posta *", placeholder="Örn: yetkili@kurum.org.tr")
-                h_gun = st.number_input("Geçerlilik Süresi (Gün)", min_value=1, max_value=90, value=14, step=1)
-            h_gonder = st.form_submit_button("📨 Demo Kodu Üret ve Mail Gönder", use_container_width=True)
+        st.markdown("#### Yeni Demo Erişim Kodu Tanımla ve Gönder")
+        with st.form("manuel_demo_kod_formu"):
+            mc1, mc2, mc3 = st.columns(3)
+            with mc1:
+                m_kurum = st.text_input("Kurum Adı *", placeholder="Örn: Palandöken Aşevi")
+            with mc2:
+                m_eposta = st.text_input("Yetkili E-Posta *", placeholder="Örn: yetkili@kurum.org.tr")
+            with mc3:
+                m_gun = st.number_input("Geçerlilik Süresi (Gün)", min_value=1, max_value=90, value=3, step=1)
+            m_btn = st.form_submit_button("🔑 Demo Kodu Üret ve E-Posta Gönder", use_container_width=True)
 
-        if h_gonder:
-            if not h_kurum.strip() or not h_mail.strip():
-                st.warning("Lütfen kurum adını ve yetkili e-posta adresini girin.")
+        if m_btn:
+            if not m_kurum.strip():
+                st.warning("Lütfen kurum adını girin.")
             else:
-                h_ok, h_msg, h_kod = _demo_kodu_uret_ve_mail_gonder(
-                    {
-                        "kurum_adi": h_kurum.strip(),
-                        "ad_soyad": h_ad.strip() or "Yetkili",
-                        "eposta": h_mail.strip(),
-                    },
-                    gecerlilik_gun=int(h_gun),
+                m_ok, m_msg, m_kod = demo_erisim_kodu_tanimla(
+                    kurum_adi=m_kurum.strip(),
+                    yetkili_eposta=m_eposta.strip(),
+                    gecerlilik_gun=int(m_gun),
                 )
-                if h_ok:
-                    st.success(f"✅ {h_msg}")
-                    if h_kod:
-                        st.code(h_kod, language="text")
+                if m_ok:
+                    st.success(f"✅ {m_msg}")
+                    if m_kod:
+                        st.code(m_kod, language="text")
+                    st.rerun()
                 else:
-                    st.error(h_msg)
+                    st.error(m_msg)
+
+        if kodlar:
+            st.markdown("---")
+            st.markdown("#### Üretilmiş Demo Erişim Kodları")
+            st.dataframe(kodlar, use_container_width=True, hide_index=True)
