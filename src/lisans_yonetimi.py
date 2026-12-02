@@ -54,8 +54,18 @@ def _imza_hesapla(veri_metni: str, gizli_anahtar: str = VARSAYILAN_IMZA_ANAHTARI
 
 def kurum_kodu_temizle(kurum_id: str) -> str:
     """Kurum kodunu güvenli, küçük harfli tireli formata dönüştürür."""
-    temiz = re.sub(r"[^a-zA-Z0-9-]+", "-", str(kurum_id or "").strip().lower()).strip("-")
+    ham = str(kurum_id or "").strip().lower()
+    tr_harita = str.maketrans("çğıöşü", "cgiosu")
+    donusmus = ham.translate(tr_harita)
+    temiz = re.sub(r"[^a-z0-9-]+", "-", donusmus).strip("-")
+    temiz = re.sub(r"-{2,}", "-", temiz)
     return temiz or "genel-kurum"
+
+
+def demo_kodu_mu(kod: str) -> bool:
+    """Girilen kodun DEMO-XXXXXX formatında bir demo erişim kodu olup olmadığını kontrol eder."""
+    temiz = str(kod or "").strip().upper()
+    return bool(re.fullmatch(r"DEMO-[A-Z0-9_-]{3,24}", temiz))
 
 
 def lisans_anahtari_uret(

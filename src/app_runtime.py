@@ -61,7 +61,8 @@ from src.kullanici_yonetimi import (
     eski_izinleri_tasi,
     misafir_yasaklar_varsayilan, misafir_maskeler_varsayilan,
     varsayilan_misafir_kaydi, varsayilan_kullanicilar_olustur,
-    kullanıcıları_yukle, kullanıcıları_kaydet
+    kullanıcıları_yukle, kullanıcıları_kaydet,
+    kurum_kullanicilarini_getir, kurum_kullanicilari_kaydet
 )
 from src.lisans_db import kurum_kaydi_getir
 from src.veri_yonetimi import (
@@ -153,14 +154,33 @@ APP_VERSION = "v2.1.0"
 LAST_UPDATE = "Aralık 2026"
 
 
+# =========================================================================
+# KURUM İZOLASYONU, ROL VE OTURUM YARDIMCILARI
+# =========================================================================
+def _kurum_kodu_normalize(kurum_id: str | None) -> str:
+    deger = str(kurum_id or "").strip().lower()
+    return deger or "aziziye-asevi"
+
+
+def _normal_rol(rol_degeri: str | None) -> str:
+    r = str(rol_degeri or "").strip().lower()
+    if r in {"admin", "yonetici", "yönetim", "kurum_yonetici", "super_admin", "süper admin"}:
+        return "admin"
+    return r or "personel"
+
+
 def _aktif_kurum_kodu() -> str:
     meta = st.session_state.get("kullanici_meta")
     if isinstance(meta, dict) and meta.get("kurum_id"):
-        return str(meta["kurum_id"]).strip().lower()
+        return _kurum_kodu_normalize(meta["kurum_id"])
+    for anahtar in ("aktif_kurum_id", "aktif_kurum_kodu", "secili_kurum_kodu"):
+        if st.session_state.get(anahtar):
+            return _kurum_kodu_normalize(st.session_state[anahtar])
     qp_kurum = str(st.query_params.get("kurum", "")).strip().lower()
     if qp_kurum:
-        return qp_kurum
-    return str(st.session_state.get("aktif_kurum_id") or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+        return _kurum_kodu_normalize(qp_kurum)
+    return "aziziye-asevi"
+
 
 def _izole_kayit_id(kayit_id: str) -> str:
     kid = str(kayit_id or "").strip()
@@ -183,6 +203,59 @@ def _kurum_veri_state_anahtarlarini_temizle() -> None:
     }
     for anahtar in temizlenecekler:
         st.session_state.pop(anahtar, None)
+
+
+def _kurum_icin_kullanicilari_getir(kurum_id: str | None) -> dict:
+    kid = _kurum_kodu_normalize(kurum_id)
+    try:
+        k_list = kurum_kullanicilarini_getir(kid)
+        if isinstance(k_list, dict) and k_list:
+            return k_list
+    except Exception:
+        pass
+    if kid == "aziziye-asevi":
+        try:
+            k_varsayilan = kullanıcıları_yukle()
+            if isinstance(k_varsayilan, dict) and k_varsayilan:
+                return k_varsayilan
+        except Exception:
+            pass
+    mevcut = st.session_state.get("kullanicilar")
+    return mevcut if isinstance(mevcut, dict) else {}
+
+
+def _yetki_bayraklarini_hesapla() -> dict:
+    oturum_acik = bool(st.session_state.get("oturum_aktif", False))
+    aktif_k = str(st.session_state.get("aktif_kullanici") or "").strip().lower()
+    aktif_kb = st.session_state.get("aktif_kullanici_bilgi")
+    if not isinstance(aktif_kb, dict) or not aktif_kb:
+        aktif_kb = (st.session_state.get("kullanicilar") or {}).get(
+            st.session_state.get("aktif_kullanici", ""), {}
+        )
+    if not isinstance(aktif_kb, dict):
+        aktif_kb = {}
+
+    rol_norm = _normal_rol(aktif_kb.get("rol") or aktif_kb.get("tip"))
+    kurum_norm = _aktif_kurum_kodu()
+    is_admin_rol = oturum_acik and aktif_k != "misafir" and (
+        rol_norm == "admin" or aktif_k == "admin"
+    )
+    saas_super_admin = (
+        oturum_acik
+        and aktif_k == "admin"
+        and kurum_norm == "aziziye-asevi"
+        and rol_norm == "admin"
+    )
+    kurum_admin_modu = is_admin_rol
+    yonetici_modu = is_admin_rol or saas_super_admin
+    return {
+        "rol_norm": rol_norm,
+        "kurum_norm": kurum_norm,
+        "is_admin_rol": is_admin_rol,
+        "saas_super_admin": saas_super_admin,
+        "kurum_admin_modu": kurum_admin_modu,
+        "yonetici_modu": yonetici_modu,
+    }
 
 
 from src.rapor_icerik import (
@@ -315,10 +388,14 @@ def _veritabani_hatasi_dur(mesaj):
     st.stop()
 
 
-def supabase_veri_oku(kayit_id, varsayilan_deger, kritik=True):
+def supabase_veri_oku(kayit_id, varsayilan_deger, kritik=True, kurum_id=None):
     if not SUPABASE_URL or not SUPABASE_KEY:
         return varsayilan_deger
-    hedef_id = _izole_kayit_id(kayit_id)
+    if kurum_id:
+        kid = _kurum_kodu_normalize(kurum_id)
+        hedef_id = kayit_id if kid == "aziziye-asevi" else f"{kid}__{kayit_id}"
+    else:
+        hedef_id = _izole_kayit_id(kayit_id)
     if kayit_id in ONBELLEKSIZ_ANAHTARLAR or hedef_id != kayit_id:
         durum, veri = _supabase_ham_oku(hedef_id)
     else:
@@ -439,44 +516,71 @@ def yedek_geri_yukle(paket):
 
 
 def oturumu_baslat(kullanici_adi, kurum_id=None):
-    _k_bilgi = st.session_state.kullanicilar.get(kullanici_adi, {})
-    _etkin_kurum = str(
+    k_adi = str(kullanici_adi or "").strip()
+    _etkin_kurum = _kurum_kodu_normalize(
         kurum_id
-        or _k_bilgi.get("kurum_id")
         or st.session_state.get("aktif_kurum_id")
+        or st.session_state.get("aktif_kurum_kodu")
         or "aziziye-asevi"
-    ).strip().lower() or "aziziye-asevi"
+    )
+
+    k_sozlugu = _kurum_icin_kullanicilari_getir(_etkin_kurum)
+    if k_adi not in k_sozlugu and isinstance(k_sozlugu, dict):
+        eslesen = next((k for k in k_sozlugu.keys() if str(k).strip().lower() == k_adi.lower()), None)
+        if eslesen:
+            k_adi = eslesen
+
+    _k_bilgi = k_sozlugu.get(k_adi, {}) if isinstance(k_sozlugu, dict) else {}
+    if not isinstance(_k_bilgi, dict):
+        _k_bilgi = {}
+
+    rol_norm = _normal_rol(
+        _k_bilgi.get("rol")
+        or _k_bilgi.get("tip")
+        or ("admin" if k_adi.lower() == "admin" else "kullanici")
+    )
+    _k_bilgi = {**_k_bilgi, "rol": rol_norm, "kurum_id": _etkin_kurum}
+    if isinstance(k_sozlugu, dict):
+        k_sozlugu[k_adi] = _k_bilgi
+
     try:
-        token, bitis = oturum_olustur(kullanici_adi, kurum_id=_etkin_kurum)
+        token, bitis = oturum_olustur(k_adi, kurum_id=_etkin_kurum)
     except Exception as e:
         _veritabani_hatasi_dur(str(e))
+        return
 
     _onceki_kurum = st.session_state.get("_oturum_kurum_id")
     if _onceki_kurum and _onceki_kurum != _etkin_kurum:
         _kurum_veri_state_anahtarlarini_temizle()
 
+    st.session_state["kullanicilar"] = k_sozlugu
     st.session_state.oturum_aktif = True
-    st.session_state.aktif_kullanici = kullanici_adi
+    st.session_state.aktif_kullanici = k_adi
+    st.session_state.aktif_kullanici_bilgi = _k_bilgi
     st.session_state.oturum_token = token
     st.session_state.oturum_bitis = bitis
     st.session_state["son_etkinlik"] = time.time()
     st.session_state["_oturum_son_dogrulama"] = time.time()
     st.session_state["aktif_kurum_id"] = _etkin_kurum
+    st.session_state["aktif_kurum_kodu"] = _etkin_kurum
+    st.session_state["secili_kurum_kodu"] = _etkin_kurum
     st.session_state["_oturum_kurum_id"] = _etkin_kurum
+    st.session_state["_cerez_beklemesi_yapildi"] = True
     st.session_state["kullanici_meta"] = {
         "kurum_id": _etkin_kurum,
-        "rol": _k_bilgi.get("rol", "kullanici"),
+        "rol": rol_norm,
     }
     if _etkin_kurum != "aziziye-asevi":
         st.query_params["kurum"] = _etkin_kurum
     elif "kurum" in st.query_params:
         del st.query_params["kurum"]
 
-    if kullanici_adi != "misafir":
+    if k_adi != "misafir":
         st.session_state.pop("ilk_kurulum_sifreleri", None)
     if cerez_kontrol is not None:
         cerez_yaz(token)
     st.rerun()
+
 
 def sifre_degistir(kullanici, yeni_sifre, haric_token=None, zorunlu=False):
     kullanicilar = st.session_state.setdefault("kullanicilar", {})
@@ -490,47 +594,60 @@ def sifre_degistir(kullanici, yeni_sifre, haric_token=None, zorunlu=False):
         k.pop("sifre_degistirilmeli", None)
         st.session_state["_sifre_degisimi_tamamlandi_kullanici"] = kullanici
 
+    if st.session_state.get("aktif_kullanici") == kullanici:
+        st.session_state["aktif_kullanici_bilgi"] = dict(k)
+
     if st.session_state.get("demo_modu", False):
         return
 
-    kurum_kodu = str(
+    kurum_kodu = _kurum_kodu_normalize(
         k.get("kurum_id")
         or st.session_state.get("aktif_kurum_id")
         or _aktif_kurum_kodu()
-        or "aziziye-asevi"
-    ).strip().lower()
+    )
 
     try:
-        from src.kullanici_yonetimi import kurum_kullanicilari_kaydet, kurum_kullanicilarini_getir
         mevcut_kurum_k = kurum_kullanicilarini_getir(kurum_kodu) or {}
         if kullanici in mevcut_kurum_k:
             mevcut_kurum_k[kullanici]["sifre"] = yeni_hash
-            if not zorunlu:
+            if zorunlu:
+                mevcut_kurum_k[kullanici]["sifre_degistirilmeli"] = True
+            else:
                 mevcut_kurum_k[kullanici].pop("sifre_degistirilmeli", None)
             kurum_kullanicilari_kaydet(mevcut_kurum_k, kurum_kodu)
     except Exception:
         pass
 
-    kullanıcıları_kaydet(st.session_state.kullanicilar)
+    if kurum_kodu == "aziziye-asevi":
+        kullanıcıları_kaydet(st.session_state.kullanicilar)
     kullanici_oturumlarini_kapat(kullanici, haric_token)
-    giris_logla(kullanici, "şifre değiştirildi")    
+    giris_logla(kullanici, "şifre değiştirildi")
+
 
 def oturumu_kapat():
     kullanici = st.session_state.get("aktif_kullanici", "misafir")
     token = st.session_state.get("oturum_token", "")
     giris_logla(kullanici, "çıkış")
-    oturum_sil(token)
+    if token:
+        oturum_sil(token)
     if cerez_kontrol is not None:
         cerez_sil()
     _kurum_veri_state_anahtarlarini_temizle()
     st.session_state.oturum_aktif = False
     st.session_state.aktif_kullanici = "misafir"
+    st.session_state.aktif_kullanici_bilgi = {}
     st.session_state.oturum_token = ""
     st.session_state.oturum_bitis = 0
+    st.session_state["_cerez_beklemesi_yapildi"] = True
     st.session_state.pop("_oturum_kurum_id", None)
     st.session_state.pop("aktif_kurum_id", None)
+    st.session_state.pop("aktif_kurum_kodu", None)
+    st.session_state.pop("secili_kurum_kodu", None)
     st.session_state.pop("kullanici_meta", None)
+    st.session_state.pop("demo_modu", None)
+    st.session_state.pop("demo_kurum_adi", None)
     st.query_params.clear()
+
 
 def oturumu_zorla_kapat(mesaj, log_durumu):
     kullanici = st.session_state.get("aktif_kullanici", "misafir")
@@ -543,16 +660,22 @@ def oturumu_zorla_kapat(mesaj, log_durumu):
     _kurum_veri_state_anahtarlarini_temizle()
     st.session_state.oturum_aktif = False
     st.session_state.aktif_kullanici = "misafir"
+    st.session_state.aktif_kullanici_bilgi = {}
     st.session_state.oturum_token = ""
     st.session_state.oturum_bitis = 0
+    st.session_state["_cerez_beklemesi_yapildi"] = True
     st.session_state.pop("_oturum_kurum_id", None)
     st.session_state.pop("aktif_kurum_id", None)
+    st.session_state.pop("aktif_kurum_kodu", None)
+    st.session_state.pop("secili_kurum_kodu", None)
     st.session_state.pop("kullanici_meta", None)
-    st.session_state.pop("_cerez_beklemesi_yapildi", None)
+    st.session_state.pop("demo_modu", None)
+    st.session_state.pop("demo_kurum_adi", None)
     st.session_state["oturum_mesaji"] = mesaj
     st.query_params.clear()
     st.rerun()
-    
+
+
 def hatali_giris_kaydet(anahtar, maks=MAKS_HATALI_GIRIS, taban_sn=KILIT_SURESI_SN):
     simdi = time.time()
     sonuc = {"kalan": maks, "kilit": False}
@@ -1261,7 +1384,7 @@ def test_verilerini_temizle(sayfa, secimler):
 if "kalori_sepeti" not in st.session_state:
     st.session_state.kalori_sepeti = []
 if "kullanicilar" not in st.session_state:
-    st.session_state.kullanicilar = kullanıcıları_yukle()
+    st.session_state.kullanicilar = _kurum_icin_kullanicilari_getir(_aktif_kurum_kodu())
 
 if "hatali_giris_sayisi" not in st.session_state:
     st.session_state.hatali_giris_sayisi = 0
@@ -1303,50 +1426,87 @@ if not st.session_state.oturum_aktif:
             st.session_state["_cerez_beklemesi_yapildi"] = True
             time.sleep(0.5)
             st.rerun()
+
     if aday_token:
         kayit = oturum_dogrula(aday_token)
-        _qp_kurum = str(st.query_params.get("kurum", "")).strip().lower()
-        if kayit and _qp_kurum and _qp_kurum != "aziziye-asevi":
-            from src.kullanici_yonetimi import kurum_kullanicilarini_getir
-            _qp_kullanicilar = kurum_kullanicilarini_getir(_qp_kurum)
-            if _qp_kullanicilar:
-                st.session_state.kullanicilar = _qp_kullanicilar
-
-        if kayit and kayit.get("kullanici") in st.session_state.kullanicilar:
-            st.session_state.oturum_aktif = True
-            st.session_state.aktif_kullanici = kayit["kullanici"]
-            st.session_state.oturum_token = aday_token
-            st.session_state.oturum_bitis = kayit["bitis"]
-            st.session_state["son_etkinlik"] = time.time()
-            st.session_state["_oturum_son_dogrulama"] = time.time()
-
-            _k_bilgi = st.session_state.kullanicilar.get(kayit["kullanici"], {})
-            _etkin_kurum = (
-                _qp_kurum
-                or str(_k_bilgi.get("kurum_id") or "").strip().lower()
-                or str(st.session_state.get("aktif_kurum_id") or "").strip().lower()
+        if isinstance(kayit, dict) and kayit.get("kullanici"):
+            _qp_kurum = str(st.query_params.get("kurum", "")).strip().lower()
+            _etkin_kurum = _kurum_kodu_normalize(
+                kayit.get("kurum_id")
+                or _qp_kurum
+                or st.session_state.get("aktif_kurum_id")
                 or "aziziye-asevi"
             )
-            st.session_state["aktif_kurum_id"] = _etkin_kurum
-            st.session_state["_oturum_kurum_id"] = _etkin_kurum
-            st.session_state["kullanici_meta"] = {
-                "kurum_id": _etkin_kurum,
-                "rol": _k_bilgi.get("rol", "kullanici"),
-            }
-            if _etkin_kurum != "aziziye-asevi":
-                st.query_params["kurum"] = _etkin_kurum                
+            _kurum_k_sozluk = _kurum_icin_kullanicilari_getir(_etkin_kurum)
+            if isinstance(_kurum_k_sozluk, dict) and _kurum_k_sozluk:
+                st.session_state.kullanicilar = _kurum_k_sozluk
 
-if st.session_state.oturum_aktif and not st.session_state.get("demo_modu", False) and (
-    not st.session_state.oturum_token
-    or st.session_state.aktif_kullanici not in st.session_state.kullanicilar
-    or time.time() > st.session_state.oturum_bitis
-):
-    oturum_sil(st.session_state.oturum_token)
-    st.session_state.oturum_aktif = False
-    st.session_state.aktif_kullanici = "misafir"
-    st.session_state.oturum_token = ""
-    if "token" in st.query_params:
-        del st.query_params["token"]
+            _k_adi_cerez = str(kayit["kullanici"]).strip()
+            if _k_adi_cerez not in st.session_state.kullanicilar and isinstance(st.session_state.kullanicilar, dict):
+                _eslesen_cerez = next(
+                    (k for k in st.session_state.kullanicilar.keys() if str(k).strip().lower() == _k_adi_cerez.lower()),
+                    None,
+                )
+                if _eslesen_cerez:
+                    _k_adi_cerez = _eslesen_cerez
+
+            if _k_adi_cerez in st.session_state.kullanicilar:
+                _k_bilgi = st.session_state.kullanicilar.get(_k_adi_cerez, {})
+                if not isinstance(_k_bilgi, dict):
+                    _k_bilgi = {}
+                _rol_cerez = _normal_rol(
+                    _k_bilgi.get("rol")
+                    or _k_bilgi.get("tip")
+                    or ("admin" if _k_adi_cerez.lower() == "admin" else "kullanici")
+                )
+                _k_bilgi = {**_k_bilgi, "rol": _rol_cerez, "kurum_id": _etkin_kurum}
+                st.session_state.kullanicilar[_k_adi_cerez] = _k_bilgi
+
+                st.session_state.oturum_aktif = True
+                st.session_state.aktif_kullanici = _k_adi_cerez
+                st.session_state.aktif_kullanici_bilgi = _k_bilgi
+                st.session_state.oturum_token = aday_token
+                st.session_state.oturum_bitis = kayit.get("bitis", time.time() + OTURUM_SURESI_SN)
+                st.session_state["son_etkinlik"] = time.time()
+                st.session_state["_oturum_son_dogrulama"] = time.time()
+                st.session_state["aktif_kurum_id"] = _etkin_kurum
+                st.session_state["aktif_kurum_kodu"] = _etkin_kurum
+                st.session_state["secili_kurum_kodu"] = _etkin_kurum
+                st.session_state["_oturum_kurum_id"] = _etkin_kurum
+                st.session_state["kullanici_meta"] = {
+                    "kurum_id": _etkin_kurum,
+                    "rol": _rol_cerez,
+                }
+                if _etkin_kurum != "aziziye-asevi":
+                    st.query_params["kurum"] = _etkin_kurum
+
+if st.session_state.oturum_aktif and not st.session_state.get("demo_modu", False):
+    _aktif_k_kontrol = str(st.session_state.get("aktif_kullanici") or "").strip()
+    if (
+        not st.session_state.oturum_token
+        or not _aktif_k_kontrol
+        or _aktif_k_kontrol == "misafir"
+        or time.time() > st.session_state.oturum_bitis
+    ):
+        if st.session_state.oturum_token:
+            oturum_sil(st.session_state.oturum_token)
+        st.session_state.oturum_aktif = False
+        st.session_state.aktif_kullanici = "misafir"
+        st.session_state.aktif_kullanici_bilgi = {}
+        st.session_state.oturum_token = ""
+        if "token" in st.query_params:
+            del st.query_params["token"]
+    elif _aktif_k_kontrol not in st.session_state.kullanicilar:
+        _yenilenen_k = _kurum_icin_kullanicilari_getir(_aktif_kurum_kodu())
+        if isinstance(_yenilenen_k, dict) and _aktif_k_kontrol in _yenilenen_k:
+            st.session_state.kullanicilar = _yenilenen_k
+        elif not isinstance(st.session_state.get("aktif_kullanici_bilgi"), dict) or not st.session_state.get("aktif_kullanici_bilgi"):
+            if st.session_state.oturum_token:
+                oturum_sil(st.session_state.oturum_token)
+            st.session_state.oturum_aktif = False
+            st.session_state.aktif_kullanici = "misafir"
+            st.session_state.aktif_kullanici_bilgi = {}
+            st.session_state.oturum_token = ""
 
 if st.session_state.oturum_aktif:
     _simdi = time.time()
@@ -1358,7 +1518,7 @@ if st.session_state.oturum_aktif:
     else:
         st.session_state["son_etkinlik"] = _simdi
 
-if st.session_state.oturum_aktif and SUPABASE_URL and SUPABASE_KEY:
+if st.session_state.oturum_aktif and not st.session_state.get("demo_modu", False) and SUPABASE_URL and SUPABASE_KEY:
     _simdi = time.time()
     if _simdi - st.session_state.get("_oturum_son_dogrulama", 0) > OTURUM_DOGRULAMA_ARALIGI_SN:
         st.session_state["_oturum_son_dogrulama"] = _simdi
@@ -1371,12 +1531,10 @@ if st.session_state.oturum_aktif and SUPABASE_URL and SUPABASE_KEY:
                     "Hesabınızla başka bir cihazdan oturum açıldığı veya oturumunuz sonlandırıldığı için çıkış yapıldı. Lütfen yeniden giriş yapın.",
                     "başka cihazdan giriş veya sunucu oturum sonlandırma",
                 )
-                st.rerun()
-        if st.session_state.oturum_aktif and not st.session_state.get("demo_modu", False):
-            from src.kullanici_yonetimi import kurum_kullanicilarini_getir
+        if st.session_state.oturum_aktif:
             _aktif_k_kodu = _aktif_kurum_kodu()
-            _guncel_k_sozluk = kurum_kullanicilarini_getir(_aktif_k_kodu)
-            if _guncel_k_sozluk:
+            _guncel_k_sozluk = _kurum_icin_kullanicilari_getir(_aktif_k_kodu)
+            if isinstance(_guncel_k_sozluk, dict) and _guncel_k_sozluk:
                 _aktif_k_adi = st.session_state.get("aktif_kullanici", "")
                 if (
                     st.session_state.get("_sifre_degisimi_tamamlandi_kullanici") == _aktif_k_adi
@@ -1387,13 +1545,16 @@ if st.session_state.oturum_aktif and SUPABASE_URL and SUPABASE_KEY:
                     if _mevcut_hash:
                         _guncel_k_sozluk[_aktif_k_adi]["sifre"] = _mevcut_hash
                 st.session_state.kullanicilar = _guncel_k_sozluk
-                if st.session_state.aktif_kullanici not in st.session_state.kullanicilar:
+                if _aktif_k_adi in _guncel_k_sozluk:
+                    _guncel_bilgi = dict(_guncel_k_sozluk[_aktif_k_adi])
+                    _guncel_bilgi["rol"] = _normal_rol(_guncel_bilgi.get("rol") or _guncel_bilgi.get("tip"))
+                    st.session_state.aktif_kullanici_bilgi = _guncel_bilgi
+                else:
                     oturumu_zorla_kapat(
                         "Hesabınız bulunamadı. Lütfen yöneticiyle iletişime geçin.",
                         "hesap silinmiş, oturum kapandı",
                     )
-                    st.rerun()
-                    
+
 if st.session_state.oturum_aktif:
     if "arayuz_sayfa_ayarlari" not in st.session_state:
         st.session_state.arayuz_sayfa_ayarlari = arayuz_sayfa_ayarlarini_yukle()
@@ -1530,6 +1691,8 @@ if "kisi_silme_mesaji" not in st.session_state:
 # =========================================================================
 _aktif_k_adi_zs = st.session_state.get("aktif_kullanici", "misafir")
 _aktif_kb = st.session_state.get("kullanicilar", {}).get(_aktif_k_adi_zs, {})
+if not isinstance(_aktif_kb, dict):
+    _aktif_kb = {}
 _sifre_kapisi_atla = (
     st.session_state.get("demo_modu", False)
     or st.session_state.get("_sifre_degisimi_tamamlandi_kullanici") == _aktif_k_adi_zs
@@ -1573,6 +1736,7 @@ if (
             oturumu_kapat()
             st.rerun()
     st.stop()
+
 
 # =========================================================================
 # ANA UYGULAMA İÇERİĞİ / GİRİŞ EKRANI
@@ -1755,11 +1919,11 @@ if not st.session_state.oturum_aktif:
             kalan_sure = max(int(st.session_state.kilitlenme_bitis_zamani - simdikiekran_zaman), kalan_kilit_db)
             st.error(f"⚠️ Çok fazla hatalı giriş yaptınız! Güvenlik nedeniyle girişler {kalan_sure} saniye süreyle kilitlendi.")
         else:
-            _varsayilan_kurum_kodu = str(
+            _varsayilan_kurum_kodu = _kurum_kodu_normalize(
                 st.session_state.get("aktif_kurum_id")
                 or secret_deger("KURUM_ID", "aziziye-asevi")
                 or "aziziye-asevi"
-            ).strip().lower()
+            )
 
             with st.form("merkezi_giris_formu_v2"):
                 st.markdown("**Kurum Kodu**")
@@ -1785,11 +1949,10 @@ if not st.session_state.oturum_aktif:
                 submit_btn = st.form_submit_button("Giriş Yap", use_container_width=True, type="primary")
 
             if submit_btn:
-                hedef_kurum_kodu = kurum_kodu_inp or "aziziye-asevi"
+                hedef_kurum_kodu = _kurum_kodu_normalize(kurum_kodu_inp)
                 if not k_adi_inp or not sifre_inp:
                     st.error("Lütfen kullanıcı adı ve şifre giriniz.")
                 else:
-                    from src.kullanici_yonetimi import kurum_kullanicilarini_getir, kurum_kullanicilari_kaydet
                     from src.lisans_db import kurum_aktif_lisans_getir
                     from src.lisans_yonetimi import lisans_durumu_degerlendir
 
@@ -1800,8 +1963,9 @@ if not st.session_state.oturum_aktif:
                             f"{_giris_lisans.get('mesaj', '')}"
                         )
                     else:
-                        _hedef_kullanicilar = kurum_kullanicilarini_getir(hedef_kurum_kodu)
+                        _hedef_kullanicilar = _kurum_icin_kullanicilari_getir(hedef_kurum_kodu)
                         st.session_state["aktif_kurum_id"] = hedef_kurum_kodu
+                        st.session_state["aktif_kurum_kodu"] = hedef_kurum_kodu
                         st.session_state.kullanicilar = _hedef_kullanicilar
                         st.session_state["_aktif_kurum_maks_kullanici"] = int(
                             _giris_lisans.get("maks_kullanici") or 999
@@ -1810,26 +1974,35 @@ if not st.session_state.oturum_aktif:
                         master_key = str(secret_deger("MASTER_KEY", "")).strip()
                         girilen_sifre = sifre_inp.strip()
 
-                        if master_key and girilen_sifre == master_key:
+                        if master_key and hmac.compare_digest(girilen_sifre, master_key):
                             if k_adi_inp not in _hedef_kullanicilar:
-                                st.error("Admin kullanıcısı veritabanında bulunamadı.")
-                                hatali_giris_kaydet(master_key, 5, 120)
-                                giris_logla("master key", "hatalı kurtarma anahtarı")
-                                st.error("Hatalı Kurtarma Anahtarı!")
+                                hatali_giris_kaydet("master_key_attempt", 5, 120)
+                                if ip_anahtar:
+                                    hatali_giris_kaydet(ip_anahtar, 5, 120)
+                                giris_logla("master key", "hatalı kurtarma anahtarı veya kullanıcı")
+                                st.error("Kullanıcı bulunamadı veya kurtarma anahtarı geçersiz!")
                             else:
-                                gecici_sifre = secrets.token_urlsafe(8)
+                                gecici_sifre = secrets.token_urlsafe(10)
                                 _hedef_kullanicilar[k_adi_inp]["sifre"] = sifre_hashle_yeni(gecici_sifre)
                                 _hedef_kullanicilar[k_adi_inp]["sifre_degistirilmeli"] = True
                                 kurum_kullanicilari_kaydet(_hedef_kullanicilar, hedef_kurum_kodu)
+                                if hedef_kurum_kodu == "aziziye-asevi":
+                                    kullanıcıları_kaydet(_hedef_kullanicilar)
                                 kullanici_oturumlarini_kapat(k_adi_inp)
-                                giris_denemesini_sifirla()
+                                giris_denemesini_sifirla(k_adi_inp, ip_anahtar, "master_key_attempt")
                                 giris_logla(k_adi_inp, "şifre master key ile sıfırlandı")
+                                st.session_state.oturum_aktif = False
+                                st.session_state.aktif_kullanici = "misafir"
+                                st.session_state.aktif_kullanici_bilgi = {}
                                 st.success(f"**{k_adi_inp}** için geçici şifre üretildi. Lütfen bu şifreyle giriş yapın:")
                                 st.code(gecici_sifre)
                                 st.stop()
 
                         elif k_adi_inp not in _hedef_kullanicilar:
-                            st.error("Kullanıcı bulunamadı!")
+                            if ip_anahtar:
+                                hatali_giris_kaydet(ip_anahtar)
+                            giris_logla(k_adi_inp, "bilinmeyen kullanıcı giriş denemesi")
+                            st.error("Kullanıcı adı veya şifre hatalı!")
                         else:
                             kullanici_verisi = _hedef_kullanicilar[k_adi_inp]
 
@@ -1901,20 +2074,33 @@ if not st.session_state.oturum_aktif:
             if st.button("🚀 Canlı Demo Ortamını Başlat", use_container_width=True, type="primary", key="btn_demo_kod_giris"):
                 d_gecerli, d_mesaj, d_kayit = demo_erisim_kodu_dogrula(demo_kod_inp)
                 if d_gecerli:
+                    _demo_kurum_id = _kurum_kodu_normalize(
+                        d_kayit.get("kurum_id") or "demo-kurum"
+                    )
                     _kurum_veri_state_anahtarlarini_temizle()
                     st.session_state.oturum_aktif = True
                     st.session_state.aktif_kullanici = "demo_yonetici"
+                    st.session_state.aktif_kullanici_bilgi = {
+                        "rol": "admin",
+                        "kurum_id": _demo_kurum_id,
+                    }
                     st.session_state["demo_modu"] = True
                     st.session_state["demo_kurum_adi"] = d_kayit.get("kurum_adi", "Demo Kurum")
-                    st.session_state["aktif_kurum_id"] = "demo-kurum"
-                    st.session_state["kullanici_meta"] = {"kurum_id": "demo-kurum", "rol": "admin"}
+                    st.session_state["aktif_kurum_id"] = _demo_kurum_id
+                    st.session_state["aktif_kurum_kodu"] = _demo_kurum_id
+                    st.session_state["secili_kurum_kodu"] = _demo_kurum_id
+                    st.session_state["_oturum_kurum_id"] = _demo_kurum_id
+                    st.session_state["kullanici_meta"] = {
+                        "kurum_id": _demo_kurum_id,
+                        "rol": "admin",
+                    }
                     st.session_state.oturum_token = "demo-oturum-token"
                     st.session_state.oturum_bitis = time.time() + 7200
                     st.session_state["son_etkinlik"] = time.time()
                     demo_oturumunu_yukle(st.session_state, sifirla=True)
                     st.rerun()
                 else:
-                    st.error(d_mesaj)
+                    st.error(d_mesaj)                    
 
         if aktif_alt_panel == "teklif_talebi":
             st.markdown(
@@ -2023,6 +2209,11 @@ if not st.session_state.oturum_aktif:
 # =========================================================================
 # KURUM KİMLİĞİ, ROL VE ÜST BAR
 # =========================================================================
+_yetki_durumu = _yetki_bayraklarini_hesapla()
+yonetici_modu = _yetki_durumu["yonetici_modu"]
+saas_super_admin_modu = _yetki_durumu["saas_super_admin"]
+kurum_admin_modu = _yetki_durumu["kurum_admin_modu"]
+
 _aktif_kurum_kodu_str = _aktif_kurum_kodu()
 _aktif_kurum_kaydi = kurum_kaydi_getir(_aktif_kurum_kodu_str) or {}
 if st.session_state.get("demo_modu", False) and st.session_state.get("demo_kurum_adi"):
@@ -2045,18 +2236,25 @@ _rls_etiket = (
 _kalan_sn = max(0, int(bosta_kalma_suresi_sn() - (time.time() - st.session_state.get("son_etkinlik", time.time()))))
 _kalan_dk = max(1, (_kalan_sn + 59) // 60)
 _k_bilgi_ust = st.session_state.kullanicilar.get(st.session_state.aktif_kullanici, {})
+if not isinstance(_k_bilgi_ust, dict):
+    _k_bilgi_ust = {}
+
 _salt_okunur_ust = (
     not st.session_state.oturum_aktif
     or st.session_state.aktif_kullanici in ["yonetim", "misafir"]
-    or bool(_k_bilgi_ust.get("salt_okunur", False))
+    or (not kurum_admin_modu and bool(_k_bilgi_ust.get("salt_okunur", False)))
 )
 _rol_rozet_metni = (
-    "ADMIN · Tam Yetki"
-    if st.session_state.aktif_kullanici == "admin"
+    "SÜPER ADMIN · Tam Yetki"
+    if saas_super_admin_modu
     else (
-        "MİSAFİR · Salt Okunur"
-        if st.session_state.aktif_kullanici == "misafir"
-        else f"{st.session_state.aktif_kullanici.upper()} · {'Salt Okunur' if _salt_okunur_ust else 'Yetkili'}"
+        "KURUM ADMIN · Tam Yetki"
+        if kurum_admin_modu
+        else (
+            "MİSAFİR · Salt Okunur"
+            if st.session_state.aktif_kullanici == "misafir"
+            else f"{st.session_state.aktif_kullanici.upper()} · {'Salt Okunur' if _salt_okunur_ust else 'Yetkili'}"
+        )
     )
 )
 _sag_guvenlik_html = ust_guvenlik_rozetleri_html(
@@ -2191,21 +2389,6 @@ st.markdown(
     </style>
     """,
     unsafe_allow_html=True,
-)
-
-yonetici_modu = (
-    st.session_state.oturum_aktif
-    and st.session_state.aktif_kullanici == "admin"
-    and _aktif_kurum_kodu_str == "aziziye-asevi"
-)
-saas_super_admin_modu = (
-    st.session_state.oturum_aktif
-    and st.session_state.aktif_kullanici == "admin"
-    and _aktif_kurum_kodu_str == "aziziye-asevi"
-)
-kurum_admin_modu = (
-    st.session_state.oturum_aktif
-    and st.session_state.aktif_kullanici == "admin"
 )
 
 _kurum_lisans = aktif_kurum_lisans_durumu_getir()
@@ -2352,7 +2535,16 @@ misafir_modu = (
 aktif_k_bilgi = st.session_state.kullanicilar.get(
     st.session_state.aktif_kullanici, {}
 )
-kullanici_salt_okunur_mu = aktif_k_bilgi.get("salt_okunur", False) or st.session_state.aktif_kullanici in ["yonetim", "misafir"]
+if not isinstance(aktif_k_bilgi, dict):
+    aktif_k_bilgi = {}
+
+kullanici_salt_okunur_mu = (
+    not kurum_admin_modu
+    and (
+        aktif_k_bilgi.get("salt_okunur", False)
+        or st.session_state.aktif_kullanici in ["yonetim", "misafir"]
+    )
+)
 
 yonetim_modu = (
     st.session_state.oturum_aktif
@@ -3013,7 +3205,7 @@ elif menu == "Denetim İzi (Audit Log)":
         ozel_html_tablo_goster,
         denetim_kaydi_ekle_fn=denetim_kaydi_ekle,
         aktif_kullanici=st.session_state.get("aktif_kullanici", "sistem"),
-        aktif_rol=st.session_state.get("aktif_rol", ""),
+        aktif_rol=_yetki_durumu["rol_norm"],
     )
 
 elif menu == "Kritik Uyarı Merkezi & Sabah Brifingi":
@@ -3035,7 +3227,7 @@ elif menu == "Kritik Uyarı Merkezi & Sabah Brifingi":
         denetim_kaydi_ekle_fn=denetim_kaydi_ekle,
         denetim_izi_kaydet_fn=denetim_izi_kaydet,
         aktif_kullanici=st.session_state.get("aktif_kullanici", "sistem"),
-        aktif_rol=st.session_state.get("aktif_rol", ""),
+        aktif_rol=_yetki_durumu["rol_norm"],
     )
 
 elif menu == "Kullanıcı Ayarları":
@@ -3148,7 +3340,7 @@ def test_temizlik_ui_goster(
                 st.error(f"Temizlik sırasında hata oluştu: {exc}")
 
 
-if st.session_state.aktif_menu == "Kullanıcı Ayarları":
+if st.session_state.aktif_menu == "Kullanıcı Ayarları" and kurum_admin_modu:
     with st.expander("🧩 Kod Yazmadan Sayfa Düzenleyici", expanded=True):
         admin_sayfa_duzenleyici(
             st,
@@ -3175,17 +3367,14 @@ elif menu == "SaaS Lisans & Müşteri Yönetimi":
     else:
         super_admin_lisans_paneli_goster()
 
-if _k_bilgi_ust.get("rol") == "kurum_yonetici":
-    from src.kullanici_yonetimi import (
-        kurum_kullanicilarini_getir,
-        kurum_kullanicisi_ekle,
-    )
-    _kurum_id = _k_bilgi_ust.get("kurum_id", "aziziye-asevi")
+if st.session_state.aktif_menu == "Kullanıcı Ayarları" and str(_k_bilgi_ust.get("rol") or "").strip().lower() == "kurum_yonetici":
+    from src.kullanici_yonetimi import kurum_kullanicisi_ekle
+    _kurum_id = _aktif_kurum_kodu()
 
     st.markdown("### 👥 Kurum Kullanıcı Yönetimi")
     st.caption(f"**{_kurum_id}** kurumuna bağlı kullanıcıları yönetin.")
 
-    _kullanicilar = kurum_kullanicilarini_getir(_kurum_id)
+    _kullanicilar = _kurum_icin_kullanicilari_getir(_kurum_id)
     if _kullanicilar:
         _tablo = [
             {"Kullanıcı Adı": k, "Ad Soyad": v.get("ad_soyad", ""), "Rol": v.get("rol", "")}

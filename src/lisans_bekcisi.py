@@ -1,13 +1,20 @@
 # src/lisans_bekcisi.py
 import datetime
+import os
 from typing import Any, Dict, List, Optional, Tuple
 import requests
 import streamlit as st
 
-from src.lisans_db import _supabase_bilgileri_al, kurum_aktif_lisans_getir
+from src.lisans_db import (
+    _supabase_bilgileri_al,
+    demo_kodu_lisans_senkronize_et,
+    kurum_aktif_lisans_getir,
+    paket_tanimlarini_getir,
+)
 from src.lisans_yonetimi import (
     PAKET_TANIMLARI,
     bitis_tarihi_hesapla,
+    demo_kodu_mu,
     kurum_kodu_temizle,
     lisans_anahtari_dogrula,
     lisans_durumu_degerlendir,
@@ -32,14 +39,32 @@ MENU_MODUL_ESLESMESI: Dict[str, str] = {
 }
 
 
+def _lisans_cache_temizle(kurum_id: Optional[str] = None) -> None:
+    """Kurum lisans önbelleğini temizler."""
+    if kurum_id:
+        st.session_state.pop(f"_kurum_lisans_durumu_{kurum_kodu_temizle(kurum_id)}", None)
+    else:
+        for key in [k for k in list(st.session_state.keys()) if str(k).startswith("_kurum_lisans_durumu_")]:
+            st.session_state.pop(key, None)
+
+
 def aktif_kurum_id_al() -> str:
     """Giriş yapan kullanıcının oturum bilgisinden kurum kodunu alır."""
+    # 0. Öncelik: Doğrudan seçilmiş/aktif oturum kurum_id
+    try:
+        aktif_k = str(st.session_state.get("aktif_kurum_id") or "").strip()
+        if aktif_k:
+            return kurum_kodu_temizle(aktif_k)
+    except Exception:
+        pass
+
     # 1. Öncelik: Streamlit session_state üzerinden giriş yapan kullanıcının kurum_id'si
     try:
         kullanici_meta = st.session_state.get("kullanici_meta", {})
-        oturum_kurum = kullanici_meta.get("kurum_id", "")
-        if oturum_kurum:
-            return kurum_kodu_temizle(str(oturum_kurum))
+        if isinstance(kullanici_meta, dict):
+            oturum_kurum = str(kullanici_meta.get("kurum_id", "")).strip()
+            if oturum_kurum:
+                return kurum_kodu_temizle(oturum_kurum)
     except Exception:
         pass
 
@@ -49,13 +74,12 @@ def aktif_kurum_id_al() -> str:
             return kurum_kodu_temizle(str(st.secrets["KURUM_ID"]))
     except Exception:
         pass
-        
+
     # 3. Öncelik: Çevre değişkenleri (env)
-    import os
     env_kurum = os.getenv("KURUM_ID", "").strip()
     if env_kurum:
         return kurum_kodu_temizle(env_kurum)
-        
+
     # 4. Varsayılan (Geriye dönük uyumluluk için)
     return "aziziye-asevi"
 
@@ -67,8 +91,9 @@ def aktif_kurum_lisans_durumu_getir(zorla_yenile: bool = False) -> Dict[str, Any
     if not zorla_yenile and cache_key in st.session_state:
         return st.session_state[cache_key]
 
+    paket_tanimlari = paket_tanimlarini_getir()
     kayit = kurum_aktif_lisans_getir(kurum_id)
-    durum = lisans_durumu_degerlendir(kayit)
+    durum = lisans_durumu_degerlendir(kayit, paket_tanimlari=paket_tanimlari)
     durum["kurum_id"] = kurum_id
     durum["kayit"] = kayit
     st.session_state[cache_key] = durum
@@ -86,9 +111,25 @@ def menu_lisans_izni_var_mi(menu_adi: str, lisans_durumu: Dict[str, Any]) -> boo
 
 
 def lisans_anahtari_ile_aktive_et(kurum_id: str, yeni_anahtar: str) -> Tuple[bool, str]:
-    """Müşterinin girdiği imzalı lisans anahtarını doğrular ve Supabase'e kaydeder."""
+    """
+    Müşterinin girdiği imzalı lisans anahtarını veya onaylanmış DEMO-XXXXXX kodunu
+    doğrular ve Supabase'e kaydeder.
+    """
     temiz_kurum = kurum_kodu_temizle(kurum_id)
     temiz_anahtar = str(yeni_anahtar or "").strip().upper()
+
+    if demo_kodu_mu(temiz_anahtar):
+        senkron_kurum = demo_kodu_lisans_senkronize_et(temiz_anahtar)
+        if not senkron_kurum:
+            return False, "Demo kodu bulunamadı, pasif veya süresi dolmuş."
+        st.session_state["aktif_kurum_id"] = senkron_kurum
+        meta = dict(st.session_state.get("kullanici_meta") or {})
+        meta["kurum_id"] = senkron_kurum
+        st.session_state["kullanici_meta"] = meta
+        _lisans_cache_temizle(temiz_kurum)
+        _lisans_cache_temizle(senkron_kurum)
+        return True, f"Demo kodu doğrulandı ve '{senkron_kurum}' kurumu aktif edildi!"
+
     gecerli, mesaj = lisans_anahtari_dogrula(temiz_anahtar, temiz_kurum)
     if not gecerli:
         return False, mesaj
@@ -97,7 +138,8 @@ def lisans_anahtari_ile_aktive_et(kurum_id: str, yeni_anahtar: str) -> Tuple[boo
     paket_harita = {"BAS": "Baslangic", "PRO": "Profesyonel", "KUR": "Kurumsal"}
     paket_tipi = paket_harita.get(parcalar[1], "Profesyonel")
     periyot = "Aylik" if parcalar[2] == "AYL" else "Yillik"
-    paket_bilgi = PAKET_TANIMLARI[paket_tipi]
+    guncel_paketler = paket_tanimlarini_getir()
+    paket_bilgi = guncel_paketler.get(paket_tipi, PAKET_TANIMLARI[paket_tipi])
 
     bugun = datetime.date.today()
     bitis = bitis_tarihi_hesapla(bugun, periyot=periyot)
@@ -129,7 +171,7 @@ def lisans_anahtari_ile_aktive_et(kurum_id: str, yeni_anahtar: str) -> Tuple[boo
             timeout=10,
         )
         if resp.status_code in (200, 201):
-            st.session_state.pop(f"_kurum_lisans_durumu_{temiz_kurum}", None)
+            _lisans_cache_temizle(temiz_kurum)
             return True, f"Lisans aktive edildi! Yeni bitiş tarihi: {bitis.strftime('%Y-%m-%d')}"
         return False, f"Lisans kaydedilemedi (HTTP {resp.status_code})."
     except Exception as exc:
@@ -153,7 +195,7 @@ def lisans_kilidi_ekrani_goster(lisans_durumu: Dict[str, Any]) -> None:
             <p style="color:#cbd5e1;font-size:0.92rem;line-height:1.5;">
                 {mesaj}<br/>
                 Verileriniz güvende ve korunmaktadır. Sisteme erişmeye devam etmek için
-                yeni lisans anahtarınızı aşağıya girerek aboneliğinizi anında yenileyebilirsiniz.
+                lisans anahtarınızı veya onaylanmış demo kodunuzu aşağıya girerek aboneliğinizi anında yenileyebilirsiniz.
             </p>
         </div>
         """,
@@ -164,8 +206,8 @@ def lisans_kilidi_ekrani_goster(lisans_durumu: Dict[str, Any]) -> None:
     with orta_kol:
         with st.form("musteri_lisans_aktivasyon_formu"):
             girilen_key = st.text_input(
-                "Yeni Lisans Anahtarı",
-                placeholder="SEFA-PRO-YIL-XXXXXX-XXXXXXXX",
+                "Yeni Lisans Anahtarı veya Demo Kodu",
+                placeholder="SEFA-PRO-YIL-XXXXXX-XXXXXXXX veya DEMO-XXXXXX",
             )
             aktif_et_btn = st.form_submit_button("🔓 Lisansı Aktifleştir", use_container_width=True)
         if aktif_et_btn:

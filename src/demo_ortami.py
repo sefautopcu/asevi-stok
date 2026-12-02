@@ -496,13 +496,14 @@ def demo_erisim_kodu_tanimla(
     gecerlilik_gun: int = 3,
     talep_id: str = "",
 ) -> Tuple[bool, str, str]:
-    """Yönetici onayıyla belirtilen gün sayısı kadar geçerli demo erişim kodu üretir ve müşteriye mail atar."""
+    """Yönetici onayıyla belirtilen gün sayısı kadar geçerli demo erişim kodu üretir, kurum/lisansı hazırlar ve müşteriye mail atar."""
     mevcut = demo_talepleri_ve_kodlari_getir()
     kod = demo_kodu_uret()
     bugun = datetime.date.today()
     bitis = bugun + datetime.timedelta(days=max(1, int(gecerlilik_gun)))
     temiz_kurum = str(kurum_adi or "Demo Kurum").strip()
     temiz_eposta = str(yetkili_eposta or "").strip()
+    yetkili_ad = ""
 
     yeni_kod_kaydi = {
         "kod": kod,
@@ -519,19 +520,44 @@ def demo_erisim_kodu_tanimla(
             if t.get("id") == talep_id:
                 t["durum"] = "Onaylandı"
                 t["atanan_kod"] = kod
+                if not temiz_kurum or temiz_kurum == "Demo Kurum":
+                    temiz_kurum = str(t.get("kurum_adi") or "Demo Kurum").strip()
+                    yeni_kod_kaydi["kurum_adi"] = temiz_kurum
+                if not temiz_eposta:
+                    temiz_eposta = str(t.get("eposta") or "").strip()
+                    yeni_kod_kaydi["eposta"] = temiz_eposta
+                yetkili_ad = str(t.get("ad_soyad") or "").strip()
 
     ok, msg = demo_talepleri_ve_kodlari_kaydet(mevcut)
     if not ok:
         return False, msg, ""
 
+    hazir_kurum_id = ""
+    try:
+        from src.lisans_db import demo_kurum_ve_lisans_hazirla
+
+        _h_ok, _h_msg, hazir_kurum_id = demo_kurum_ve_lisans_hazirla(
+            kurum_adi=temiz_kurum,
+            yetkili_ad_soyad=yetkili_ad,
+            yetkili_eposta=temiz_eposta,
+            bitis_tarihi=bitis,
+            gecerlilik_gun=max(1, int(gecerlilik_gun)),
+            demo_kodu=kod,
+        )
+    except Exception:
+        hazir_kurum_id = ""
+
     bilgi_mesaji = f"Demo kodu üretildi ({bitis.strftime('%Y-%m-%d')} tarihine kadar geçerli)."
+    if hazir_kurum_id:
+        bilgi_mesaji += f" Kurum ve lisans kaydı ({hazir_kurum_id}) otomatik oluşturuldu."
 
     if temiz_eposta and "@" in temiz_eposta:
         musteri_govde = (
             f"Sayın Yetkili ({temiz_kurum}),\n\n"
             f"sefaasevi Kurumsal Aşevi & Mutfak Yönetim Sistemi demo talebiniz onaylanmıştır.\n\n"
             f"Demo Erişim Kodunuz : {kod}\n"
-            f"Geçerlilik Süresi   : {bitis.strftime('%Y-%m-%d')} tarihine kadar ({int(gecerlilik_gun)} gün)\n\n"
+            + (f"Kurum Kodu          : {hazir_kurum_id}\n" if hazir_kurum_id else "")
+            + f"Geçerlilik Süresi   : {bitis.strftime('%Y-%m-%d')} tarihine kadar ({int(gecerlilik_gun)} gün)\n\n"
             f"Nasıl Giriş Yapabilirsiniz?\n"
             f"1. Uygulama giriş ekranında '🔑 Demo Kodu ile Giriş' butonuna tıklayın.\n"
             f"2. Yukarıdaki erişim kodunu girerek '🚀 Canlı Demo Ortamını Başlat' butonuna basın.\n"
@@ -552,6 +578,7 @@ def demo_erisim_kodu_tanimla(
             bilgi_mesaji += f" (E-posta iletilemedi: {m_msg})"
 
     return True, bilgi_mesaji, kod
+
 
 def demo_erisim_kodu_dogrula(girilen_kod: str) -> Tuple[bool, str, Dict[str, Any]]:
     """Müşterinin girdiği demo erişim kodunun aktif ve süresi içinde olup olmadığını kontrol eder."""
@@ -574,7 +601,22 @@ def demo_erisim_kodu_dogrula(girilen_kod: str) -> Tuple[bool, str, Dict[str, Any
             if bugun > bitis_dt:
                 return False, f"Bu demo kodunun süresi ({bitis_dt.strftime('%Y-%m-%d')}) dolmuştur.", {}
 
+            zengin_kayit = dict(kayit)
+            try:
+                from src.lisans_db import demo_kurum_ve_lisans_hazirla
+
+                _ok, _msg, kurum_id = demo_kurum_ve_lisans_hazirla(
+                    kurum_adi=str(kayit.get("kurum_adi") or "Demo Kurum").strip(),
+                    yetkili_eposta=str(kayit.get("eposta") or "").strip(),
+                    bitis_tarihi=bitis_dt,
+                    demo_kodu=temiz_kod,
+                )
+                if kurum_id:
+                    zengin_kayit["kurum_id"] = kurum_id
+            except Exception:
+                pass
+
             kalan = (bitis_dt - bugun).days
-            return True, f"Hoş geldiniz ({kayit.get('kurum_adi')}) · Kalan demo süresi: {kalan} gün", kayit
+            return True, f"Hoş geldiniz ({kayit.get('kurum_adi')}) · Kalan demo süresi: {kalan} gün", zengin_kayit
 
     return False, "Geçersiz veya tanımlanmamış demo erişim kodu.", {}

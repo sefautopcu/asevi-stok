@@ -5,6 +5,7 @@ import streamlit as st
 
 from src.lisans_db import (
     MODUL_ETIKETLERI,
+    demo_kurum_ve_lisans_hazirla,
     kurum_kaydet,
     kurumlar_getir,
     lisans_guncelle,
@@ -391,7 +392,7 @@ def super_admin_lisans_paneli_goster() -> None:
         st.subheader("Gelen Demo Talepleri ve Tanımlı Demo Erişim Kodları")
         st.caption(
             "Giriş ekranından gelen demo taleplerini inceleyin, onayladığınızda otomatik "
-            "demo kodu üretip talep sahibine e-posta ile gönderin."
+            "demo kodu üretip kurum/lisans kaydını hazırlayın ve talep sahibine e-posta ile gönderin."
         )
 
         demo_verisi = demo_talepleri_ve_kodlari_getir()
@@ -430,9 +431,18 @@ def super_admin_lisans_paneli_goster() -> None:
                     talep_id=str(secili_talep.get("id") or ""),
                 )
                 if ok:
-                    st.success(f"✅ {msg}")
+                    hazir_ok, hazir_msg, hazir_kurum_id = demo_kurum_ve_lisans_hazirla(
+                        kurum_adi=str(secili_talep.get("kurum_adi") or ""),
+                        yetkili_ad_soyad=str(secili_talep.get("ad_soyad") or ""),
+                        yetkili_eposta=str(secili_talep.get("eposta") or ""),
+                        gecerlilik_gun=int(gecerlilik_gun),
+                        demo_kodu=str(uretilen_kod or ""),
+                    )
+                    st.success(f"✅ {msg} ({hazir_msg})")
                     if uretilen_kod:
                         st.code(uretilen_kod, language="text")
+                    if hazir_ok:
+                        st.caption(f"Otomatik hazırlanan Kurum Kodu: `{hazir_kurum_id}`")
                     st.rerun()
                 else:
                     st.error(msg)
@@ -461,9 +471,17 @@ def super_admin_lisans_paneli_goster() -> None:
                     gecerlilik_gun=int(m_gun),
                 )
                 if m_ok:
-                    st.success(f"✅ {m_msg}")
+                    m_hazir_ok, m_hazir_msg, m_kurum_id = demo_kurum_ve_lisans_hazirla(
+                        kurum_adi=m_kurum.strip(),
+                        yetkili_eposta=m_eposta.strip(),
+                        gecerlilik_gun=int(m_gun),
+                        demo_kodu=str(m_kod or ""),
+                    )
+                    st.success(f"✅ {m_msg} ({m_hazir_msg})")
                     if m_kod:
                         st.code(m_kod, language="text")
+                    if m_hazir_ok:
+                        st.caption(f"Otomatik hazırlanan Kurum Kodu: `{m_kurum_id}`")
                     st.rerun()
                 else:
                     st.error(m_msg)

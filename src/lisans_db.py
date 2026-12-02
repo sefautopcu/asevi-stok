@@ -86,6 +86,21 @@ def _supabase_bilgileri_al() -> Tuple[str, Dict[str, str]]:
         return "", {}
 
 
+def _tarih_cevir(deger: Any, varsayilan: Optional[datetime.date] = None) -> datetime.date:
+    """Farklı formatlardaki tarih değerlerini güvenli şekilde datetime.date nesnesine çevirir."""
+    fallback = varsayilan or datetime.date.today()
+    if isinstance(deger, datetime.datetime):
+        return deger.date()
+    if isinstance(deger, datetime.date):
+        return deger
+    if deger:
+        try:
+            return datetime.datetime.strptime(str(deger)[:10], "%Y-%m-%d").date()
+        except Exception:
+            pass
+    return fallback
+
+
 def kurum_kaydi_getir(kurum_id: str) -> Optional[Dict[str, Any]]:
     """Belirtilen kurum_id için kurum kaydını döndürür."""
     temiz_id = kurum_kodu_temizle(kurum_id)
@@ -525,6 +540,167 @@ def kurum_kaydet(
         return False, f"Kurum kaydı başarısız (HTTP {resp.status_code}): {resp.text[:160]}"
     except Exception as exc:
         return False, f"Bağlantı hatası: {exc}"
+
+
+def demo_kurum_ve_lisans_hazirla(
+    kurum_adi: str,
+    kurum_id: Optional[str] = None,
+    yetkili_ad_soyad: str = "",
+    yetkili_eposta: str = "",
+    bitis_tarihi: Optional[Any] = None,
+    gecerlilik_gun: int = 3,
+    demo_kodu: str = "",
+    paket_tipi: str = "Profesyonel",
+) -> Tuple[bool, str, str]:
+    """
+    Demo talebi onaylandığında veya demo kodu kullanıldığında ilgili kurumun
+    `kurumlar` ve `lisanslar` kayıtlarını otomatik ve kalıcı şekilde oluşturur/günceller.
+    Döndürür: (basarili_mi, mesaj, temiz_kurum_id)
+    """
+    ad = str(kurum_adi or "").strip() or str(kurum_id or "").strip() or "Demo Kurum"
+    temiz_id = kurum_kodu_temizle(kurum_id or ad)
+    bugun = datetime.date.today()
+    bitis_dt = _tarih_cevir(bitis_tarihi, bugun + datetime.timedelta(days=max(1, int(gecerlilik_gun or 3))))
+    if bitis_dt < bugun:
+        bitis_dt = bugun + datetime.timedelta(days=max(1, int(gecerlilik_gun or 3)))
+
+    k_ok, k_mesaj = kurum_kaydet(
+        kurum_id=temiz_id,
+        kurum_adi=ad,
+        alt_baslik=f"{ad} — Demo Ortamı",
+        yetkili_ad_soyad=yetkili_ad_soyad,
+        yetkili_eposta=yetkili_eposta,
+    )
+    if not k_ok:
+        return False, k_mesaj, temiz_id
+
+    url, basliklar = _supabase_bilgileri_al()
+    if not url:
+        return False, "Supabase bağlantısı yapılandırılmamış.", temiz_id
+
+    guncel_paketler = paket_tanimlarini_getir()
+    paket_bilgi = guncel_paketler.get(paket_tipi, PAKET_TANIMLARI["Profesyonel"])
+    anahtar_degeri = str(demo_kodu or "").strip().upper() or lisans_anahtari_uret(temiz_id, paket_tipi=paket_tipi, periyot="Aylik")
+    not_metni = f"Demo erişim kodu ({anahtar_degeri}) için otomatik tanımlandı."
+
+    mevcut_lisanslar = [
+        k for k in lisanslar_getir()
+        if isinstance(k, dict) and kurum_kodu_temizle(k.get("kurum_id", "")) == temiz_id
+    ]
+    mevcut_lisanslar.sort(
+        key=lambda x: (
+            1 if str(x.get("durum")) == "Aktif" else 0,
+            str(x.get("bitis_tarihi") or ""),
+        ),
+        reverse=True,
+    )
+
+    try:
+        if mevcut_lisanslar and mevcut_lisanslar[0].get("id"):
+            lisans_id = mevcut_lisanslar[0]["id"]
+            guncel_payload = {
+                "lisans_anahtari": anahtar_degeri,
+                "paket_tipi": paket_tipi,
+                "periyot": "Demo",
+                "baslangic_tarihi": bugun.strftime("%Y-%m-%d"),
+                "bitis_tarihi": bitis_dt.strftime("%Y-%m-%d"),
+                "maks_kullanici": int(paket_bilgi.get("maks_kullanici", 10)),
+                "maks_arac": int(paket_bilgi.get("maks_arac", 3)),
+                "durum": "Aktif",
+                "notlar": not_metni,
+                "guncelleme_tarihi": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            }
+            resp = requests.patch(
+                f"{url}/rest/v1/lisanslar?id=eq.{lisans_id}",
+                headers=basliklar,
+                json=guncel_payload,
+                timeout=10,
+            )
+            if resp.status_code in (200, 204):
+                return True, f"Demo kurumu ({temiz_id}) ve lisansı ({bitis_dt.strftime('%Y-%m-%d')}) hazırlandı.", temiz_id
+            return False, f"Demo lisansı güncellenemedi (HTTP {resp.status_code}): {resp.text[:160]}", temiz_id
+
+        yeni_lisans = {
+            "kurum_id": temiz_id,
+            "lisans_anahtari": anahtar_degeri,
+            "paket_tipi": paket_tipi,
+            "periyot": "Demo",
+            "baslangic_tarihi": bugun.strftime("%Y-%m-%d"),
+            "bitis_tarihi": bitis_dt.strftime("%Y-%m-%d"),
+            "maks_kullanici": int(paket_bilgi.get("maks_kullanici", 10)),
+            "maks_arac": int(paket_bilgi.get("maks_arac", 3)),
+            "durum": "Aktif",
+            "notlar": not_metni,
+        }
+        istek_basliklari = dict(basliklar)
+        istek_basliklari["Prefer"] = "return=representation"
+        resp = requests.post(
+            f"{url}/rest/v1/lisanslar",
+            headers=istek_basliklari,
+            json=yeni_lisans,
+            timeout=10,
+        )
+        if resp.status_code in (200, 201):
+            return True, f"Demo kurumu ({temiz_id}) ve aktif lisansı ({bitis_dt.strftime('%Y-%m-%d')}) oluşturuldu.", temiz_id
+        return False, f"Demo lisansı oluşturulamadı (HTTP {resp.status_code}): {resp.text[:160]}", temiz_id
+    except Exception as exc:
+        return False, f"Bağlantı hatası: {exc}", temiz_id
+
+
+def demo_kodu_lisans_senkronize_et(demo_kodu: str) -> Optional[str]:
+    """
+    Verilen DEMO-XXXXXX kodu `asevi_veritabani` içindeki demo kayıtlarında geçerli ve
+    aktif ise ilgili kurumun `kurumlar` ve `lisanslar` satırını otomatik oluşturur ve `kurum_id` döndürür.
+    """
+    temiz_kod = str(demo_kodu or "").strip().upper()
+    if not temiz_kod:
+        return None
+
+    url, basliklar = _supabase_bilgileri_al()
+    if not url:
+        return None
+
+    try:
+        resp = requests.get(
+            f"{url}/rest/v1/asevi_veritabani",
+            headers=basliklar,
+            params={"id": "eq.saas_demo_yonetimi", "select": "veri"},
+            timeout=10,
+        )
+        if resp.status_code != 200:
+            return None
+        satirlar = resp.json()
+        if not isinstance(satirlar, list) or not satirlar or not isinstance(satirlar[0].get("veri"), dict):
+            return None
+
+        veri = satirlar[0]["veri"]
+        kod_listesi = veri.get("kodlar") if isinstance(veri.get("kodlar"), list) else []
+        bugun = datetime.date.today()
+
+        for item in kod_listesi:
+            if not isinstance(item, dict):
+                continue
+            if str(item.get("kod") or "").strip().upper() != temiz_kod:
+                continue
+            if item.get("aktif") is False or str(item.get("aktif")).lower() == "false":
+                return None
+            bitis_dt = _tarih_cevir(item.get("bitis"), None)
+            if bitis_dt is not None and bitis_dt < bugun:
+                return None
+
+            kurum_adi = str(item.get("kurum_adi") or "Demo Kurum").strip()
+            eposta = str(item.get("eposta") or "").strip()
+            ok, _msg, kurum_id = demo_kurum_ve_lisans_hazirla(
+                kurum_adi=kurum_adi,
+                yetkili_eposta=eposta,
+                bitis_tarihi=bitis_dt or (bugun + datetime.timedelta(days=3)),
+                demo_kodu=temiz_kod,
+            )
+            if ok:
+                return kurum_id
+    except Exception:
+        return None
+    return None
 
 
 def lisans_olustur_ve_kaydet(
