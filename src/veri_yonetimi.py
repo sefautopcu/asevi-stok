@@ -176,11 +176,12 @@ def _kurum_izole_kaydet(kayit_id: str, veri, zorla: bool = False) -> None:
         if resp.status_code in (200, 201) and "_db_hash" in st.session_state:
             try:
                 from src.cekirdek import _veri_hash
-                st.session_state["_db_hash"][hedef_id] = _veri_hash(resp.json()[0]["veri"])
+                kaydedilen = resp.json()[0]["veri"] if resp.json() else veri
+                st.session_state["_db_hash"][hedef_id] = _veri_hash(kaydedilen)
             except Exception:
                 pass
     except Exception:
-        pass
+        pass    
 
 
 def _sql_kurum_uyumlu_mu() -> bool:

@@ -476,7 +476,8 @@ def oturumu_baslat(kullanici_adi, kurum_id=None):
 def sifre_degistir(kullanici, yeni_sifre, haric_token=None, zorunlu=False):
     kullanicilar = st.session_state.setdefault("kullanicilar", {})
     k = kullanicilar.setdefault(kullanici, {"rol": "kullanici"})
-    k["sifre"] = sifre_hashle_yeni(yeni_sifre)
+    yeni_hash = sifre_hashle_yeni(yeni_sifre)
+    k["sifre"] = yeni_hash
     if zorunlu:
         k["sifre_degistirilmeli"] = True
         st.session_state.pop("_sifre_degisimi_tamamlandi_kullanici", None)
@@ -487,9 +488,27 @@ def sifre_degistir(kullanici, yeni_sifre, haric_token=None, zorunlu=False):
     if st.session_state.get("demo_modu", False):
         return
 
+    kurum_kodu = str(
+        k.get("kurum_id")
+        or st.session_state.get("aktif_kurum_id")
+        or _aktif_kurum_kodu()
+        or "aziziye-asevi"
+    ).strip().lower()
+
+    try:
+        from src.kullanici_yonetimi import kurum_kullanicilari_kaydet, kurum_kullanicilarini_getir
+        mevcut_kurum_k = kurum_kullanicilarini_getir(kurum_kodu) or {}
+        if kullanici in mevcut_kurum_k:
+            mevcut_kurum_k[kullanici]["sifre"] = yeni_hash
+            if not zorunlu:
+                mevcut_kurum_k[kullanici].pop("sifre_degistirilmeli", None)
+            kurum_kullanicilari_kaydet(mevcut_kurum_k, kurum_kodu)
+    except Exception:
+        pass
+
     kullanıcıları_kaydet(st.session_state.kullanicilar)
     kullanici_oturumlarini_kapat(kullanici, haric_token)
-    giris_logla(kullanici, "şifre değiştirildi")
+    giris_logla(kullanici, "şifre değiştirildi")    
 
 def oturumu_kapat():
     kullanici = st.session_state.get("aktif_kullanici", "misafir")
