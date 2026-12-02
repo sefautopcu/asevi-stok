@@ -212,15 +212,14 @@ def varsayilan_kullanicilar_olustur():
     return kayit
 
 def kullanıcıları_yukle():
-    from src.app_runtime import _supabase_ham_oku, supabase_veri_kaydet
-    from src.supabase_db import SUPABASE_URL, SUPABASE_KEY
-    
+    from src.supabase_db import SUPABASE_URL, SUPABASE_KEY, _supabase_ham_oku
+
     db_durumu = "yok"
     if SUPABASE_URL and SUPABASE_KEY:
         db_durumu, ham_data = _supabase_ham_oku("kullanici_yetkileri")
         data = ham_data if db_durumu == "ok" else None
     else:
-        data = None
+        data = None        
     ilk_kurulum = (not isinstance(data, dict)) or (not data)
     if ilk_kurulum:
         data = varsayilan_kullanicilar_olustur()
@@ -266,8 +265,35 @@ def kullanıcıları_yukle():
     return data
 
 def kullanıcıları_kaydet(veri):
-    from src.app_runtime import supabase_veri_kaydet
-    supabase_veri_kaydet("kullanici_yetkileri", veri)
+    import requests
+    from src.supabase_db import SUPABASE_URL, SUPABASE_KEY, _supa_basliklar
+
+    if not SUPABASE_URL or not SUPABASE_KEY:
+        return
+
+    kayit_id = "kullanici_yetkileri"
+    try:
+        import streamlit as st
+        aktif_kurum = str(
+            (st.session_state.get("kullanici_meta") or {}).get("kurum_id")
+            or st.query_params.get("kurum")
+            or st.session_state.get("aktif_kurum_id")
+            or "aziziye-asevi"
+        ).strip().lower()
+        if aktif_kurum and aktif_kurum != "aziziye-asevi":
+            kayit_id = f"{aktif_kurum}__{kayit_id}"
+    except Exception:
+        pass
+
+    requests.post(
+        f"{SUPABASE_URL}/rest/v1/asevi_veritabani",
+        headers=_supa_basliklar({
+            "Content-Type": "application/json",
+            "Prefer": "resolution=merge-duplicates,return=representation",
+        }),
+        json={"id": kayit_id, "veri": veri},
+        timeout=10,
+    )
 
 def _kurum_kullanici_kayit_anahtari(kurum_id: str) -> str:
     temiz = str(kurum_id or "aziziye-asevi").strip().lower() or "aziziye-asevi"
