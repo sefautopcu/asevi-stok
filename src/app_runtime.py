@@ -1361,12 +1361,14 @@ if st.session_state.oturum_aktif and SUPABASE_URL and SUPABASE_KEY:
         st.session_state["_oturum_son_dogrulama"] = _simdi
         _d, _oturumlar = _supabase_ham_oku("aktif_oturumlar")
         if _d in ("ok", "yok"):
-            _kayit = (_oturumlar or {}).get(_token_hashle(st.session_state.oturum_token)) if isinstance(_oturumlar, dict) else None
+            _mevcut_hash = _token_hashle(st.session_state.oturum_token)
+            _kayit = (_oturumlar or {}).get(_mevcut_hash) if isinstance(_oturumlar, dict) else None
             if not _kayit or _kayit.get("bitis", 0) <= _simdi:
                 oturumu_zorla_kapat(
                     "Hesabınızla başka bir cihazdan oturum açıldığı veya oturumunuz sonlandırıldığı için çıkış yapıldı. Lütfen yeniden giriş yapın.",
                     "başka cihazdan giriş veya sunucu oturum sonlandırma",
                 )
+                st.rerun()
         if st.session_state.oturum_aktif and not st.session_state.get("demo_modu", False):
             from src.kullanici_yonetimi import kurum_kullanicilarini_getir
             _aktif_k_kodu = _aktif_kurum_kodu()
@@ -1383,7 +1385,11 @@ if st.session_state.oturum_aktif and SUPABASE_URL and SUPABASE_KEY:
                         _guncel_k_sozluk[_aktif_k_adi]["sifre"] = _mevcut_hash
                 st.session_state.kullanicilar = _guncel_k_sozluk
                 if st.session_state.aktif_kullanici not in st.session_state.kullanicilar:
-                    oturumu_zorla_kapat("Hesabınız bulunamadı. Lütfen yöneticiyle iletişime geçin.", "hesap silinmiş, oturum kapandı")
+                    oturumu_zorla_kapat(
+                        "Hesabınız bulunamadı. Lütfen yöneticiyle iletişime geçin.",
+                        "hesap silinmiş, oturum kapandı",
+                    )
+                    st.rerun()
                     
 if st.session_state.oturum_aktif:
     if "arayuz_sayfa_ayarlari" not in st.session_state:
