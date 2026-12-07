@@ -524,6 +524,9 @@ def super_admin_lisans_paneli_goster() -> None:
         deger = lisans_durumu_degerlendir(kayit, bugun=bugun, paket_tanimlari=paket_tanimlari)
         if deger["aktif"]:
             aktif_lisans_sayisi += 1
+            k_id_norm = str(kayit.get("kurum_id") or "").strip().lower()
+            if k_id_norm == "aziziye-asevi":
+                continue
             if deger["kalan_gun"] <= 15:
                 yaklasan_bitis_sayisi += 1
             p_tipi = str(kayit.get("paket_tipi") or "Profesyonel")
@@ -532,7 +535,7 @@ def super_admin_lisans_paneli_goster() -> None:
             if periyot.startswith("ay"):
                 toplam_yillik_hacim += float(p_bilgi.get("aylik_fiyat_tl", 0)) * 12
             else:
-                toplam_yillik_hacim += float(p_bilgi.get("yillik_fiyat_tl", 0))
+                toplam_yillik_hacim += float(p_bilgi.get("yillik_fiyat_tl", 0))                
 
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Kayıtlı Kurum", len(kurumlar))
@@ -692,19 +695,20 @@ def super_admin_lisans_paneli_goster() -> None:
                     if periyot.lower().startswith("ay")
                     else _tl_bicimlendir(p_bilgi.get("yillik_fiyat_tl", 0)) + "/yıl"
                 )
+                is_ana_sahip = str(kayit.get("kurum_id") or "").strip().lower() == "aziziye-asevi"
                 tablo_satirlari.append(
                     {
                         "Kurum Kodu": kayit.get("kurum_id", ""),
                         "Lisans Anahtarı": kayit.get("lisans_anahtari", ""),
-                        "Paket": p_bilgi.get("gorunen_ad", p_tipi),
-                        "Ücret": ucret_str,
-                        "Periyot": periyot,
+                        "Paket": "Süper Admin (Tam Yetki)" if is_ana_sahip else p_bilgi.get("gorunen_ad", p_tipi),
+                        "Ücret": "Ana Sistem (Ücretsiz)" if is_ana_sahip else ucret_str,
+                        "Periyot": "Süresiz" if is_ana_sahip else periyot,
                         "Başlangıç": kayit.get("baslangic_tarihi", ""),
-                        "Bitiş": kayit.get("bitis_tarihi", ""),
-                        "Kalan Gün": deger["kalan_gun"],
-                        "Durum": "Aktif" if deger["aktif"] else str(kayit.get("durum") or "Pasif"),
+                        "Bitiş": "Süresiz" if is_ana_sahip else kayit.get("bitis_tarihi", ""),
+                        "Kalan Gün": "∞ (Süresiz)" if is_ana_sahip else deger["kalan_gun"],
+                        "Durum": "Süresiz Aktif" if is_ana_sahip else ("Aktif" if deger["aktif"] else str(kayit.get("durum") or "Pasif")),
                     }
-                )
+                )                
             st.dataframe(tablo_satirlari, use_container_width=True, hide_index=True)
 
             st.markdown("#### Lisans Süresi Uzat, Paket Değiştir veya Durum Güncelle")
