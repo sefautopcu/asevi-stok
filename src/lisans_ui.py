@@ -561,7 +561,7 @@ def _super_admin_rapor_html_uret(
     kullanicilar: List[Dict[str, Any]],
     demo_verisi: Dict[str, Any],
     paket_tanimlari: Dict[str, Dict[str, Any]],
-    tetikleme_tipi: str = "Otomatik Giriş Bildirimi",
+    tetikleme_tipi: str = "Sistem Değişikliği Bildirimi",
 ) -> str:
     """Süper Admin için kurumsal koyu/altın temalı, zengin HTML rapor e-postası üretir."""
     import html as _html
@@ -749,7 +749,7 @@ def _super_admin_rapor_html_uret(
 
         <!-- Alt Bilgi -->
         <div style="background:#070b14;padding:16px 32px;border-top:1px solid #1e293b;text-align:center;font-size:11px;color:#64748b;">
-          Bu bildirim yalnızca <strong>aziziye-asevi / admin</strong> Süper Admin oturumu açıldığında güvenlik ve takip amacıyla <strong>sefaunaltopcu@gmail.com</strong> adresine gönderilmektedir.
+          Bu bildirim yalnızca <strong>aziziye-asevi / admin</strong> oturumunda yapılan kurum, lisans, paket ve demo değişikliklerinde veya manuel talepte <strong>sefaunaltopcu@gmail.com</strong> adresine gönderilmektedir.
         </div>
       </div>
     </body>
@@ -761,7 +761,7 @@ def _super_admin_rapor_mail_gonder(
     kurumlar: List[Dict[str, Any]],
     lisanslar: List[Dict[str, Any]],
     paket_tanimlari: Dict[str, Dict[str, Any]],
-    tetikleme_tipi: str = "Otomatik Giriş Bildirimi",
+    tetikleme_tipi: str = "Sistem Değişikliği Bildirimi",
 ) -> Tuple[bool, str]:
     """Süper Admin kullanıcı & lisans özetini HTML e-posta olarak sefaunaltopcu@gmail.com adresine gönderir."""
     import smtplib
@@ -825,7 +825,7 @@ def super_admin_lisans_paneli_goster() -> None:
     if _aktif_kul_super != "admin" or _aktif_kurum_super != "aziziye-asevi" or _aktif_rol_super != "admin":
         st.error("🔒 Bu yönetim paneline yalnızca ana sistem sahibi (aziziye-asevi / admin) erişebilir.")
         st.stop()
-        return   
+        return
 
     st.markdown("## 🛡️ SaaS Lisans, Paket ve Müşteri Kurum Yönetimi")
     st.caption(
@@ -839,17 +839,7 @@ def super_admin_lisans_paneli_goster() -> None:
     lisanslar = lisanslar_getir()
     bugun = datetime.date.today()
 
-    # Sadece aziziye-asevi / admin oturumu için ilk girişte 1 kez otomatik + istenirse manuel rapor maili
-    if not st.session_state.get("saas_admin_ozet_mail_gonderildi", False):
-        st.session_state["saas_admin_ozet_mail_gonderildi"] = True
-        _oto_ok, _oto_msg = _super_admin_rapor_mail_gonder(
-            kurumlar=kurumlar,
-            lisanslar=lisanslar,
-            paket_tanimlari=paket_tanimlari,
-            tetikleme_tipi="Otomatik Giriş Bildirimi (aziziye-asevi / admin)",
-        )
-        st.session_state["saas_admin_son_mail_durum"] = (_oto_ok, _oto_msg)
-
+    # Sadece değişiklik yapıldığında otomatik + istenirse manuel rapor maili
     col_mail_bilgi, col_mail_btn = st.columns([3, 1])
     with col_mail_bilgi:
         son_durum = st.session_state.get("saas_admin_son_mail_durum")
@@ -858,6 +848,11 @@ def super_admin_lisans_paneli_goster() -> None:
                 st.caption(f"📧 {son_durum[1]}")
             else:
                 st.caption(f"⚠️ {son_durum[1]}")
+        else:
+            st.caption(
+                "📧 Kurum, lisans, paket veya demo değişikliği yapıldığında güncel rapor "
+                "otomatik olarak sefaunaltopcu@gmail.com adresine iletilir."
+            )
     with col_mail_btn:
         if st.button("📨 Kullanıcı Raporunu Şimdi Mail Gönder", use_container_width=True, key="manuel_admin_rapor_mail_btn"):
             with st.spinner("Zengin HTML kullanıcı ve kurum raporu hazırlanıp gönderiliyor..."):
@@ -871,7 +866,7 @@ def super_admin_lisans_paneli_goster() -> None:
                 if _man_ok:
                     st.toast(_man_msg, icon="✅")
                 else:
-                    st.error(_man_msg)    
+                    st.error(_man_msg)
 
     # Üst Özet Metrikleri
     aktif_lisans_sayisi = 0
@@ -893,7 +888,7 @@ def super_admin_lisans_paneli_goster() -> None:
             if periyot.startswith("ay"):
                 toplam_yillik_hacim += float(p_bilgi.get("aylik_fiyat_tl", 0)) * 12
             else:
-                toplam_yillik_hacim += float(p_bilgi.get("yillik_fiyat_tl", 0))                
+                toplam_yillik_hacim += float(p_bilgi.get("yillik_fiyat_tl", 0))
 
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Kayıtlı Kurum", len(kurumlar))
@@ -995,6 +990,13 @@ def super_admin_lisans_paneli_goster() -> None:
                     )
                     if l_ok and uretilen:
                         st.success(f"✅ {k_mesaj} — {l_mesaj}")
+                        _oto_ok, _oto_msg = _super_admin_rapor_mail_gonder(
+                            kurumlar=kurumlar_getir(),
+                            lisanslar=lisanslar_getir(),
+                            paket_tanimlari=paket_tanimlari,
+                            tetikleme_tipi=f"Yeni Kurum & Lisans Eklendi ({temiz_kod})",
+                        )
+                        st.session_state["saas_admin_son_mail_durum"] = (_oto_ok, _oto_msg)
                         st.code(uretilen.get("lisans_anahtari", ""), language="text")
                         y_bilgi = uretilen.get("_ilk_yonetici") or {}
                         if y_bilgi.get("kullanici_adi"):
@@ -1066,7 +1068,7 @@ def super_admin_lisans_paneli_goster() -> None:
                         "Kalan Gün": "∞ (Süresiz)" if is_ana_sahip else deger["kalan_gun"],
                         "Durum": "Süresiz Aktif" if is_ana_sahip else ("Aktif" if deger["aktif"] else str(kayit.get("durum") or "Pasif")),
                     }
-                )                
+                )
             st.dataframe(tablo_satirlari, use_container_width=True, hide_index=True)
 
             st.markdown("#### Lisans Süresi Uzat, Paket Değiştir veya Durum Güncelle")
@@ -1122,6 +1124,13 @@ def super_admin_lisans_paneli_goster() -> None:
                             yeni_bitis.strftime("%Y-%m-%d"),
                         )
                         st.success(f"✅ {g_mesaj}")
+                        _oto_ok, _oto_msg = _super_admin_rapor_mail_gonder(
+                            kurumlar=kurumlar_getir(),
+                            lisanslar=lisanslar_getir(),
+                            paket_tanimlari=paket_tanimlari,
+                            tetikleme_tipi=f"Lisans Güncellendi ({secili_kayit.get('kurum_id', '')} → {yeni_durum})",
+                        )
+                        st.session_state["saas_admin_son_mail_durum"] = (_oto_ok, _oto_msg)
                         st.info(
                             "Yerel kurulum kullanan müşterinin `secrets.toml` dosyasını güncellemek isterseniz "
                             "yeni tarih ve imza satırları:"
@@ -1225,6 +1234,13 @@ def super_admin_lisans_paneli_goster() -> None:
             p_ok, p_mesaj = paket_tanimlarini_kaydet(duzenlenecek_paketler)
             if p_ok:
                 st.success(f"✅ {p_mesaj}")
+                _oto_ok, _oto_msg = _super_admin_rapor_mail_gonder(
+                    kurumlar=kurumlar_getir(),
+                    lisanslar=lisanslar_getir(),
+                    paket_tanimlari=paket_tanimlarini_getir(),
+                    tetikleme_tipi="Paket & Fiyat Ayarları Güncellendi",
+                )
+                st.session_state["saas_admin_son_mail_durum"] = (_oto_ok, _oto_msg)
                 st.rerun()
             else:
                 st.error(p_mesaj)
@@ -1287,6 +1303,13 @@ def super_admin_lisans_paneli_goster() -> None:
                         st.code(uretilen_kod, language="text")
                     if hazir_ok:
                         st.caption(f"Otomatik hazırlanan Kurum Kodu: `{hazir_kurum_id}`")
+                    _oto_ok, _oto_msg = _super_admin_rapor_mail_gonder(
+                        kurumlar=kurumlar_getir(),
+                        lisanslar=lisanslar_getir(),
+                        paket_tanimlari=paket_tanimlari,
+                        tetikleme_tipi=f"Demo Talebi Onaylandı ({uretilen_kod})",
+                    )
+                    st.session_state["saas_admin_son_mail_durum"] = (_oto_ok, _oto_msg)
                     st.rerun()
                 else:
                     st.error(msg)
@@ -1326,6 +1349,13 @@ def super_admin_lisans_paneli_goster() -> None:
                         st.code(m_kod, language="text")
                     if m_hazir_ok:
                         st.caption(f"Otomatik hazırlanan Kurum Kodu: `{m_kurum_id}`")
+                    _oto_ok, _oto_msg = _super_admin_rapor_mail_gonder(
+                        kurumlar=kurumlar_getir(),
+                        lisanslar=lisanslar_getir(),
+                        paket_tanimlari=paket_tanimlari,
+                        tetikleme_tipi=f"Yeni Demo Tanımlandı ({m_kod})",
+                    )
+                    st.session_state["saas_admin_son_mail_durum"] = (_oto_ok, _oto_msg)
                     st.rerun()
                 else:
                     st.error(m_msg)
@@ -1444,6 +1474,13 @@ def super_admin_lisans_paneli_goster() -> None:
                 st.session_state["hazir_demo_kodu"] = str(d_uretilen_kod or "")
                 st.session_state["hazir_demo_kurum"] = temiz_d_kod
                 st.success(f"✅ Demo tanımlandı! Erişim Kodu: `{d_uretilen_kod}`")
+                _oto_ok, _oto_msg = _super_admin_rapor_mail_gonder(
+                    kurumlar=kurumlar_getir(),
+                    lisanslar=lisanslar_getir(),
+                    paket_tanimlari=paket_tanimlari,
+                    tetikleme_tipi=f"Demo ZIP Paketi Tanımlandı ({d_uretilen_kod})",
+                )
+                st.session_state["saas_admin_son_mail_durum"] = (_oto_ok, _oto_msg)
 
             aktif_demo_kodu = str(st.session_state.get("hazir_demo_kodu") or "")
             if aktif_demo_kodu:
