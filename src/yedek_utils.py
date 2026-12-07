@@ -1,6 +1,15 @@
 """Backup payload orchestration and validation, separated from Streamlit state."""
 
 
+def _kayit_basarili_mi(sonuc):
+    """veri_kaydet çağrısının boolean veya (bool, mesaj) dönüşünü değerlendirir."""
+    if isinstance(sonuc, tuple):
+        return bool(sonuc[0]) if len(sonuc) > 0 else False
+    if sonuc is None:
+        return True
+    return bool(sonuc)
+
+
 def yedek_paketi_olustur(
     supabase_url, supabase_key, anahtarlar, ham_oku, zaman_etiketi, olusturan
 ):
@@ -37,10 +46,27 @@ def yedek_geri_yukle(
     if not otomatik_yedek_al("Geri yükleme öncesi otomatik yedek"):
         return False, "Geri yükleme öncesi otomatik yedek alınamadı; güvenlik için iptal edildi."
 
+    basarili_sayisi = 0
+    hatali_bolumler = []
     for key, value in yazilacak.items():
-        veri_kaydet(key, value)
+        try:
+            sonuc = veri_kaydet(key, value)
+        except Exception:
+            sonuc = False
+        if _kayit_basarili_mi(sonuc):
+            basarili_sayisi += 1
+        else:
+            hatali_bolumler.append(key)
+
+    if hatali_bolumler:
+        return (
+            False,
+            f"Geri yükleme kısmen başarısız ({basarili_sayisi}/{len(yazilacak)} bölüm yazıldı). "
+            f"Hatalı bölümler: {', '.join(hatali_bolumler)}.",
+        )
+
     bellekteki_veriyi_temizle()
-    return True, f"{len(yazilacak)} bölüm geri yüklendi."
+    return True, f"{basarili_sayisi} bölüm geri yüklendi."
 
 
 def yedek_verisini_dogrula(paket, izinli_anahtarlar, sozluk_anahtarlari=()):

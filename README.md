@@ -32,14 +32,15 @@
 
 **sefaasevi**, belediyeler, sosyal yardımlaşma vakıfları, dernekler ve kurumsal yemekhanelerin uçtan uca tüm operasyonel süreçlerini—mal alımı ve depo yönetiminden reçete ölçeklemeye, günlük yemek üretimi ve kalori analizinden araç sefer/mahalle teslimat takibine, SaaS abonelik lisanslamasından personel yönetimine kadar—tek bir dijital merkezde birleştiren kurumsal yönetim platformudur.
 
-Sistem arka planda **HMAC-SHA256 kriptografik lisans doğrulama, Fernet (AES-128) uçtan uca şifreleme, Optimistic Concurrency Control (CAS) çakışma koruması, geri alınabilir Denetim İzi (Audit Log) ve kapsamlı `pytest` otomasyonu** üzerine inşa edilmiştir.
+Sistem arka planda **HMAC-SHA256 kriptografik lisans doğrulama, Fernet (AES-128) uçtan uca şifreleme, Yerel SQLite / Supabase PostgreSQL hibrit veritabanı mimarisi, Optimistic Concurrency Control (CAS) çakışma koruması, geri alınabilir Denetim İzi (Audit Log) ve kapsamlı `pytest` otomasyonu** üzerine inşa edilmiştir.
 
 ---
 
 ## ✨ Öne Çıkan Özellikler
 
 * 🔐 **SaaS Lisanslama & Çoklu Kurum Yönetimi (v2.1.0):** Aylık ve yıllık abonelik planları (`Başlangıç`, `Profesyonel`, `Kurumsal`), HMAC-SHA256 imzalı lisans anahtarı üretimi, dinamik paket/fiyat düzenleme, süre uzatma ve paket bazlı otomatik modül yetkilendirme.
-* 🔔 **Üst Bar Güvenlik Rozetleri & Canlı Bildirim Merkezi:** Fernet şifreleme durumu, Supabase RLS rolü, kalan oturum süresi ve kritik stok/SKT/üretim uyarılarını anlık gösteren bildirim merkezi.
+* 💾 **Yerel SQLite & Bulut Hibrit Mimari:** Tamamen çevrimdışı yerel SQLite veritabanı (`YEREL_VERITABANI_AKTIF = true`) veya Supabase PostgreSQL bulut senkronizasyonu; kesinti anında otomatik yerel moda geçiş ve tek tıkla buluta eşitleme desteği.
+* 🔔 **Üst Bar Güvenlik Rozetleri & Canlı Bildirim Merkezi:** Fernet şifreleme durumu, veritabanı modu, kalan oturum süresi ve kritik stok/SKT/üretim uyarılarını anlık gösteren bildirim merkezi.
 * 📊 **Operasyonel Analiz ve Uç Değer Raporları:** Reçete, günlük üretim, depo/stok, dağıtım ve personel modüllerindeki en yüksek/en düşük performans uçlarını ve **Aylık / Yıllık Karşılaştırma** trendlerini nokta-matris grafiklerle analiz eder.
 * 📦 **Akıllı Depo & Stok Yönetimi:** Fatura ve bağış bazlı giriş, ağırlıklı ortalama ve parti bazlı birim maliyet hesabı, SKT/STT geri sayım uyarıları, kritik seviye takibi, çoklu depo ve demirbaş zimmet yönetimi.
 * 📱 **QR Kod ile Hızlı Sarfiyat:** Paketli ürünler için yazdırılabilir QR etiketleri üretme ve kamera/okuyucu ile saniyeler içinde stoktan düşüm yapma.
@@ -67,8 +68,9 @@ Sistem arka planda **HMAC-SHA256 kriptografik lisans doğrulama, Fernet (AES-128
 ## 🚀 Kurulum ve Çalıştırma
 
 ### 1. Depoyu Klonlayın ve Bağımlılıkları Kurun
+
 ```bash
-git clone https://github.com/sefaunaltpc/sefaasevi.git
+git clone [https://github.com/sefaunaltpc/sefaasevi.git](https://github.com/sefaunaltpc/sefaasevi.git)
 cd sefaasevi
 python -m venv .venv
 # Windows:
@@ -78,31 +80,14 @@ source .venv/bin/activate
 
 pip install -r requirements.txt
 
-Ortam Değişkenlerini Yapılandırın
-
-KURUM_ID = "kurum-kodu"
-SUPABASE_URL = "https://PROJE_ID.supabase.co"
-SUPABASE_KEY = "SUPABASE_SERVICE_ROLE_KEY"
-FERNET_KEY = "URETILEN_32_BYTE_URLSAFE_BASE64_ANAHTAR"
-MASTER_KEY = "GUVENLI_KURTARMA_ANAHTARI"
-LISANS_IMZA_ANAHTARI = "HMAC_LISANS_IMZA_ANAHTARI"
-
-
-Testleri Çalıştırın ve Uygulamayı Başlatın
-
-# Birim testlerini çalıştır
-pytest -q
-
-# Uygulamayı başlat
-streamlit run app.py
-
 
 🏗️ Proje Mimarisi (Dosya Yapısı)
 
 sefaasevi/
-├── app.py                          # Streamlit ana giriş noktası
+├── app.py                          # Streamlit ana giriş noktası (runpy başlatıcı)
 ├── requirements.txt                # Uygulama ve test bağımlılıkları
 ├── LICENSE                         # Ticari yazılım lisansı
+├── .gitignore                      # Gizli anahtar, veritabanı ve paket hariç tutma kuralları
 ├── .streamlit/
 │   ├── config.toml                 # Koyu tema (#040711) ve sunucu ayarları
 │   └── secrets.toml                # Gizli anahtarlar (Git hariç)
@@ -112,16 +97,16 @@ sefaasevi/
 │   ├── lisans_yonetimi.py          # HMAC-SHA256 lisans anahtarı üretici ve doğrulayıcı
 │   ├── lisans_db.py                # Kurum, abonelik ve dinamik paket veritabanı katmanı
 │   ├── lisans_bekcisi.py           # Süre dolumu kilidi ve paket bazlı modül filtresi
-│   ├── lisans_ui.py                # Süper Admin SaaS Lisans & Müşteri Yönetim Merkezi
-│   ├── supabase_db.py              # Supabase REST/Client bağlantısı ve CAS işlemleri
+│   ├── lisans_ui.py                # Süper Admin SaaS Lisans, Paket ve ZIP Paket Üretici Merkezi
+│   ├── demo_ortami.py              # Süreli demo talepleri ve erişim kodu yönetimi
+│   ├── yerel_db.py                 # Yerel SQLite motoru, yedekleme ve secrets koruma katmanı
+│   ├── supabase_db.py              # Supabase REST bağlantısı, CAS ve bulut senkronizasyonu
 │   ├── auth_session.py             # Oturum yönetimi, rate-limiting ve giriş güvenliği
 │   ├── cekirdek.py                 # Fernet şifreleme ve temel iş kuralları
 │   ├── veri_yonetimi.py            # Standart veri okuma/yazma ve audit işlemleri
 │   ├── ui_kartlar.py               # Kurumsal üst bar, güvenlik rozetleri ve KPI kartları
 │   └── *_ui.py                     # Sayfalara özel modüler arayüz dosyaları
-└── tests/                          # Otomatik birim testleri (pytest)
-
-📄 Lisans
+└── tests/                          # Otomatik birim testleri (pytest - 168 test)
 
 Bu yazılım tescilli ticari lisans altındadır. İzinsiz kopyalanamaz, çoğaltılamaz veya dağıtılamaz. Detaylar için LICENSE dosyasına bakınız.
 

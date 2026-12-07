@@ -1,3 +1,4 @@
+import datetime
 from src.ui_kartlar import bolum_basligi_goster
 
 
@@ -23,22 +24,76 @@ def _guvenlik_karti_html(kategori, baslik, alt_durum, ipucu, renk, svg_ikon, htm
     """)
 
 
+def _lisans_kalan_sure_metni(bitis_tarihi: datetime.date, bugun: datetime.date) -> tuple[str, str, str]:
+    kalan_gun = (bitis_tarihi - bugun).days
+    if kalan_gun < 0:
+        return "Lisans Süresi Doldu", f"{abs(kalan_gun)} gün geçti", "#ef4444"
+    if kalan_gun == 0:
+        return "Son Gün (Bugün)", "Bugün sona eriyor", "#ef4444"
+
+    yil = kalan_gun // 365
+    ay = (kalan_gun % 365) // 30
+    gun = (kalan_gun % 365) % 30
+    parcalar = []
+    if yil > 0:
+        parcalar.append(f"{yil} Yıl")
+    if ay > 0:
+        parcalar.append(f"{ay} Ay")
+    if gun > 0 or not parcalar:
+        parcalar.append(f"{gun} Gün")
+    ozet = " ".join(parcalar)
+    renk = "#ef4444" if kalan_gun <= 15 else ("#f59e0b" if kalan_gun <= 45 else "#10b981")
+    return f"{ozet} Kaldı", f"Bitiş: {bitis_tarihi.strftime('%d.%m.%Y')} ({kalan_gun} gün)", renk
+
+
 def guvenlik_durumu_rozetlerini_goster(st, SUPABASE_URL, SUPABASE_KEY, supabase_anahtar_rolu, cerez_kontrol, html_escape, bosta_kalma_suresi_sn, kullanici_db, ESKI_VARSAYILAN_HASHLER):
     bolum_basligi_goster(
         st,
         "kalkan",
         "Güvenlik Durumu ve Sistem Koruması",
-        "Veritabanı anahtar yetkisi, oturum çerezi, kurtarma anahtarı ve şifre güvenliği canlı durumu (detay için kartların üzerine gelin)",
+        "Veritabanı, yerel yedekleme, oturum çerezi, lisans süresi ve şifre güvenliği canlı durumu (detay için kartların üzerine gelin)",
         vurgu_renk="#38bdf8",
     )
 
-    # 1. Supabase Durum Hesaplaması
-    if not SUPABASE_URL or not SUPABASE_KEY:
+    # 1. Veritabanı / Yerel Yedekleme Durumu
+    yerel_aktif = False
+    yedek_bilgi = {}
+    try:
+        from src.yerel_db import yerel_db_aktif_mi, yerel_yedek_durumu_getir
+        yerel_aktif = yerel_db_aktif_mi()
+        if yerel_aktif:
+            yedek_bilgi = yerel_yedek_durumu_getir()
+    except Exception:
+        yerel_aktif = False
+
+    if yerel_aktif:
+        klasor_yolu = yedek_bilgi.get("klasor_yolu", "")
+        yedek_sayisi = yedek_bilgi.get("yedek_sayisi", 0)
+        son_zaman = yedek_bilgi.get("son_yedek_zaman", "")
+        if yedek_bilgi.get("yedek_var"):
+            sb_kart = (
+                "YEREL VERİTABANI & YEDEK",
+                f"Yerel Yedek Aktif ({yedek_sayisi})",
+                f"Son: {son_zaman}" if son_zaman else "Yedek Klasörü Sağlıklı",
+                f"SQLite yerel veritabanı aktif. Yedek klasörü: {klasor_yolu}",
+                "#10b981",
+                '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>',
+            )
+        else:
+            sb_kart = (
+                "YEREL VERİTABANI & YEDEK",
+                "Yerel Yedek Yok",
+                "Yedek Dosyası Bulunamadı",
+                f"Yerel SQLite aktif ancak yedek klasöründe henüz yedek dosyası yok. Klasör yolu: {klasor_yolu}",
+                "#ef4444",
+                '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><line x1="2" y1="2" x2="22" y2="22"/></svg>',
+            )
+    elif not SUPABASE_URL or not SUPABASE_KEY:
         sb_kart = (
             "VERİTABANI BAĞLANTISI",
-            "Supabase Bağlantısı Yok",
+            "Veritabanı Bağlantısı Yok",
             "Bağlantı Pasif",
-            "Supabase bağlı değil: veriler kalıcı olarak saklanmıyor ve yedek/giriş kaydı çalışmıyor.",
+            "Supabase veya yerel SQLite aktif değil: veriler kalıcı olarak saklanmıyor.",
             "#ef4444",
             '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><line x1="2" y1="2" x2="22" y2="22"/></svg>',
         )
@@ -49,7 +104,7 @@ def guvenlik_durumu_rozetlerini_goster(st, SUPABASE_URL, SUPABASE_KEY, supabase_
                 "VERİTABANI YETKİSİ",
                 "Supabase (Anon)",
                 "Düşük Yetki Uyarısı",
-                "Supabase'de herkese açık (anon) anahtar kullanılıyor. RLS'yi açın ve `service_role` anahtarına geçin (`supabase_guvenlik.sql`).",
+                "Supabase'de herkese açık (anon) anahtar kullanılıyor. RLS'yi açın ve `service_role` anahtarına geçin.",
                 "#f59e0b",
                 '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
             )
@@ -87,7 +142,7 @@ def guvenlik_durumu_rozetlerini_goster(st, SUPABASE_URL, SUPABASE_KEY, supabase_
             "OTURUM KORUMASI",
             "Adres Çubuğu Oturumu",
             "URL Token Modu",
-            "Oturum anahtarı hâlâ adres çubuğunda. Çerez desteği için `requirements.txt` dosyasına `streamlit-cookies-controller` ekleyin.",
+            "Oturum anahtarı hâlâ adres çubuğunda.",
             "#38bdf8",
             '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>',
         )
@@ -107,7 +162,7 @@ def guvenlik_durumu_rozetlerini_goster(st, SUPABASE_URL, SUPABASE_KEY, supabase_
             "KURTARMA ANAHTARI",
             "Kurtarma Anahtarı Yok",
             "Tanımlı Değil",
-            "MASTER_KEY tanımlı değil: şifre kurtarma devre dışı. Ekledim diyorsanız secrets'a TANI_MODU = \"1\" ekleyip adrese ?tani=1 yazarak kontrol edin.",
+            "MASTER_KEY tanımlı değil: şifre kurtarma devre dışı.",
             "#f59e0b",
             '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
         )
@@ -118,7 +173,7 @@ def guvenlik_durumu_rozetlerini_goster(st, SUPABASE_URL, SUPABASE_KEY, supabase_
         "OTURUM ZAMAN AŞIMI",
         f"Boşta Kalma: {bosta_dk} dk",
         "Otomatik Kilit Aktif",
-        f"Boşta kalma süresi: {bosta_dk} dk (işlem yapılmazsa oturum kapanır). Değiştirmek için secrets'a BOSTA_KALMA_DAKIKA = \"20\" gibi bir satır ekleyin.",
+        f"Boşta kalma süresi: {bosta_dk} dk (işlem yapılmazsa oturum kapanır).",
         "#38bdf8",
         '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
     )
@@ -147,9 +202,42 @@ def guvenlik_durumu_rozetlerini_goster(st, SUPABASE_URL, SUPABASE_KEY, supabase_
             '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>',
         )
 
+    # 6. Kurum Lisans Süresi Kartı
+    lisans_str = str(st.secrets.get("KURUM_LISANS_BITIS", "") or "").strip()
+    if lisans_str:
+        try:
+            bitis_t = datetime.date.fromisoformat(lisans_str[:10])
+            l_baslik, l_alt, l_renk = _lisans_kalan_sure_metni(bitis_t, datetime.date.today())
+            lic_kart = (
+                "KURUM LİSANS SÜRESİ",
+                l_baslik,
+                l_alt,
+                f"Kurum kullanım lisansı bitiş tarihi: {bitis_t.strftime('%d.%m.%Y')}",
+                l_renk,
+                f'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{l_renk}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+            )
+        except Exception:
+            lic_kart = (
+                "KURUM LİSANS SÜRESİ",
+                "Tarih Biçimi Hatalı",
+                lisans_str,
+                "KURUM_LISANS_BITIS değeri YYYY-AA-GG formatında olmalıdır (ör. 2027-06-30).",
+                "#f59e0b",
+                '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#f59e0b" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
+            )
+    else:
+        lic_kart = (
+            "KURUM LİSANS SÜRESİ",
+            "Süresiz / Tanımsız",
+            "Lisans Tarihi Girilmedi",
+            "Süre sayacı için secrets.toml dosyasına KURUM_LISANS_BITIS = \"2027-06-30\" ekleyebilirsiniz.",
+            "#38bdf8",
+            '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+        )
+
     kartlar_html = "".join(
         _guvenlik_karti_html(*kart, html_escape=html_escape)
-        for kart in (sb_kart, ck_kart, mr_kart, it_kart, pw_kart)
+        for kart in (sb_kart, ck_kart, mr_kart, it_kart, pw_kart, lic_kart)
     )
 
     st.markdown(

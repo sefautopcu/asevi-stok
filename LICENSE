@@ -1,24 +1,5 @@
-TİCARİ YAZILIM LİSANSI (PROPRIETARY COMMERCIAL SOFTWARE LICENSE)
+Copyright (c) 2026 sefaasevi — Tüm Hakları Saklıdır (All Rights Reserved).
 
-Telif Hakkı (c) 2026 Sefa Ünal Topcu (sefaasevi). Tüm Hakları Saklıdır.
-
-1. LİSANS KAPSAMI VE MÜLKİYET
-Bu yazılım ("sefaasevi"), kaynak kodları, veritabanı şemaları, arayüz tasarımları,
-algoritmaları ve dokümantasyonu dahil olmak üzere Sefa Ünal Topcu'nun ("Lisans Veren")
-münhasır fikri mülkiyetidir. Yazılım satılmaz; yalnızca geçerli ve aktif bir abonelik
-sözleşmesi ("Lisans Anahtarı") kapsamında kullanım hakkı lisanslanır.
-
-2. İZİN VERİLEN KULLANIM
-Geçerli bir aylık veya yıllık lisans anahtarına sahip kurum ("Lisans Alan"), yazılımı
-yalnızca kendi iç operasyonel faaliyetleri için ve satın aldığı abonelik paketinin
-belirlediği kullanıcı, araç ve modül sınırları dahilinde kullanabilir.
-
-3. KISITLAMALAR
-Lisans Veren'in açık ve yazılı izni olmaksızın aşağıdakiler kesinlikle yasaktır:
-(a) Yazılımın kaynak kodlarını kopyalamak, çoğaltmak, değiştirmek veya türev eserler oluşturmak;
-(b) Yazılımı üçüncü kişilere satmak, kiralamak, alt lisanslamak veya SaaS olarak sunmak;
-(c) Lisans doğrulama, imza kontrolü veya şifreleme mekanizmalarını devre dışı bırakmaya çalışmak.
-
-4. GARANTİ REDDİ VE SORUMLULUK SINIRI
-Yazılım "OLDUĞU GİBİ" sunulmaktadır. Lisans Alan'ın kendi sunucu, internet veya hatalı
-veri girişinden kaynaklanan dolaylı zararlardan Lisans Veren sorumlu tutulamaz.
+Bu yazılım ve kaynak kodları ticari mülkiyet altındadır.
+Yazılım sahibinin yazılı izni olmaksızın kopyalanamaz, çoğaltılamaz,
+değiştirilemez, dağıtılamaz veya ticari amaçla üçüncü kişilere sunulamaz.

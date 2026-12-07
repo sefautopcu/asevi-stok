@@ -211,15 +211,35 @@ def varsayilan_kullanicilar_olustur():
         st.session_state["ilk_kurulum_sifreleri"] = uretilenler
     return kayit
 
+def _aktif_kurum_kodu_kullanici() -> str:
+    try:
+        aktif_kurum = str(
+            st.session_state.get("aktif_kurum_id")
+            or (st.session_state.get("kullanici_meta") or {}).get("kurum_id")
+            or st.query_params.get("kurum")
+            or "aziziye-asevi"
+        ).strip().lower()
+        return aktif_kurum or "aziziye-asevi"
+    except Exception:
+        return "aziziye-asevi"
+
+def _kurum_kullanici_kayit_anahtari(kurum_id: str) -> str:
+    temiz = str(kurum_id or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+    if temiz == "aziziye-asevi":
+        return "kullanici_yetkileri"
+    return f"kurum_kullanicilari_{temiz}"
+
 def kullanıcıları_yukle():
     from src.supabase_db import SUPABASE_URL, SUPABASE_KEY, _supabase_ham_oku
+    from src.yerel_db import yerel_db_aktif_mi
 
+    kayit_anahtari = _kurum_kullanici_kayit_anahtari(_aktif_kurum_kodu_kullanici())
     db_durumu = "yok"
-    if SUPABASE_URL and SUPABASE_KEY:
-        db_durumu, ham_data = _supabase_ham_oku("kullanici_yetkileri")
+    if yerel_db_aktif_mi() or (SUPABASE_URL and SUPABASE_KEY):
+        db_durumu, ham_data = _supabase_ham_oku(kayit_anahtari)
         data = ham_data if db_durumu == "ok" else None
     else:
-        data = None        
+        data = None
     ilk_kurulum = (not isinstance(data, dict)) or (not data)
     if ilk_kurulum:
         data = varsayilan_kullanicilar_olustur()
@@ -264,48 +284,30 @@ def kullanıcıları_yukle():
         kullanıcıları_kaydet(data)
     return data
 
-def kullanıcıları_kaydet(veri):
-    import requests
-    from src.supabase_db import SUPABASE_URL, SUPABASE_KEY, _supa_basliklar
 
-    if not SUPABASE_URL or not SUPABASE_KEY:
+def kullanıcıları_kaydet(veri):
+    from src.supabase_db import SUPABASE_URL, SUPABASE_KEY, _yerel_veya_supa_upsert
+    from src.yerel_db import yerel_db_aktif_mi
+
+    if not yerel_db_aktif_mi() and (not SUPABASE_URL or not SUPABASE_KEY):
         return
 
-    kayit_id = "kullanici_yetkileri"
-    try:
-        import streamlit as st
-        aktif_kurum = str(
-            (st.session_state.get("kullanici_meta") or {}).get("kurum_id")
-            or st.query_params.get("kurum")
-            or st.session_state.get("aktif_kurum_id")
-            or "aziziye-asevi"
-        ).strip().lower()
-        if aktif_kurum and aktif_kurum != "aziziye-asevi":
-            kayit_id = f"{aktif_kurum}__{kayit_id}"
-    except Exception:
-        pass
-
-    requests.post(
-        f"{SUPABASE_URL}/rest/v1/asevi_veritabani",
-        headers=_supa_basliklar({
-            "Content-Type": "application/json",
-            "Prefer": "resolution=merge-duplicates,return=representation",
-        }),
-        json={"id": kayit_id, "veri": veri},
-        timeout=10,
-    )
-
-def _kurum_kullanici_kayit_anahtari(kurum_id: str) -> str:
-    temiz = str(kurum_id or "aziziye-asevi").strip().lower() or "aziziye-asevi"
-    if temiz == "aziziye-asevi":
-        return "kullanici_yetkileri"
-    return f"kurum_kullanicilari_{temiz}"
+    kayit_id = _kurum_kullanici_kayit_anahtari(_aktif_kurum_kodu_kullanici())
+    _yerel_veya_supa_upsert(kayit_id, veri)
 
 
 def kurum_kullanicilarini_getir(kurum_id: str = "aziziye-asevi") -> dict:
+    from src.yerel_db import yerel_db_aktif_mi, yerel_ham_oku
+
     temiz = str(kurum_id or "aziziye-asevi").strip().lower() or "aziziye-asevi"
     if temiz == "aziziye-asevi":
         return kullanıcıları_yukle()
+
+    if yerel_db_aktif_mi():
+        durum, veri = yerel_ham_oku(_kurum_kullanici_kayit_anahtari(temiz))
+        if durum == "ok" and isinstance(veri, dict):
+            return {str(k).strip().lower(): v for k, v in veri.items()}
+        return {}
 
     try:
         from src.lisans_db import kurum_kullanicilarini_yukle as _lisans_db_kullanici_yukle
@@ -318,9 +320,15 @@ def kurum_kullanicilarini_getir(kurum_id: str = "aziziye-asevi") -> dict:
 
 
 def kurum_kullanicilari_kaydet(kullanicilar_dict: dict, kurum_id: str = "aziziye-asevi") -> None:
+    from src.yerel_db import yerel_db_aktif_mi, yerel_upsert_kayit
+
     temiz = str(kurum_id or "aziziye-asevi").strip().lower() or "aziziye-asevi"
     if temiz == "aziziye-asevi":
         kullanıcıları_kaydet(kullanicilar_dict)
+        return
+
+    if yerel_db_aktif_mi():
+        yerel_upsert_kayit(_kurum_kullanici_kayit_anahtari(temiz), kullanicilar_dict)
         return
 
     try:

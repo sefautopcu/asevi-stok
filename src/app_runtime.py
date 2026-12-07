@@ -388,20 +388,43 @@ def _veritabani_hatasi_dur(mesaj):
     )
     st.stop()
 
-
 def supabase_veri_oku(kayit_id, varsayilan_deger, kritik=True, kurum_id=None):
-    if not SUPABASE_URL or not SUPABASE_KEY:
-        return varsayilan_deger
+    from src.yerel_db import yerel_db_aktif_mi, yerel_ham_oku
+    from src.supabase_db import bulut_erisilebilir_mi
+
     if kurum_id:
         kid = _kurum_kodu_normalize(kurum_id)
         hedef_id = kayit_id if kid == "aziziye-asevi" else f"{kid}__{kayit_id}"
     else:
         hedef_id = _izole_kayit_id(kayit_id)
+
+    yerel_zorunlu = yerel_db_aktif_mi()
+    bulut_kesik = bool(SUPABASE_URL and SUPABASE_KEY and not yerel_zorunlu and not bulut_erisilebilir_mi())
+    st.session_state["_otomatik_cevrimdisi_mod"] = bulut_kesik
+
+    # Yerel SQLite aktifse VEYA internet/Supabase kesikse otomatik yerel veritabanından oku
+    if yerel_zorunlu or bulut_kesik or not SUPABASE_URL or not SUPABASE_KEY:
+        durum, veri = yerel_ham_oku(hedef_id)
+        if durum == "hata":
+            if kritik:
+                _veritabani_hatasi_dur(f"'{hedef_id}' yerel DB'den okunamadı ({veri})")
+            return varsayilan_deger
+        if kayit_id in KAYIT_ESLEME:
+            _taban_hashler()[hedef_id] = _veri_hash(veri) if durum == "ok" else "__yok__"
+        return veri if durum == "ok" else varsayilan_deger
+
     if kayit_id in ONBELLEKSIZ_ANAHTARLAR or hedef_id != kayit_id:
         durum, veri = _supabase_ham_oku(hedef_id)
     else:
         durum, veri = _supabase_ham_oku_cached(hedef_id)
     if durum == "hata":
+        # Okuma anında bağlantı koptuysa yerel SQLite yedeğine düş
+        st.session_state["_otomatik_cevrimdisi_mod"] = True
+        y_durum, y_veri = yerel_ham_oku(hedef_id)
+        if y_durum == "ok":
+            if kayit_id in KAYIT_ESLEME:
+                _taban_hashler()[hedef_id] = _veri_hash(y_veri)
+            return y_veri
         if kritik:
             _veritabani_hatasi_dur(f"'{hedef_id}' okunamadı ({veri})")
         return varsayilan_deger
@@ -427,9 +450,23 @@ def _cakisma_ve_dur():
 def supabase_veri_kaydet(kayit_id, veri_objesi, zorla=False):
     if st.session_state.get("demo_modu", False):
         return
-    if not SUPABASE_URL or not SUPABASE_KEY:
-        return
+    from src.yerel_db import yerel_db_aktif_mi, yerel_upsert_kayit
+    from src.supabase_db import bulut_erisilebilir_mi, _yerel_aynaya_yaz
+
     hedef_id = _izole_kayit_id(kayit_id)
+    yerel_zorunlu = yerel_db_aktif_mi()
+    bulut_kesik = bool(SUPABASE_URL and SUPABASE_KEY and not yerel_zorunlu and not bulut_erisilebilir_mi())
+    st.session_state["_otomatik_cevrimdisi_mod"] = bulut_kesik
+
+    # Yerel SQLite aktifse VEYA internet/Supabase kesikse otomatik yerel veritabanına yaz
+    if yerel_zorunlu or bulut_kesik or not SUPABASE_URL or not SUPABASE_KEY:
+        ok, sonuc = yerel_upsert_kayit(hedef_id, veri_objesi)
+        if not ok:
+            _veritabani_hatasi_dur(f"'{hedef_id}' yerel DB'ye kaydedilemedi ({sonuc})")
+        if kayit_id in KAYIT_ESLEME:
+            _taban_hashler()[hedef_id] = _veri_hash(veri_objesi)
+        return
+
     if kayit_id in KAYIT_ESLEME and not zorla:
         durum, mevcut = _supabase_ham_oku(hedef_id)
         if durum == "hata":
@@ -448,24 +485,33 @@ def supabase_veri_kaydet(kayit_id, veri_objesi, zorla=False):
             json={"id": hedef_id, "veri": veri_objesi},
             timeout=10,
         )
-    except Exception as e:
-        _veritabani_hatasi_dur(f"'{hedef_id}' kaydedilemedi (Bağlantı hatası: {type(e).__name__})")
+    except Exception:
+        # Yazma anında internet koptuysa veriyi kaybetme, yerel SQLite'a kaydet
+        st.session_state["_otomatik_cevrimdisi_mod"] = True
+        ok, sonuc = yerel_upsert_kayit(hedef_id, veri_objesi)
+        if not ok:
+            _veritabani_hatasi_dur(f"'{hedef_id}' çevrimdışı yerel DB'ye kaydedilemedi ({sonuc})")
+        if kayit_id in KAYIT_ESLEME:
+            _taban_hashler()[hedef_id] = _veri_hash(veri_objesi)
+        return
+
     if r.status_code not in (200, 201):
         _veritabani_hatasi_dur(f"'{hedef_id}' kaydedilemedi (HTTP {r.status_code})")
+    _yerel_aynaya_yaz(hedef_id, veri_objesi)
     if kayit_id in KAYIT_ESLEME:
         try:
             _taban_hashler()[hedef_id] = _veri_hash(r.json()[0]["veri"])
         except Exception:
-            _taban_hashler().pop(hedef_id, None)
-
+            _taban_hashler().pop(hedef_id, None)            
 
 def yedek_paketi_olustur():
-    if not SUPABASE_URL or not SUPABASE_KEY:
+    from src.yerel_db import yerel_db_aktif_mi, yerel_ham_oku
+    if not yerel_db_aktif_mi() and (not SUPABASE_URL or not SUPABASE_KEY):
         return None
     veri = {}
     for anahtar in YEDEK_ANAHTARLARI:
         hedef_anahtar = _izole_kayit_id(anahtar)
-        durum, icerik = _supabase_ham_oku(hedef_anahtar)
+        durum, icerik = yerel_ham_oku(hedef_anahtar) if yerel_db_aktif_mi() else _supabase_ham_oku(hedef_anahtar)
         if durum == "hata":
             return None
         if durum == "ok":
@@ -486,13 +532,28 @@ def otomatik_yedek_al(neden):
     if paket is None:
         return False
     paket["_meta"]["neden"] = str(neden)[:200]
+    from src.yerel_db import yerel_db_aktif_mi, yerel_kaydet, yerel_yedek_klasoru_al
+    if yerel_db_aktif_mi():
+        yerel_kaydet("otomatik_yedek", paket)
+        try:
+            import os, json
+            klasor = yerel_yedek_klasoru_al()
+            os.makedirs(klasor, exist_ok=True)
+            dosya = os.path.join(klasor, f"oto_yedek_{simdi_tr_str('%Y%m%d_%H%M%S')}.json")
+            with open(dosya, "w", encoding="utf-8") as f:
+                json.dump(paket, f, ensure_ascii=False, indent=1)
+        except Exception:
+            pass
+        return True
     supabase_veri_kaydet("otomatik_yedek", paket)
     return True
 
 
 def yedek_geri_yukle(paket):
-    if not SUPABASE_URL or not SUPABASE_KEY:
-        return False, "Supabase yapılandırılmamış; geri yükleme yapılamadı."
+    from src.yerel_db import yerel_db_aktif_mi, yerel_kaydet
+    yerel_aktif = yerel_db_aktif_mi()
+    if not yerel_aktif and (not SUPABASE_URL or not SUPABASE_KEY):
+        return False, "Veritabanı yapılandırılmamış; geri yükleme yapılamadı."
     if not isinstance(paket, dict) or not isinstance(paket.get("veri"), dict):
         return False, "Geçersiz yedek dosyası."
     yazilacak = {k: v for k, v in paket["veri"].items() if k in YEDEK_ANAHTARLARI}
@@ -507,14 +568,16 @@ def yedek_geri_yukle(paket):
         return False, "Geri yükleme öncesi otomatik yedek alınamadı; güvenlik için iptal edildi."
 
     for k, v in yazilacak.items():
-        supabase_veri_kaydet(k, v, zorla=True)
+        if yerel_aktif:
+            yerel_kaydet(_izole_kayit_id(k), v)
+        else:
+            supabase_veri_kaydet(k, v, zorla=True)
 
     for sk in set(KAYIT_ESLEME.values()):
         st.session_state.pop(sk, None)
     st.session_state.pop("_db_hash", None)
 
     return True, f"{len(yazilacak)} bölüm geri yüklendi."
-
 
 def oturumu_baslat(kullanici_adi, kurum_id=None):
     k_adi = str(kullanici_adi or "").strip()
@@ -609,15 +672,16 @@ def sifre_degistir(kullanici, yeni_sifre, haric_token=None, zorunlu=False):
 
     try:
         mevcut_kurum_k = kurum_kullanicilarini_getir(kurum_kodu) or {}
-        if kullanici in mevcut_kurum_k:
-            mevcut_kurum_k[kullanici]["sifre"] = yeni_hash
-            if zorunlu:
-                mevcut_kurum_k[kullanici]["sifre_degistirilmeli"] = True
-            else:
-                mevcut_kurum_k[kullanici].pop("sifre_degistirilmeli", None)
-            kurum_kullanicilari_kaydet(mevcut_kurum_k, kurum_kodu)
+        if kullanici not in mevcut_kurum_k:
+            mevcut_kurum_k[kullanici] = dict(k)
+        mevcut_kurum_k[kullanici]["sifre"] = yeni_hash
+        if zorunlu:
+            mevcut_kurum_k[kullanici]["sifre_degistirilmeli"] = True
+        else:
+            mevcut_kurum_k[kullanici].pop("sifre_degistirilmeli", None)
+        kurum_kullanicilari_kaydet(mevcut_kurum_k, kurum_kodu)
     except Exception:
-        pass
+        pass    
 
     if kurum_kodu == "aziziye-asevi":
         kullanıcıları_kaydet(st.session_state.kullanicilar)
@@ -2392,6 +2456,37 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+def _secrets_lisans_imza_dogrula():
+    """secrets.toml içindeki KURUM_LISANS_BITIS tarihine manuel müdahale edilip edilmediğini HMAC-SHA256 ile denetler."""
+    import hmac, hashlib
+    bitis_str = str(st.secrets.get("KURUM_LISANS_BITIS", "") or "").strip()
+    if not bitis_str:
+        return True, ""
+    imza_gelen = str(st.secrets.get("KURUM_LISANS_IMZA", "") or "").strip().upper()
+    kurum_id = str(st.secrets.get("KURUM_ID", "aziziye-asevi") or "aziziye-asevi").strip().lower()
+    gizli = str(st.secrets.get("LISANS_IMZA_ANAHTARI", "sefaasevi-lisans-imza-2026-gizli") or "").strip()
+    beklenen = hmac.new(
+        gizli.encode("utf-8"),
+        f"{kurum_id}|{bitis_str}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest().upper()[:16]
+    if not imza_gelen or not hmac.compare_digest(imza_gelen, beklenen):
+        return False, "Lisans tarihi veya imza kodu doğrulanamadı! (Manuel müdahale tespit edildi)"
+    try:
+        bitis_t = datetime.date.fromisoformat(bitis_str[:10])
+        if datetime.date.today() > bitis_t:
+            return False, f"Kurum lisans süreniz {bitis_t.strftime('%d.%m.%Y')} tarihinde sona ermiştir."
+    except Exception:
+        return False, "Lisans bitiş tarihi formatı geçersiz."
+    return True, ""
+
+
+_secrets_lisans_ok, _secrets_lisans_hata = _secrets_lisans_imza_dogrula()
+if not _secrets_lisans_ok and not saas_super_admin_modu:
+    st.error(f"🔒 **LİSANS DOĞRULAMA HATASI:** {_secrets_lisans_hata}")
+    st.info("Yeni lisans anahtarı veya süre uzatımı için sistem sağlayıcınızla iletişime geçin.")
+    st.stop()
+
 _kurum_lisans = aktif_kurum_lisans_durumu_getir()
 if not _kurum_lisans.get("aktif") and not saas_super_admin_modu:
     lisans_kilidi_ekrani_goster(_kurum_lisans)
@@ -3059,12 +3154,12 @@ elif menu == "İhtiyaç Sahibi & Yemek Dağıtım Takibi":
     tab1, tab2, tab3 = st.tabs(["👥 İhtiyaç Sahipleri", "🍲 Toplu Dağıtım", "📊 Dağıtım Sayaçları"])
     ihtiyac_sahibi_listesi_tabini_goster(
         tab1, st, aktif_k_maskeleri, tablo_to_excel_bytes, tablo_to_html_pdf_bytes,
-        ortak_indirme_alani, salt_okunur_modu, kurum_admin_modu, simdi_tr_str,
+        ortak_indirme_alani, salt_okunur_modu, yonetim_modu, simdi_tr_str,
         yeni_id_uret, ihtiyac_sahiplerini_kaydet, kurum_admin_modu, silme_onay_kutusu,
         otomatik_yedek_al, ozel_html_tablo_goster,
     )
     toplu_yemek_dagitimi_tabini_goster(
-        tab2, st, aktif_k_maskeleri, kurum_admin_modu, html_escape, simdi_tr_str,
+        tab2, st, aktif_k_maskeleri, yonetim_modu, html_escape, simdi_tr_str,
         yeni_id_uret, dagitim_loglarini_kaydet, tablo_to_excel_bytes,
         tablo_to_html_pdf_bytes, ortak_indirme_alani, ozel_html_tablo_goster,
     )
@@ -3072,7 +3167,7 @@ elif menu == "İhtiyaç Sahibi & Yemek Dağıtım Takibi":
     dagitim_sayac_tabini_goster(
         tab3, st, aktif_k_maskeleri, tablo_to_excel_bytes, tablo_to_html_pdf_bytes,
         ortak_indirme_alani, ozel_html_tablo_goster,
-    )
+    )    
 elif menu == "Personel & Çalışma Süresi Takibi":
     personel_ve_calisma_suresi_sayfasi(
         st, misafir_modu, salt_okunur_modu, kurum_admin_modu, aktif_k_maskeleri,
@@ -3269,6 +3364,29 @@ elif menu == "Kullanıcı Ayarları":
             sekme_y, st, SUPABASE_URL, SUPABASE_KEY, yedek_paketi_olustur,
             simdi_tr_str, giris_logla, yedek_geri_yukle, _supabase_ham_oku,
         )
+        if saas_super_admin_modu and SUPABASE_URL and SUPABASE_KEY:
+            st.markdown("---")
+            st.markdown("### 🔄 Yerel SQLite ↔ Supabase Bulut Senkronizasyonu")
+            if st.session_state.get("_otomatik_cevrimdisi_mod"):
+                st.warning(
+                    "📡 **Otomatik Çevrimdışı Mod Aktif:** İnternet veya Supabase bağlantısı kesildiği için "
+                    "işlemleriniz geçici olarak yerel SQLite (`sefaasevi.sqlite`) dosyasına kaydediliyor. "
+                    "Bağlantı geldiğinde aşağıdaki butonla verileri buluta aktarabilirsiniz."
+                )
+            else:
+                st.caption(
+                    "Çevrimdışı çalıştığınız bir dönemin ardından yerel SQLite veritabanındaki tüm kayıtları "
+                    "Supabase bulut veritabanına tek tuşla gönderebilirsiniz."
+                )
+            if st.button("☁️ Yerel -> Bulut Eşitle (Şimdi Senkronize Et)", type="primary", key="yerel_bulut_esitle_btn"):
+                from src.supabase_db import yerel_verileri_buluta_esitle
+                with st.spinner("Yerel veritabanı kayıtları Supabase bulutuna aktarılıyor..."):
+                    s_ok, s_mesaj, _ = yerel_verileri_buluta_esitle()
+                if s_ok:
+                    st.session_state["_otomatik_cevrimdisi_mod"] = False
+                    st.success(f"✅ {s_mesaj}")
+                else:
+                    st.error(f"❌ {s_mesaj}")
         kullanici_islemi_geri_al_alani(
             st, kullanici_db, otomatik_yedek_al, kullanıcıları_kaydet, giris_logla,
         )
@@ -3280,7 +3398,6 @@ elif menu == "Kullanıcı Ayarları":
             token_hash_fn=_token_hashle,
             giris_logla_fn=giris_logla,
         )
-
 
 def test_temizlik_ui_goster(
     supabase_ham_oku=None,

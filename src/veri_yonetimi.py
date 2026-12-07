@@ -32,6 +32,14 @@ def _benzersiz_id(onek: str) -> str:
     return f"{onek}-{int(time.time() * 1000)}-{next(_ID_SAYACI)}"
 
 
+def _kayit_sonucu_dogrula(sonuc) -> bool:
+    if isinstance(sonuc, tuple):
+        return bool(sonuc[0]) if len(sonuc) > 0 else False
+    if sonuc is None:
+        return True
+    return bool(sonuc)
+
+
 def veri_recete_kalori_maliyet_hesapla(*args, **kwargs):
     return hesapla_kalori_ve_maliyet(*args, **kwargs)
 
@@ -104,14 +112,16 @@ def _supabase_baglamini_al():
 
     def _guvenli_kaydet(kayit_id, veri_objesi, zorla=False):
         if st.session_state.get("demo_modu", False):
-            return
+            return False
         if callable(_runtime_kaydet):
-            _runtime_kaydet(kayit_id, veri_objesi, zorla=zorla)
-            return
+            try:
+                return _kayit_sonucu_dogrula(_runtime_kaydet(kayit_id, veri_objesi, zorla=zorla))
+            except Exception:
+                return False
         if not SUPABASE_URL or not SUPABASE_KEY:
-            return
+            return False
         try:
-            get_http_session().post(
+            resp = get_http_session().post(
                 f"{SUPABASE_URL}/rest/v1/asevi_veritabani",
                 headers=_supa_basliklar({
                     "Content-Type": "application/json",
@@ -120,8 +130,9 @@ def _supabase_baglamini_al():
                 json={"id": _izole_kayit_anahtari_veri(kayit_id), "veri": veri_objesi},
                 timeout=10,
             )
+            return resp.status_code in (200, 201)
         except Exception:
-            pass
+            return False
 
     def _guvenli_oku(kayit_id, varsayilan_deger, kritik=False):
         if not SUPABASE_URL or not SUPABASE_KEY:
@@ -151,16 +162,15 @@ def _izole_kayit_anahtari_veri(kayit_id: str) -> str:
     return kid if kid.startswith(onek) else f"{onek}{kid}"
 
 
-def _kurum_izole_kaydet(kayit_id: str, veri, zorla: bool = False) -> None:
+def _kurum_izole_kaydet(kayit_id: str, veri, zorla: bool = False) -> bool:
     if st.session_state.get("demo_modu", False):
-        return
+        return False
     url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
     if not url or not anahtar:
-        return
+        return False
     kurum = _aktif_kurum_kodu_veri()
     if kurum == "aziziye-asevi":
-        supabase_veri_kaydet(kayit_id, veri, zorla=zorla)
-        return
+        return _kayit_sonucu_dogrula(supabase_veri_kaydet(kayit_id, veri, zorla=zorla))
 
     hedef_id = _izole_kayit_anahtari_veri(kayit_id)
     try:
@@ -173,19 +183,40 @@ def _kurum_izole_kaydet(kayit_id: str, veri, zorla: bool = False) -> None:
             json={"id": hedef_id, "veri": veri},
             timeout=10,
         )
-        if resp.status_code in (200, 201) and "_db_hash" in st.session_state:
-            try:
-                from src.cekirdek import _veri_hash
-                kaydedilen = resp.json()[0]["veri"] if resp.json() else veri
-                st.session_state["_db_hash"][hedef_id] = _veri_hash(kaydedilen)
-            except Exception:
-                pass
+        if resp.status_code in (200, 201):
+            if "_db_hash" in st.session_state:
+                try:
+                    from src.cekirdek import _veri_hash
+                    donen = resp.json()
+                    kaydedilen = donen[0]["veri"] if isinstance(donen, list) and donen and "veri" in donen[0] else veri
+                    st.session_state["_db_hash"][hedef_id] = _veri_hash(kaydedilen)
+                except Exception:
+                    pass
+            return True
+        return False
     except Exception:
-        pass    
+        return False
 
 
 def _sql_kurum_uyumlu_mu() -> bool:
     return _aktif_kurum_kodu_veri() == "aziziye-asevi"
+
+
+def _sql_veya_json_kaydet(kayit_id, veri_objesi, sql_kaydet_fn, zorla_json=False) -> bool:
+    if not _sql_kurum_uyumlu_mu():
+        return _kurum_izole_kaydet(kayit_id, veri_objesi, zorla=True)
+
+    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    if url and anahtar:
+        try:
+            sql_ok, _ = sql_kaydet_fn(veri_objesi, url, basliklar_fn, session_fn)
+            if sql_ok:
+                return _kayit_sonucu_dogrula(supabase_veri_kaydet(kayit_id, veri_objesi, zorla=True))
+        except Exception:
+            pass
+    if zorla_json:
+        return _kayit_sonucu_dogrula(supabase_veri_kaydet(kayit_id, veri_objesi, zorla=True))
+    return _kayit_sonucu_dogrula(supabase_veri_kaydet(kayit_id, veri_objesi))
 
 
 def varsayilan_resmi_tatiller():
@@ -261,19 +292,7 @@ def widgetlari_yukle():
 
 
 def widgetlari_kaydet(w_dict):
-    if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("dashboard_widgets", w_dict, zorla=True)
-        return
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if url and anahtar:
-        try:
-            sql_ok, _ = dashboard_widgets_sql_kaydet(w_dict, url, basliklar_fn, session_fn)
-            if sql_ok:
-                supabase_veri_kaydet("dashboard_widgets", w_dict, zorla=True)
-                return
-        except Exception:
-            pass
-    supabase_veri_kaydet("dashboard_widgets", w_dict)
+    return _sql_veya_json_kaydet("dashboard_widgets", w_dict, dashboard_widgets_sql_kaydet)
 
 
 def depoları_yukle():
@@ -295,19 +314,7 @@ def depoları_yukle():
 
 
 def depoları_kaydet(dep_listesi):
-    if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("depolar_listesi", dep_listesi, zorla=True)
-        return
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if url and anahtar:
-        try:
-            sql_ok, _ = depolar_listesi_sql_kaydet(dep_listesi, url, basliklar_fn, session_fn)
-            if sql_ok:
-                supabase_veri_kaydet("depolar_listesi", dep_listesi, zorla=True)
-                return
-        except Exception:
-            pass
-    supabase_veri_kaydet("depolar_listesi", dep_listesi)
+    return _sql_veya_json_kaydet("depolar_listesi", dep_listesi, depolar_listesi_sql_kaydet)
 
 
 def demirbasları_yukle():
@@ -329,19 +336,7 @@ def demirbasları_yukle():
 
 
 def demirbasları_kaydet(dem_listesi):
-    if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("demirbaslar_listesi", dem_listesi, zorla=True)
-        return
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if url and anahtar:
-        try:
-            sql_ok, _ = demirbaslar_listesi_sql_kaydet(dem_listesi, url, basliklar_fn, session_fn)
-            if sql_ok:
-                supabase_veri_kaydet("demirbaslar_listesi", dem_listesi, zorla=True)
-                return
-        except Exception:
-            pass
-    supabase_veri_kaydet("demirbaslar_listesi", dem_listesi)
+    return _sql_veya_json_kaydet("demirbaslar_listesi", dem_listesi, demirbaslar_listesi_sql_kaydet)
 
 
 def kritik_seviyeleri_yukle():
@@ -363,19 +358,7 @@ def kritik_seviyeleri_yukle():
 
 
 def kritik_seviyeleri_kaydet(k_dict):
-    if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("kritik_seviyeler", k_dict, zorla=True)
-        return
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if url and anahtar:
-        try:
-            sql_ok, _ = kritik_seviyeler_sql_kaydet(k_dict, url, basliklar_fn, session_fn)
-            if sql_ok:
-                supabase_veri_kaydet("kritik_seviyeler", k_dict, zorla=True)
-                return
-        except Exception:
-            pass
-    supabase_veri_kaydet("kritik_seviyeler", k_dict)
+    return _sql_veya_json_kaydet("kritik_seviyeler", k_dict, kritik_seviyeler_sql_kaydet)
 
 
 def verileri_yukle():
@@ -386,10 +369,9 @@ def verileri_yukle():
 
 def verileri_kaydet(veri):
     if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("girisler", veri, zorla=True)
-        return
+        return _kurum_izole_kaydet("girisler", veri, zorla=True)
     _, _, _, _, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    supabase_veri_kaydet("girisler", veri)
+    return _kayit_sonucu_dogrula(supabase_veri_kaydet("girisler", veri))
 
 
 def loglari_yukle():
@@ -411,19 +393,7 @@ def loglari_yukle():
 
 
 def loglari_kaydet(log_listesi):
-    if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("kullanim_loglari", log_listesi, zorla=True)
-        return
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if url and anahtar:
-        try:
-            sql_ok, _ = kullanim_loglari_sql_kaydet(log_listesi, url, basliklar_fn, session_fn)
-            if sql_ok:
-                supabase_veri_kaydet("kullanim_loglari", log_listesi, zorla=True)
-                return
-        except Exception:
-            pass
-    supabase_veri_kaydet("kullanim_loglari", log_listesi)
+    return _sql_veya_json_kaydet("kullanim_loglari", log_listesi, kullanim_loglari_sql_kaydet)
 
 
 def loglari_sil_indekslerle(silinecek_indeks_seti):
@@ -431,9 +401,8 @@ def loglari_sil_indekslerle(silinecek_indeks_seti):
     yeni_liste = [item for idx, item in enumerate(mevcut) if idx not in silinecek_indeks_seti]
     st.session_state.kullanim_loglari = yeni_liste
     if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("kullanim_loglari", yeni_liste, zorla=True)
-        return
-    loglari_kaydet(yeni_liste)
+        return _kurum_izole_kaydet("kullanim_loglari", yeni_liste, zorla=True)
+    return loglari_kaydet(yeni_liste)
 
 
 def silinen_urun_loglarini_yukle():
@@ -455,19 +424,7 @@ def silinen_urun_loglarini_yukle():
 
 
 def silinen_urun_loglarini_kaydet(log_listesi):
-    if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("silinen_urun_loglari", log_listesi, zorla=True)
-        return
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if url and anahtar:
-        try:
-            sql_ok, _ = silinen_urun_loglari_sql_kaydet(log_listesi, url, basliklar_fn, session_fn)
-            if sql_ok:
-                supabase_veri_kaydet("silinen_urun_loglari", log_listesi, zorla=True)
-                return
-        except Exception:
-            pass
-    supabase_veri_kaydet("silinen_urun_loglari", log_listesi)
+    return _sql_veya_json_kaydet("silinen_urun_loglari", log_listesi, silinen_urun_loglari_sql_kaydet)
 
 
 def silinen_urun_loglarini_sil_indekslerle(silinecek_indeks_seti):
@@ -475,9 +432,8 @@ def silinen_urun_loglarini_sil_indekslerle(silinecek_indeks_seti):
     yeni_liste = [item for idx, item in enumerate(mevcut) if idx not in silinecek_indeks_seti]
     st.session_state.silinen_urun_loglari = yeni_liste
     if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("silinen_urun_loglari", yeni_liste, zorla=True)
-        return
-    silinen_urun_loglarini_kaydet(yeni_liste)
+        return _kurum_izole_kaydet("silinen_urun_loglari", yeni_liste, zorla=True)
+    return silinen_urun_loglarini_kaydet(yeni_liste)
 
 
 def dagitim_loglarini_yukle():
@@ -499,19 +455,7 @@ def dagitim_loglarini_yukle():
 
 
 def dagitim_loglarini_kaydet(log_listesi):
-    if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("dagitim_loglari", log_listesi, zorla=True)
-        return
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if url and anahtar:
-        try:
-            sql_ok, _ = dagitim_loglari_sql_kaydet(log_listesi, url, basliklar_fn, session_fn)
-            if sql_ok:
-                supabase_veri_kaydet("dagitim_loglari", log_listesi, zorla=True)
-                return
-        except Exception:
-            pass
-    supabase_veri_kaydet("dagitim_loglari", log_listesi)
+    return _sql_veya_json_kaydet("dagitim_loglari", log_listesi, dagitim_loglari_sql_kaydet)
 
 
 def dagitim_loglarini_sil_indekslerle(silinecek_indeks_seti):
@@ -519,9 +463,8 @@ def dagitim_loglarini_sil_indekslerle(silinecek_indeks_seti):
     yeni_liste = [item for idx, item in enumerate(mevcut) if idx not in silinecek_indeks_seti]
     st.session_state.dagitim_loglari = yeni_liste
     if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("dagitim_loglari", yeni_liste, zorla=True)
-        return
-    dagitim_loglarini_kaydet(yeni_liste)
+        return _kurum_izole_kaydet("dagitim_loglari", yeni_liste, zorla=True)
+    return dagitim_loglarini_kaydet(yeni_liste)
 
 
 def personel_izinlerini_yukle():
@@ -543,19 +486,7 @@ def personel_izinlerini_yukle():
 
 
 def personel_izinlerini_kaydet(izin_listesi):
-    if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("personel_izinleri", izin_listesi, zorla=True)
-        return
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if url and anahtar:
-        try:
-            sql_ok, _ = personel_izinleri_sql_kaydet(izin_listesi, url, basliklar_fn, session_fn)
-            if sql_ok:
-                supabase_veri_kaydet("personel_izinleri", izin_listesi, zorla=True)
-                return
-        except Exception:
-            pass
-    supabase_veri_kaydet("personel_izinleri", izin_listesi)
+    return _sql_veya_json_kaydet("personel_izinleri", izin_listesi, personel_izinleri_sql_kaydet)
 
 
 def resmi_tatilleri_yukle():
@@ -566,10 +497,9 @@ def resmi_tatilleri_yukle():
 
 def resmi_tatilleri_kaydet(tatil_listesi):
     if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("resmi_tatiller", tatil_listesi, zorla=True)
-        return
+        return _kurum_izole_kaydet("resmi_tatiller", tatil_listesi, zorla=True)
     _, _, _, _, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    supabase_veri_kaydet("resmi_tatiller", tatil_listesi)
+    return _kayit_sonucu_dogrula(supabase_veri_kaydet("resmi_tatiller", tatil_listesi))
 
 
 def yemek_uretim_arsivini_yukle():
@@ -591,19 +521,7 @@ def yemek_uretim_arsivini_yukle():
 
 
 def yemek_uretim_arsivini_kaydet(arsiv_listesi):
-    if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("yemek_uretim_arsivi", arsiv_listesi, zorla=True)
-        return
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if url and anahtar:
-        try:
-            sql_ok, _ = yemek_uretim_arsivi_sql_kaydet(arsiv_listesi, url, basliklar_fn, session_fn)
-            if sql_ok:
-                supabase_veri_kaydet("yemek_uretim_arsivi", arsiv_listesi, zorla=True)
-                return
-        except Exception:
-            pass
-    supabase_veri_kaydet("yemek_uretim_arsivi", arsiv_listesi)
+    return _sql_veya_json_kaydet("yemek_uretim_arsivi", arsiv_listesi, yemek_uretim_arsivi_sql_kaydet)
 
 
 def yemek_uretim_arsivini_sil_indekslerle(silinecek_indeks_seti):
@@ -611,9 +529,8 @@ def yemek_uretim_arsivini_sil_indekslerle(silinecek_indeks_seti):
     yeni_liste = [item for idx, item in enumerate(mevcut) if idx not in silinecek_indeks_seti]
     st.session_state.yemek_uretim_arsivi = yeni_liste
     if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("yemek_uretim_arsivi", yeni_liste, zorla=True)
-        return
-    yemek_uretim_arsivini_kaydet(yeni_liste)
+        return _kurum_izole_kaydet("yemek_uretim_arsivi", yeni_liste, zorla=True)
+    return yemek_uretim_arsivini_kaydet(yeni_liste)
 
 
 def test_silme_stoku_iade_et(girisler, silinen_kayitlar):
@@ -690,19 +607,7 @@ def tedarikcileri_yukle():
 
 
 def tedarikcileri_kaydet(tedarikci_listesi):
-    if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("tedarikciler", tedarikci_listesi, zorla=True)
-        return
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if url and anahtar:
-        try:
-            sql_ok, _ = tedarikciler_sql_kaydet(tedarikci_listesi, url, basliklar_fn, session_fn)
-            if sql_ok:
-                supabase_veri_kaydet("tedarikciler", tedarikci_listesi, zorla=True)
-                return
-        except Exception:
-            pass
-    supabase_veri_kaydet("tedarikciler", tedarikci_listesi)
+    return _sql_veya_json_kaydet("tedarikciler", tedarikci_listesi, tedarikciler_sql_kaydet)
 
 
 def arac_seferlerini_yukle():
@@ -724,19 +629,7 @@ def arac_seferlerini_yukle():
 
 
 def arac_seferlerini_kaydet(sefer_listesi):
-    if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("arac_seferleri", sefer_listesi, zorla=True)
-        return
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if url and anahtar:
-        try:
-            sql_ok, _ = arac_seferleri_sql_kaydet(sefer_listesi, url, basliklar_fn, session_fn)
-            if sql_ok:
-                supabase_veri_kaydet("arac_seferleri", sefer_listesi, zorla=True)
-                return
-        except Exception:
-            pass
-    supabase_veri_kaydet("arac_seferleri", sefer_listesi)
+    return _sql_veya_json_kaydet("arac_seferleri", sefer_listesi, arac_seferleri_sql_kaydet)
 
 
 def yemek_receteleri_listesini_yukle():
@@ -758,19 +651,7 @@ def yemek_receteleri_listesini_yukle():
 
 
 def yemek_receteleri_listesini_kaydet(recete_listesi):
-    if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("yemek_receteleri", recete_listesi, zorla=True)
-        return
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if url and anahtar:
-        try:
-            sql_ok, _ = yemek_receteleri_sql_kaydet(recete_listesi, url, basliklar_fn, session_fn)
-            if sql_ok:
-                supabase_veri_kaydet("yemek_receteleri", recete_listesi, zorla=True)
-                return
-        except Exception:
-            pass
-    supabase_veri_kaydet("yemek_receteleri", recete_listesi)
+    return _sql_veya_json_kaydet("yemek_receteleri", recete_listesi, yemek_receteleri_sql_kaydet)
 
 
 def haftalik_menu_yukle():
@@ -792,19 +673,7 @@ def haftalik_menu_yukle():
 
 
 def haftalik_menu_kaydet(menu_listesi):
-    if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("haftalik_menu", menu_listesi, zorla=True)
-        return
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if url and anahtar:
-        try:
-            sql_ok, _ = haftalik_menu_sql_kaydet(menu_listesi, url, basliklar_fn, session_fn)
-            if sql_ok:
-                supabase_veri_kaydet("haftalik_menu", menu_listesi, zorla=True)
-                return
-        except Exception:
-            pass
-    supabase_veri_kaydet("haftalik_menu", menu_listesi)
+    return _sql_veya_json_kaydet("haftalik_menu", menu_listesi, haftalik_menu_sql_kaydet)
 
 
 def rota_teslimat_yukle():
@@ -826,19 +695,7 @@ def rota_teslimat_yukle():
 
 
 def rota_teslimat_kaydet(rota_listesi):
-    if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("rota_teslimat", rota_listesi, zorla=True)
-        return
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if url and anahtar:
-        try:
-            sql_ok, _ = rota_teslimat_sql_kaydet(rota_listesi, url, basliklar_fn, session_fn)
-            if sql_ok:
-                supabase_veri_kaydet("rota_teslimat", rota_listesi, zorla=True)
-                return
-        except Exception:
-            pass
-    supabase_veri_kaydet("rota_teslimat", rota_listesi)
+    return _sql_veya_json_kaydet("rota_teslimat", rota_listesi, rota_teslimat_sql_kaydet)
 
 
 def denetim_izi_yukle():
@@ -860,19 +717,7 @@ def denetim_izi_yukle():
 
 
 def denetim_izi_kaydet(denetim_listesi):
-    if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("denetim_izi", denetim_listesi, zorla=True)
-        return
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if url and anahtar:
-        try:
-            sql_ok, _ = denetim_izi_sql_kaydet(denetim_listesi, url, basliklar_fn, session_fn)
-            if sql_ok:
-                supabase_veri_kaydet("denetim_izi", denetim_listesi, zorla=True)
-                return
-        except Exception:
-            pass
-    supabase_veri_kaydet("denetim_izi", denetim_listesi)
+    return _sql_veya_json_kaydet("denetim_izi", denetim_listesi, denetim_izi_sql_kaydet)
 
 
 def denetim_kaydi_ekle(
@@ -966,19 +811,7 @@ def sabah_brifingi_yukle():
 
 
 def sabah_brifingi_kaydet(uyari_listesi):
-    if not _sql_kurum_uyumlu_mu():
-        _kurum_izole_kaydet("sabah_brifingi_uyarilari", uyari_listesi, zorla=True)
-        return
-    url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if url and anahtar:
-        try:
-            sql_ok, _ = sabah_brifingi_sql_kaydet(uyari_listesi, url, basliklar_fn, session_fn)
-            if sql_ok:
-                supabase_veri_kaydet("sabah_brifingi_uyarilari", uyari_listesi, zorla=True)
-                return
-        except Exception:
-            pass
-    supabase_veri_kaydet("sabah_brifingi_uyarilari", uyari_listesi)
+    return _sql_veya_json_kaydet("sabah_brifingi_uyarilari", uyari_listesi, sabah_brifingi_sql_kaydet)
 
 
 def sabah_brifingi_uyarisi_olustur(

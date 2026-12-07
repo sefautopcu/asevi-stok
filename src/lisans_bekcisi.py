@@ -1,6 +1,7 @@
 # src/lisans_bekcisi.py
 import datetime
 import os
+import urllib.parse
 from typing import Any, Dict, List, Optional, Tuple
 import requests
 import streamlit as st
@@ -46,6 +47,23 @@ def _lisans_cache_temizle(kurum_id: Optional[str] = None) -> None:
     else:
         for key in [k for k in list(st.session_state.keys()) if str(k).startswith("_kurum_lisans_durumu_")]:
             st.session_state.pop(key, None)
+
+
+def _onceki_aktif_lisanslari_pasife_cek(url: str, basliklar: Dict[str, str], temiz_kurum: str) -> None:
+    """Aynı kurum için önceki Aktif lisans kayıtlarını Pasif duruma çeker."""
+    kodlu_kurum = urllib.parse.quote(temiz_kurum, safe="")
+    try:
+        requests.patch(
+            f"{url}/rest/v1/lisanslar?kurum_id=eq.{kodlu_kurum}&durum=eq.Aktif",
+            headers=basliklar,
+            json={
+                "durum": "Pasif",
+                "guncelleme_tarihi": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            },
+            timeout=10,
+        )
+    except Exception:
+        pass
 
 
 def aktif_kurum_id_al() -> str:
@@ -147,6 +165,8 @@ def lisans_anahtari_ile_aktive_et(kurum_id: str, yeni_anahtar: str) -> Tuple[boo
     url, basliklar = _supabase_bilgileri_al()
     if not url:
         return False, "Veritabanı bağlantısı kurulamadı."
+
+    _onceki_aktif_lisanslari_pasife_cek(url, basliklar, temiz_kurum)
 
     kayit = {
         "kurum_id": temiz_kurum,

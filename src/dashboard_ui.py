@@ -3,6 +3,37 @@ import requests as requests_lib
 import streamlit as streamlit_lib
 
 
+IL_KOORDINATLARI = {
+    "ADANA": (37.00, 35.32), "ADIYAMAN": (37.76, 38.28), "AFYONKARAHİSAR": (38.76, 30.54),
+    "AĞRI": (39.72, 43.05), "AKSARAY": (38.37, 34.03), "AMASYA": (40.65, 35.83),
+    "ANKARA": (39.93, 32.85), "ANTALYA": (36.89, 30.71), "ARDAHAN": (41.11, 42.70),
+    "ARTVİN": (41.18, 41.82), "AYDIN": (37.84, 27.84), "BALIKESİR": (39.65, 27.88),
+    "BARTIN": (41.64, 32.34), "BATMAN": (37.88, 41.13), "BAYBURT": (40.26, 40.22),
+    "BİLECİK": (40.14, 29.98), "BİNGÖL": (38.88, 40.50), "BİTLİS": (38.40, 42.11),
+    "BOLU": (40.73, 31.61), "BURDUR": (37.72, 30.29), "BURSA": (40.18, 29.06),
+    "ÇANAKKALE": (40.15, 26.41), "ÇANKIRI": (40.60, 33.62), "ÇORUM": (40.55, 34.95),
+    "DENİZLİ": (37.77, 29.09), "DİYARBAKIR": (37.91, 40.24), "DÜZCE": (40.84, 31.16),
+    "EDİRNE": (41.68, 26.56), "ELAZIĞ": (38.67, 39.22), "ERZİNCAN": (39.75, 39.49),
+    "ERZURUM": (39.95, 41.10), "ESKİŞEHİR": (39.78, 30.52), "GAZİANTEP": (37.06, 37.38),
+    "GİRESUN": (40.91, 38.39), "GÜMÜŞHANE": (40.46, 39.48), "HAKKARİ": (37.58, 43.74),
+    "HATAY": (36.20, 36.16), "IĞDIR": (39.92, 44.05), "ISPARTA": (37.76, 30.55),
+    "İSTANBUL": (41.01, 28.98), "İZMİR": (38.42, 27.14), "KAHRAMANMARAŞ": (37.58, 36.93),
+    "KARABÜK": (41.20, 32.62), "KARAMAN": (37.18, 33.22), "KARS": (40.60, 43.10),
+    "KASTAMONU": (41.38, 33.78), "KAYSERİ": (38.73, 35.48), "KIRIKKALE": (39.85, 33.51),
+    "KIRKLARELİ": (41.73, 27.22), "KIRŞEHİR": (39.15, 34.16), "KİLİS": (36.72, 37.12),
+    "KOCAELİ": (40.77, 29.92), "KONYA": (37.87, 32.48), "KÜTAHYA": (39.42, 29.98),
+    "MALATYA": (38.35, 38.31), "MANİSA": (38.61, 27.43), "MARDİN": (37.31, 40.74),
+    "MERSİN": (36.80, 34.63), "MUĞLA": (37.21, 28.36), "MUŞ": (38.74, 41.49),
+    "NEVŞEHİR": (38.62, 34.71), "NİĞDE": (37.97, 34.68), "ORDU": (40.98, 37.88),
+    "OSMANİYE": (37.07, 36.25), "RİZE": (41.02, 40.52), "SAKARYA": (40.78, 30.40),
+    "SAMSUN": (41.29, 36.33), "SİİRT": (37.93, 41.94), "SİNOP": (42.03, 35.15),
+    "SİVAS": (39.75, 37.02), "ŞANLIURFA": (37.16, 38.79), "ŞIRNAK": (37.52, 42.46),
+    "TEKİRDAĞ": (40.98, 27.51), "TOKAT": (40.31, 36.55), "TRABZON": (41.00, 39.72),
+    "TUNCELİ": (39.11, 39.55), "UŞAK": (38.68, 29.41), "VAN": (38.49, 43.38),
+    "YALOVA": (40.65, 29.27), "YOZGAT": (39.82, 34.81), "ZONGULDAK": (41.45, 31.79),
+}
+
+
 @streamlit_lib.cache_data(ttl=1800, show_spinner=False)
 def _hava_durumu_verisini_getir(url):
     response = requests_lib.get(url, timeout=10)
@@ -209,12 +240,28 @@ def dashboard_sayfasi(
     </style>
     """, unsafe_allow_html=True)
 
-    # --- ERZURUM AZİZİYE 7 GÜNLÜK HAVA DURUMU VERİSİ ---
+    # --- DİNAMİK KURUM ADI & İL HAVA DURUMU VERİSİ ---
+    kurum_adi_ust = str(st.secrets.get("KURUM_ADI", "") or "AZİZİYE AŞEVİ").strip().upper()
+    kurum_il_ham = str(st.secrets.get("KURUM_IL", "") or "ERZURUM / AZİZİYE").strip()
+    il_anahtar = (
+        kurum_il_ham.split("/")[0].strip()
+        .replace("i", "İ").replace("ı", "I").upper()
+    )
+    lat, lon = IL_KOORDINATLARI.get(il_anahtar, (39.95, 41.10))
+
+    yerel_db_aktif = False
+    try:
+        from src.yerel_db import yerel_db_aktif_mi
+        yerel_db_aktif = yerel_db_aktif_mi()
+    except Exception:
+        yerel_db_aktif = False
+    depo_alt_etiket = "↑ Yerel SQLite Veritabanı" if yerel_db_aktif else "{depo_alt_etiket}"
+
     hava_durumu_html = ""
     anlik_hava_gosterge = ""
     hafta_aralik_metni = "Canlı Meteoroloji"
     try:
-        hava_url = "https://api.open-meteo.com/v1/forecast?latitude=39.95&longitude=41.10&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&current_weather=true&timezone=Europe/Istanbul&forecast_days=7"
+        hava_url = f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&current_weather=true&timezone=Europe/Istanbul&forecast_days=7"
         hava_veri = _hava_durumu_verisini_getir(hava_url)
 
         if "current_weather" in hava_veri:
@@ -413,7 +460,7 @@ def dashboard_sayfasi(
     </head>
     <body>
         <div class="main-hero-container">
-            <div class="hero-badge">📍 AZİZİYE AŞEVİ · KURUMSAL PANEL <span style="margin-left: 8px; padding-left: 8px; border-left: 1px solid rgba(16, 185, 129, 0.5); font-size: 11px; color: #cbd5e1; font-weight: 500;">{anlik_hava_gosterge}</span></div>
+            <div class="hero-badge">📍 {html_escape(kurum_adi_ust)} · KURUMSAL PANEL <span style="margin-left: 8px; padding-left: 8px; border-left: 1px solid rgba(16, 185, 129, 0.5); font-size: 11px; color: #cbd5e1; font-weight: 500;">{anlik_hava_gosterge}</span></div>
             <div class="hero-title">Genel Bakış & Operasyonel Özet</div>
             <div class="hero-subtitle">Canlı Stok ve Maliyet Takip Sistemi</div>
 
@@ -472,7 +519,7 @@ def dashboard_sayfasi(
                         </div>
                         <div>
                             <div style="display: flex; align-items: center; gap: 8px;">
-                                <span style="font-size: 10px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: #38bdf8; background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.34); padding: 2px 8px; border-radius: 999px;">ERZURUM / AZİZİYE</span>
+                                <span style="font-size: 10px; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: #38bdf8; background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.34); padding: 2px 8px; border-radius: 999px;">{html_escape(kurum_il_ham.upper())}</span>
                             </div>
                             <div style="font-size: 1.12rem; font-weight: 800; color: #f8fafc; margin-top: 3px;">7 Günlük Hava Tahmini & Sevkiyat Koşulları</div>
                         </div>

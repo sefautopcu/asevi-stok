@@ -1,11 +1,25 @@
+# Gizli Anahtarlar ve Yerel Yapılandırma
 .streamlit/secrets.toml
-.streamlit/*.secret
+.secrets_yedek.toml
 *.env
-.env
-.env.local
+
+# Yerel Veritabanları ve Yedekler
+*.sqlite
+*.sqlite3
+*.db
+data/
+yedekler/
+sefaasevi_yerel/
+sefaasevi_admin_yerel/
+sefaasevi_demo_yerel/
+
+# Üretilen Müşteri, Demo ve Admin Paketleri
+Satis_Dosyasi*/
+Demo_Dosyasi*/
+Admin_Dosyasi*/
+*.zip
+
+# Python Önbellek ve Test Artıkları
 __pycache__/
 *.py[cod]
 .pytest_cache/
-asevi_performans_loglari.json
-
-data/

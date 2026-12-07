@@ -2,6 +2,7 @@
 import datetime
 import hashlib
 import hmac
+import os
 import re
 import secrets
 from typing import Any, Dict, Optional, Tuple
@@ -45,9 +46,31 @@ PAKET_TANIMLARI: Dict[str, Dict[str, Any]] = {
 VARSAYILAN_IMZA_ANAHTARI = "sefaasevi-lisans-imza-2026-gizli"
 
 
-def _imza_hesapla(veri_metni: str, gizli_anahtar: str = VARSAYILAN_IMZA_ANAHTARI) -> str:
+def _imza_anahtari_coz(gizli_anahtar: Optional[str] = None) -> str:
+    """Açıkça verilen anahtarı veya secrets/env'deki LISANS_IMZA_ANAHTARI değerini döndürür."""
+    if isinstance(gizli_anahtar, str) and gizli_anahtar.strip():
+        return gizli_anahtar.strip()
+
+    env_anahtar = str(os.getenv("LISANS_IMZA_ANAHTARI") or "").strip()
+    if env_anahtar:
+        return env_anahtar
+
+    try:
+        import streamlit as st
+
+        secret_anahtar = str(st.secrets.get("LISANS_IMZA_ANAHTARI") or "").strip()
+        if secret_anahtar:
+            return secret_anahtar
+    except Exception:
+        pass
+
+    return VARSAYILAN_IMZA_ANAHTARI
+
+
+def _imza_hesapla(veri_metni: str, gizli_anahtar: Optional[str] = None) -> str:
     """Verilen metin için 8 karakterlik büyük harf HMAC-SHA256 doğrulama kodu üretir."""
-    anahtar_bytes = (gizli_anahtar or VARSAYILAN_IMZA_ANAHTARI).encode("utf-8")
+    anahtar_str = _imza_anahtari_coz(gizli_anahtar)
+    anahtar_bytes = anahtar_str.encode("utf-8")
     ozet = hmac.new(anahtar_bytes, veri_metni.encode("utf-8"), hashlib.sha256).hexdigest().upper()
     return ozet[:8]
 
@@ -72,7 +95,7 @@ def lisans_anahtari_uret(
     kurum_id: str,
     paket_tipi: str = "Profesyonel",
     periyot: str = "Yillik",
-    gizli_anahtar: str = VARSAYILAN_IMZA_ANAHTARI,
+    gizli_anahtar: Optional[str] = None,
 ) -> str:
     """
     Format: SEFA-<PAKET_KODU>-<PERIYOT_KODU>-<RASTGELE6>-<IMZA8>
@@ -96,7 +119,7 @@ def lisans_anahtari_uret(
 def lisans_anahtari_dogrula(
     lisans_anahtari: str,
     kurum_id: str,
-    gizli_anahtar: str = VARSAYILAN_IMZA_ANAHTARI,
+    gizli_anahtar: Optional[str] = None,
 ) -> Tuple[bool, str]:
     """Lisans anahtarının formatını ve kriptografik HMAC imzasını doğrular."""
     anahtar = str(lisans_anahtari or "").strip().upper()

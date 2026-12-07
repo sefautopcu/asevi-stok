@@ -14,30 +14,53 @@ def yedekleme_sekmesini_goster(
     yedek_geri_yukle,
     _supabase_ham_oku,
 ):
-    # ------------------------------------------------ Yedekleme & Veri Bakımı
+    from src.yerel_db import (
+        yerel_db_aktif_mi,
+        yerel_ham_oku,
+        yerel_yedek_dosyasi_yaz,
+        yerel_yedek_durumu_getir,
+    )
+
+    yerel_aktif = yerel_db_aktif_mi()
+    vt_hazir = yerel_aktif or bool(SUPABASE_URL and SUPABASE_KEY)
+
     with sekme_y:
         st.subheader("💾 Yedekleme ve Geri Yükleme")
         if st.session_state.get("yedek_mesaj"):
             st.success(st.session_state.pop("yedek_mesaj"))
-        if not SUPABASE_URL or not SUPABASE_KEY:
-            st.info("Yedekleme için Supabase bağlantısı gerekir.")
+        if not vt_hazir:
+            st.info("Yedekleme için veritabanı bağlantısı gerekir.")
         else:
-            st.caption(
-                "Yedek dosyası kayıtlı kişilere ait bilgiler (ad-soyad, personel, stok vb.) içerir; "
-                "T.C./telefon/adres alanları şifreli kalır. Kullanıcı şifreleri yedeğe GİRMEZ. "
-                "Dosyayı güvenli bir yerde saklayın."
-            )
+            if yerel_aktif:
+                ydk_durum = yerel_yedek_durumu_getir()
+                st.caption(
+                    f"Yerel SQLite veritabanı aktif. Yedek klasörü: `{ydk_durum.get('klasor_yolu', '-')}` "
+                    f"({ydk_durum.get('yedek_sayisi', 0)} adet yerel yedek). "
+                    "T.C./telefon/adres alanları şifreli kalır; kullanıcı şifreleri yedeğe GİRMEZ."
+                )
+            else:
+                st.caption(
+                    "Yedek dosyası kayıtlı kişilere ait bilgiler (ad-soyad, personel, stok vb.) içerir; "
+                    "T.C./telefon/adres alanları şifreli kalır. Kullanıcı şifreleri yedeğe GİRMEZ. "
+                    "Dosyayı güvenli bir yerde saklayın."
+                )
+
             if st.button("📦 Tüm Veriyi Yedekle", key="yedek_hazirla_btn"):
                 paket = yedek_paketi_olustur()
                 if paket is None:
                     st.error("Yedek alınamadı: veritabanına ulaşılamadı.")
                 else:
+                    dosya_adi = f"sefaasevi_yedek_{simdi_tr_str('%Y%m%d_%H%M')}.json"
                     st.session_state["yedek_bytes"] = json.dumps(
                         paket, ensure_ascii=False, indent=1
                     ).encode("utf-8")
-                    st.session_state["yedek_adi"] = (
-                        f"sefaasevi_yedek_{simdi_tr_str('%Y%m%d_%H%M')}.json"
-                    )
+                    st.session_state["yedek_adi"] = dosya_adi
+                    if yerel_aktif:
+                        yaz_ok, yaz_yol = yerel_yedek_dosyasi_yaz(paket, dosya_adi=dosya_adi)
+                        if yaz_ok:
+                            st.success(f"✅ Yerel yedek klasörüne kaydedildi: `{yaz_yol}`")
+                        else:
+                            st.warning(f"⚠️ Yerel klasöre yazılamadı ({yaz_yol}), yine de aşağıdan indirebilirsiniz.")
                     giris_logla("admin", "yedek alındı")
             if st.session_state.get("yedek_bytes"):
                 st.download_button(
@@ -83,9 +106,13 @@ def yedekleme_sekmesini_goster(
             st.markdown("---")
             st.markdown(
                 "**⏪ Son Otomatik Yedek** – Silme ve geri yükleme işlemlerinden hemen önce "
-                "otomatik alınır (yalnızca en son yedek tutulur)."
+                "otomatik alınır."
             )
-            oto_durum, oto_paket = _supabase_ham_oku("otomatik_yedek")
+            if yerel_aktif:
+                oto_durum, oto_paket = yerel_ham_oku("otomatik_yedek")
+            else:
+                oto_durum, oto_paket = _supabase_ham_oku("otomatik_yedek")
+
             if oto_durum == "ok" and isinstance(oto_paket, dict):
                 _meta = oto_paket.get("_meta", {})
                 st.info(

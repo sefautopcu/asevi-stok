@@ -4,6 +4,7 @@ import html
 import os
 import secrets
 import smtplib
+import urllib.parse
 from typing import Any, Dict, List, Optional, Tuple
 import requests
 
@@ -15,6 +16,18 @@ from src.lisans_yonetimi import (
     lisans_anahtari_uret,
 )
 from src.smtp_utils import smtp_gonder
+
+from src.yerel_db import (
+    yerel_db_aktif_mi,
+    yerel_ham_oku,
+    yerel_kurum_kaydet,
+    yerel_kurumlar_getir,
+    yerel_lisans_guncelle,
+    yerel_lisans_kaydet,
+    yerel_lisanslar_getir,
+    yerel_onceki_lisanslari_pasife_cek,
+    yerel_upsert_kayit,
+)
 
 MODUL_ETIKETLERI: Dict[str, str] = {
     "stok": "Stok, Depo, Fire ve QR Sarfiyat Yönetimi",
@@ -128,9 +141,15 @@ def kurum_kullanici_kayit_anahtari(kurum_id: str) -> str:
 
 
 def kurum_kullanicilarini_yukle(kurum_id: str) -> Dict[str, Any]:
-    """Belirtilen kurumun kullanıcı sözlüğünü Supabase'den okur."""
+    """Belirtilen kurumun kullanıcı sözlüğünü okur."""
     temiz_id = kurum_kodu_temizle(kurum_id)
     kayit_anahtari = kurum_kullanici_kayit_anahtari(temiz_id)
+    if yerel_db_aktif_mi():
+        durum, veri = yerel_ham_oku(kayit_anahtari)
+        if durum == "ok" and isinstance(veri, dict):
+            return dict(veri)
+        return {}
+
     url, basliklar = _supabase_bilgileri_al()
     if not url:
         return {}
@@ -151,9 +170,15 @@ def kurum_kullanicilarini_yukle(kurum_id: str) -> Dict[str, Any]:
 
 
 def kurum_kullanicilarini_kaydet(kurum_id: str, kullanici_sozlugu: Dict[str, Any]) -> Tuple[bool, str]:
-    """Belirtilen kurumun kullanıcı sözlüğünü Supabase'e yazar."""
+    """Belirtilen kurumun kullanıcı sözlüğünü yazar."""
     temiz_id = kurum_kodu_temizle(kurum_id)
     kayit_anahtari = kurum_kullanici_kayit_anahtari(temiz_id)
+    if yerel_db_aktif_mi():
+        ok, sonuc = yerel_upsert_kayit(kayit_anahtari, kullanici_sozlugu)
+        if ok:
+            return True, "Kurum kullanıcıları yerel veritabanına kaydedildi."
+        return False, str(sonuc)
+
     url, basliklar = _supabase_bilgileri_al()
     if not url:
         return False, "Supabase bağlantısı yapılandırılmamış."
@@ -376,9 +401,28 @@ def lisans_ve_urun_bilgilendirme_maili_gonder(
     return smtp_gonder(konu, html_icerik, ayarlar, smtplib.SMTP)
 
 
+def _paket_sozlugu_birlestir(temel: Dict[str, Dict[str, Any]], kayitli: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    for p_kod, p_deger in kayitli.items():
+        if p_kod in temel and isinstance(p_deger, dict):
+            temel[p_kod]["gorunen_ad"] = str(p_deger.get("gorunen_ad") or temel[p_kod]["gorunen_ad"])
+            temel[p_kod]["aylik_fiyat_tl"] = float(p_deger.get("aylik_fiyat_tl", temel[p_kod]["aylik_fiyat_tl"]))
+            temel[p_kod]["yillik_fiyat_tl"] = float(p_deger.get("yillik_fiyat_tl", temel[p_kod]["yillik_fiyat_tl"]))
+            temel[p_kod]["maks_kullanici"] = int(p_deger.get("maks_kullanici", temel[p_kod]["maks_kullanici"]))
+            temel[p_kod]["maks_arac"] = int(p_deger.get("maks_arac", temel[p_kod]["maks_arac"]))
+            if isinstance(p_deger.get("moduller"), list):
+                temel[p_kod]["moduller"] = [str(m) for m in p_deger["moduller"]]
+    return temel
+
+
 def paket_tanimlarini_getir() -> Dict[str, Dict[str, Any]]:
-    """Supabase'de kayıtlı özel paket ayarları varsa okur, yoksa varsayılan PAKET_TANIMLARI döner."""
+    """Kayıtlı özel paket ayarları varsa okur, yoksa varsayılan PAKET_TANIMLARI döner."""
     temel = {k: dict(v, moduller=list(v.get("moduller", []))) for k, v in PAKET_TANIMLARI.items()}
+    if yerel_db_aktif_mi():
+        durum, veri = yerel_ham_oku("saas_paket_ayarlari")
+        if durum == "ok" and isinstance(veri, dict):
+            return _paket_sozlugu_birlestir(temel, veri)
+        return temel
+
     url, basliklar = _supabase_bilgileri_al()
     if not url:
         return temel
@@ -392,23 +436,20 @@ def paket_tanimlarini_getir() -> Dict[str, Dict[str, Any]]:
         if resp.status_code == 200:
             satirlar = resp.json()
             if isinstance(satirlar, list) and satirlar and isinstance(satirlar[0].get("veri"), dict):
-                kayitli = satirlar[0]["veri"]
-                for p_kod, p_deger in kayitli.items():
-                    if p_kod in temel and isinstance(p_deger, dict):
-                        temel[p_kod]["gorunen_ad"] = str(p_deger.get("gorunen_ad") or temel[p_kod]["gorunen_ad"])
-                        temel[p_kod]["aylik_fiyat_tl"] = float(p_deger.get("aylik_fiyat_tl", temel[p_kod]["aylik_fiyat_tl"]))
-                        temel[p_kod]["yillik_fiyat_tl"] = float(p_deger.get("yillik_fiyat_tl", temel[p_kod]["yillik_fiyat_tl"]))
-                        temel[p_kod]["maks_kullanici"] = int(p_deger.get("maks_kullanici", temel[p_kod]["maks_kullanici"]))
-                        temel[p_kod]["maks_arac"] = int(p_deger.get("maks_arac", temel[p_kod]["maks_arac"]))
-                        if isinstance(p_deger.get("moduller"), list):
-                            temel[p_kod]["moduller"] = [str(m) for m in p_deger["moduller"]]
+                return _paket_sozlugu_birlestir(temel, satirlar[0]["veri"])
     except Exception:
         pass
     return temel
 
 
 def paket_tanimlarini_kaydet(guncel_paketler: Dict[str, Dict[str, Any]]) -> Tuple[bool, str]:
-    """Düzenlenen paket içeriklerini ve ücretlerini Supabase'e kaydeder."""
+    """Düzenlenen paket içeriklerini ve ücretlerini kaydeder."""
+    if yerel_db_aktif_mi():
+        ok, sonuc = yerel_upsert_kayit("saas_paket_ayarlari", guncel_paketler)
+        if ok:
+            return True, "Paket içerikleri ve ücretleri başarıyla güncellendi."
+        return False, str(sonuc)
+
     url, basliklar = _supabase_bilgileri_al()
     if not url:
         return False, "Supabase bağlantısı yapılandırılmamış."
@@ -431,7 +472,11 @@ def paket_tanimlarini_kaydet(guncel_paketler: Dict[str, Dict[str, Any]]) -> Tupl
 
 
 def kurumlar_getir() -> List[Dict[str, Any]]:
-    """Supabase'deki tüm kayıtlı kurumları listeler; erişim yoksa varsayılan kurumu döner."""
+    """Tüm kayıtlı kurumları listeler; erişim yoksa varsayılan kurumu döner."""
+    if yerel_db_aktif_mi():
+        veri = yerel_kurumlar_getir()
+        return veri if veri else [_varsayilan_ana_kurum()]
+
     url, basliklar = _supabase_bilgileri_al()
     if not url:
         return [_varsayilan_ana_kurum()]
@@ -452,7 +497,11 @@ def kurumlar_getir() -> List[Dict[str, Any]]:
 
 
 def lisanslar_getir() -> List[Dict[str, Any]]:
-    """Supabase'deki tüm lisans kayıtlarını listeler."""
+    """Tüm lisans kayıtlarını listeler."""
+    if yerel_db_aktif_mi():
+        veri = yerel_lisanslar_getir()
+        return veri if veri else [_varsayilan_ana_lisans()]
+
     url, basliklar = _supabase_bilgileri_al()
     if not url:
         return [_varsayilan_ana_lisans()]
@@ -505,15 +554,11 @@ def kurum_kaydet(
     yetkili_telefon: str = "",
     vergi_no: str = "",
 ) -> Tuple[bool, str]:
-    """Yeni müşteri kurumunu Supabase kurumlar tablosuna kaydeder veya günceller."""
+    """Yeni müşteri kurumunu kurumlar tablosuna kaydeder veya günceller."""
     temiz_id = kurum_kodu_temizle(kurum_id)
     temiz_ad = str(kurum_adi or "").strip()
     if not temiz_ad:
         return False, "Kurum adı boş bırakılamaz."
-
-    url, basliklar = _supabase_bilgileri_al()
-    if not url:
-        return False, "Supabase bağlantısı yapılandırılmamış."
 
     kayit = {
         "kurum_id": temiz_id,
@@ -525,6 +570,16 @@ def kurum_kaydet(
         "vergi_no": str(vergi_no or "").strip(),
         "durum": "Aktif",
     }
+
+    if yerel_db_aktif_mi():
+        if yerel_kurum_kaydet(kayit):
+            return True, f"'{temiz_ad}' ({temiz_id}) kurumu kaydedildi."
+        return False, "Yerel veritabanına kurum kaydı başarısız oldu."
+
+    url, basliklar = _supabase_bilgileri_al()
+    if not url:
+        return False, "Supabase bağlantısı yapılandırılmamış."
+
     istek_basliklari = dict(basliklar)
     istek_basliklari["Prefer"] = "resolution=merge-duplicates,return=representation"
 
@@ -574,10 +629,6 @@ def demo_kurum_ve_lisans_hazirla(
     if not k_ok:
         return False, k_mesaj, temiz_id
 
-    url, basliklar = _supabase_bilgileri_al()
-    if not url:
-        return False, "Supabase bağlantısı yapılandırılmamış.", temiz_id
-
     guncel_paketler = paket_tanimlarini_getir()
     paket_bilgi = guncel_paketler.get(paket_tipi, PAKET_TANIMLARI["Profesyonel"])
     anahtar_degeri = str(demo_kodu or "").strip().upper() or lisans_anahtari_uret(temiz_id, paket_tipi=paket_tipi, periyot="Aylik")
@@ -595,9 +646,46 @@ def demo_kurum_ve_lisans_hazirla(
         reverse=True,
     )
 
+    if yerel_db_aktif_mi():
+        if mevcut_lisanslar and mevcut_lisanslar[0].get("id"):
+            guncel_payload = {
+                "lisans_anahtari": anahtar_degeri,
+                "paket_tipi": paket_tipi,
+                "periyot": "Demo",
+                "baslangic_tarihi": bugun.strftime("%Y-%m-%d"),
+                "bitis_tarihi": bitis_dt.strftime("%Y-%m-%d"),
+                "maks_kullanici": int(paket_bilgi.get("maks_kullanici", 10)),
+                "maks_arac": int(paket_bilgi.get("maks_arac", 3)),
+                "durum": "Aktif",
+                "notlar": not_metni,
+                "guncelleme_tarihi": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            }
+            if yerel_lisans_guncelle(str(mevcut_lisanslar[0]["id"]).strip(), guncel_payload):
+                return True, f"Demo kurumu ({temiz_id}) ve lisansı ({bitis_dt.strftime('%Y-%m-%d')}) hazırlandı.", temiz_id
+            return False, "Yerel demo lisansı güncellenemedi.", temiz_id
+
+        yeni_lisans = {
+            "kurum_id": temiz_id,
+            "lisans_anahtari": anahtar_degeri,
+            "paket_tipi": paket_tipi,
+            "periyot": "Demo",
+            "baslangic_tarihi": bugun.strftime("%Y-%m-%d"),
+            "bitis_tarihi": bitis_dt.strftime("%Y-%m-%d"),
+            "maks_kullanici": int(paket_bilgi.get("maks_kullanici", 10)),
+            "maks_arac": int(paket_bilgi.get("maks_arac", 3)),
+            "durum": "Aktif",
+            "notlar": not_metni,
+        }
+        yerel_lisans_kaydet(yeni_lisans)
+        return True, f"Demo kurumu ({temiz_id}) ve aktif lisansı ({bitis_dt.strftime('%Y-%m-%d')}) oluşturuldu.", temiz_id
+
+    url, basliklar = _supabase_bilgileri_al()
+    if not url:
+        return False, "Supabase bağlantısı yapılandırılmamış.", temiz_id
+
     try:
         if mevcut_lisanslar and mevcut_lisanslar[0].get("id"):
-            lisans_id = mevcut_lisanslar[0]["id"]
+            lisans_id = urllib.parse.quote(str(mevcut_lisanslar[0]["id"]).strip(), safe="")
             guncel_payload = {
                 "lisans_anahtari": anahtar_degeri,
                 "paket_tipi": paket_tipi,
@@ -656,24 +744,34 @@ def demo_kodu_lisans_senkronize_et(demo_kodu: str) -> Optional[str]:
     if not temiz_kod:
         return None
 
-    url, basliklar = _supabase_bilgileri_al()
-    if not url:
+    veri = None
+    if yerel_db_aktif_mi():
+        durum, yerel_veri = yerel_ham_oku("saas_demo_yonetimi")
+        if durum == "ok" and isinstance(yerel_veri, dict):
+            veri = yerel_veri
+    else:
+        url, basliklar = _supabase_bilgileri_al()
+        if not url:
+            return None
+        try:
+            resp = requests.get(
+                f"{url}/rest/v1/asevi_veritabani",
+                headers=basliklar,
+                params={"id": "eq.saas_demo_yonetimi", "select": "veri"},
+                timeout=10,
+            )
+            if resp.status_code != 200:
+                return None
+            satirlar = resp.json()
+            if isinstance(satirlar, list) and satirlar and isinstance(satirlar[0].get("veri"), dict):
+                veri = satirlar[0]["veri"]
+        except Exception:
+            return None
+
+    if not isinstance(veri, dict):
         return None
 
     try:
-        resp = requests.get(
-            f"{url}/rest/v1/asevi_veritabani",
-            headers=basliklar,
-            params={"id": "eq.saas_demo_yonetimi", "select": "veri"},
-            timeout=10,
-        )
-        if resp.status_code != 200:
-            return None
-        satirlar = resp.json()
-        if not isinstance(satirlar, list) or not satirlar or not isinstance(satirlar[0].get("veri"), dict):
-            return None
-
-        veri = satirlar[0]["veri"]
         kod_listesi = veri.get("kodlar") if isinstance(veri.get("kodlar"), list) else []
         bugun = datetime.date.today()
 
@@ -715,7 +813,7 @@ def lisans_olustur_ve_kaydet(
     mail_gonder: bool = True,
 ) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
     """
-    Kurum için imzalı lisans anahtarı üretir, Supabase lisanslar tablosuna yazar,
+    Kurum için imzalı lisans anahtarı üretir, lisanslar tablosuna yazar,
     kurum için ilk yönetici hesabını oluşturur ve istenirse yetkili e-postaya
     lisans + ürün + giriş bilgilerini gönderir.
     """
@@ -739,56 +837,60 @@ def lisans_olustur_ve_kaydet(
         "notlar": str(notlar or "").strip(),
     }
 
-    url, basliklar = _supabase_bilgileri_al()
-    if not url:
-        return False, "Supabase bağlantısı yapılandırılmamış.", kayit
+    if yerel_db_aktif_mi():
+        yerel_onceki_lisanslari_pasife_cek(temiz_id)
+        kaydedilen = yerel_lisans_kaydet(kayit)
+    else:
+        url, basliklar = _supabase_bilgileri_al()
+        if not url:
+            return False, "Supabase bağlantısı yapılandırılmamış.", kayit
 
-    istek_basliklari = dict(basliklar)
-    istek_basliklari["Prefer"] = "return=representation"
+        istek_basliklari = dict(basliklar)
+        istek_basliklari["Prefer"] = "return=representation"
 
-    try:
-        resp = requests.post(
-            f"{url}/rest/v1/lisanslar",
-            headers=istek_basliklari,
-            json=kayit,
-            timeout=10,
-        )
-        if resp.status_code not in (200, 201):
-            return False, f"Lisans kaydı başarısız (HTTP {resp.status_code}): {resp.text[:160]}", None
+        try:
+            resp = requests.post(
+                f"{url}/rest/v1/lisanslar",
+                headers=istek_basliklari,
+                json=kayit,
+                timeout=10,
+            )
+            if resp.status_code not in (200, 201):
+                return False, f"Lisans kaydı başarısız (HTTP {resp.status_code}): {resp.text[:160]}", None
 
-        donen = resp.json()
-        kaydedilen = dict(donen[0]) if isinstance(donen, list) and donen else dict(kayit)
+            donen = resp.json()
+            kaydedilen = dict(donen[0]) if isinstance(donen, list) and donen else dict(kayit)
+        except Exception as exc:
+            return False, f"Bağlantı hatası: {exc}", None
 
-        y_ok, _y_msg, y_bilgi = kurum_ilk_yonetici_olustur(
+    y_ok, _y_msg, y_bilgi = kurum_ilk_yonetici_olustur(
+        kurum_id=temiz_id,
+        kurum_adi=kurum_adi or temiz_id,
+        yetkili_ad_soyad=yetkili_ad_soyad,
+        yetkili_eposta=yetkili_eposta,
+        kullanici_adi="admin",
+    )
+    kaydedilen["_ilk_yonetici"] = y_bilgi if y_ok else {}
+
+    mail_durum_notu = ""
+    if mail_gonder and str(yetkili_eposta or "").strip():
+        m_ok, m_msg = lisans_ve_urun_bilgilendirme_maili_gonder(
             kurum_id=temiz_id,
             kurum_adi=kurum_adi or temiz_id,
             yetkili_ad_soyad=yetkili_ad_soyad,
-            yetkili_eposta=yetkili_eposta,
-            kullanici_adi="admin",
+            yetkili_eposta=str(yetkili_eposta).strip(),
+            lisans_kaydi=kaydedilen,
+            yonetici_bilgisi=kaydedilen["_ilk_yonetici"],
+            paket_bilgisi=paket_bilgi,
         )
-        kaydedilen["_ilk_yonetici"] = y_bilgi if y_ok else {}
+        kaydedilen["_mail_gonderildi"] = bool(m_ok)
+        kaydedilen["_mail_mesaji"] = m_msg
+        mail_durum_notu = " — Bilgilendirme e-postası gönderildi." if m_ok else f" — E-posta uyarısı: {m_msg}"
+    else:
+        kaydedilen["_mail_gonderildi"] = False
+        kaydedilen["_mail_mesaji"] = "Yetkili e-posta girilmedi."
 
-        mail_durum_notu = ""
-        if mail_gonder and str(yetkili_eposta or "").strip():
-            m_ok, m_msg = lisans_ve_urun_bilgilendirme_maili_gonder(
-                kurum_id=temiz_id,
-                kurum_adi=kurum_adi or temiz_id,
-                yetkili_ad_soyad=yetkili_ad_soyad,
-                yetkili_eposta=str(yetkili_eposta).strip(),
-                lisans_kaydi=kaydedilen,
-                yonetici_bilgisi=kaydedilen["_ilk_yonetici"],
-                paket_bilgisi=paket_bilgi,
-            )
-            kaydedilen["_mail_gonderildi"] = bool(m_ok)
-            kaydedilen["_mail_mesaji"] = m_msg
-            mail_durum_notu = " — Bilgilendirme e-postası gönderildi." if m_ok else f" — E-posta uyarısı: {m_msg}"
-        else:
-            kaydedilen["_mail_gonderildi"] = False
-            kaydedilen["_mail_mesaji"] = "Yetkili e-posta girilmedi."
-
-        return True, f"Lisans üretildi: {yeni_anahtar}{mail_durum_notu}", kaydedilen
-    except Exception as exc:
-        return False, f"Bağlantı hatası: {exc}", None
+    return True, f"Lisans üretildi: {yeni_anahtar}{mail_durum_notu}", kaydedilen
 
 
 def lisans_guncelle(
@@ -798,12 +900,9 @@ def lisans_guncelle(
     yeni_paket_tipi: Optional[str] = None,
 ) -> Tuple[bool, str]:
     """Mevcut bir lisans kaydının durumunu, bitiş tarihini veya paketini günceller."""
-    if not lisans_id:
+    temiz_id = str(lisans_id or "").strip()
+    if not temiz_id:
         return False, "Lisans kimliği belirtilmedi."
-
-    url, basliklar = _supabase_bilgileri_al()
-    if not url:
-        return False, "Supabase bağlantısı yapılandırılmamış."
 
     guncel_paketler = paket_tanimlarini_getir()
     guncel_alanlar: Dict[str, Any] = {
@@ -819,9 +918,19 @@ def lisans_guncelle(
         guncel_alanlar["maks_kullanici"] = int(paket_bilgi["maks_kullanici"])
         guncel_alanlar["maks_arac"] = int(paket_bilgi["maks_arac"])
 
+    if yerel_db_aktif_mi():
+        if yerel_lisans_guncelle(temiz_id, guncel_alanlar):
+            return True, "Lisans kaydı güncellendi."
+        return False, "Yerel lisans kaydı güncellenemedi."
+
+    url, basliklar = _supabase_bilgileri_al()
+    if not url:
+        return False, "Supabase bağlantısı yapılandırılmamış."
+
+    kodlu_id = urllib.parse.quote(temiz_id, safe="")
     try:
         resp = requests.patch(
-            f"{url}/rest/v1/lisanslar?id=eq.{lisans_id}",
+            f"{url}/rest/v1/lisanslar?id=eq.{kodlu_id}",
             headers=basliklar,
             json=guncel_alanlar,
             timeout=10,
