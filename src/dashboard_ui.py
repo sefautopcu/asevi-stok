@@ -40,6 +40,39 @@ def _hava_durumu_verisini_getir(url):
     response.raise_for_status()
     return response.json()
 
+@streamlit_lib.cache_data(ttl=86400, show_spinner=False)
+def _il_ilce_koordinat_bul(il_ilce_metni: str):
+    """'BURSA / NİLÜFER' veya 'ERZURUM / AZİZİYE' metninden önce ilçe, olmazsa il koordinatı döndürür."""
+    ham = str(il_ilce_metni or "").strip()
+    parcalar = [p.strip() for p in ham.split("/") if p.strip()]
+    il_adi = parcalar[0] if parcalar else "ERZURUM"
+    ilce_adi = parcalar[1] if len(parcalar) > 1 else ""
+
+    il_anahtar = il_adi.replace("i", "İ").replace("ı", "I").upper()
+    il_lat, il_lon = IL_KOORDINATLARI.get(il_anahtar, (39.95, 41.10))
+
+    if ilce_adi:
+        try:
+            geo_url = (
+                "https://geocoding-api.open-meteo.com/v1/search"
+                f"?name={requests_lib.utils.quote(ilce_adi)}&count=5&language=tr&format=json"
+            )
+            r = requests_lib.get(geo_url, timeout=6)
+            if r.status_code == 200:
+                sonuclar = (r.json() or {}).get("results") or []
+                for s in sonuclar:
+                    if str(s.get("country_code") or "").upper() != "TR":
+                        continue
+                    admin1 = str(s.get("admin1") or "").replace("i", "İ").replace("ı", "I").upper()
+                    if il_anahtar in admin1 or admin1 in il_anahtar:
+                        return float(s["latitude"]), float(s["longitude"])
+                for s in sonuclar:
+                    if str(s.get("country_code") or "").upper() == "TR":
+                        return float(s["latitude"]), float(s["longitude"])
+        except Exception:
+            pass
+
+    return il_lat, il_lon
 
 def _hava_durumu_svg_ve_etiket(yagis_mm, ort_sicaklik):
     """Yağış miktarı ve ortalama sıcaklığa göre özel katmanlı SVG hava ikonu, durum etiketi ve vurgu rengi döndürür."""
@@ -240,14 +273,50 @@ def dashboard_sayfasi(
     </style>
     """, unsafe_allow_html=True)
 
-    # --- DİNAMİK KURUM ADI & İL HAVA DURUMU VERİSİ ---
-    kurum_adi_ust = str(st.secrets.get("KURUM_ADI", "") or "AZİZİYE AŞEVİ").strip().upper()
-    kurum_il_ham = str(st.secrets.get("KURUM_IL", "") or "ERZURUM / AZİZİYE").strip()
-    il_anahtar = (
-        kurum_il_ham.split("/")[0].strip()
-        .replace("i", "İ").replace("ı", "I").upper()
+    # --- DİNAMİK KURUM ADI & İL / İLÇE HAVA DURUMU VERİSİ ---
+    _meta = st.session_state.get("kullanici_meta") or {}
+    _aktif_k_id = str(st.session_state.get("aktif_kurum_id") or "").strip()
+    _secilen_kurum_ad = (
+        str(st.session_state.get("aktif_kurum_adi") or "").strip()
+        or str(_meta.get("kurum_adi") or "").strip()
     )
-    lat, lon = IL_KOORDINATLARI.get(il_anahtar, (39.95, 41.10))
+    _secilen_kurum_il = (
+        str(st.session_state.get("aktif_kurum_il") or "").strip()
+        or str(_meta.get("il_ilce") or "").strip()
+        or str(_meta.get("kurum_il") or "").strip()
+    )
+
+    # Eğer oturumda kurum adı/ili yoksa ama farklı bir kurum_id ile girildiyse lisans/demo kaydından çek
+    if (not _secilen_kurum_ad or not _secilen_kurum_il) and _aktif_k_id and _aktif_k_id.lower() != "aziziye-asevi":
+        try:
+            from src.lisans_db import kurumlar_getir
+            for _k_kayit in kurumlar_getir():
+                if str(_k_kayit.get("kurum_id") or "").strip().lower() == _aktif_k_id.lower():
+                    if not _secilen_kurum_ad:
+                        _secilen_kurum_ad = str(_k_kayit.get("kurum_adi") or _aktif_k_id).strip()
+                    if not _secilen_kurum_il and _k_kayit.get("il_ilce"):
+                        _secilen_kurum_il = str(_k_kayit.get("il_ilce")).strip()
+                    break
+        except Exception:
+            pass
+        if not _secilen_kurum_ad:
+            _secilen_kurum_ad = _aktif_k_id
+
+    kurum_adi_ust = (
+        (_secilen_kurum_ad or str(st.secrets.get("KURUM_ADI", "") or "AZİZİYE AŞEVİ"))
+        .strip()
+        .replace("i", "İ")
+        .replace("ı", "I")
+        .upper()
+    )
+    kurum_il_ham = (
+        (_secilen_kurum_il or str(st.secrets.get("KURUM_IL", "") or "ERZURUM / AZİZİYE"))
+        .strip()
+        .replace("i", "İ")
+        .replace("ı", "I")
+        .upper()
+    )
+    lat, lon = _il_ilce_koordinat_bul(kurum_il_ham)    
 
     yerel_db_aktif = False
     try:

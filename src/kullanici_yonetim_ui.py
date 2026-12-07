@@ -188,7 +188,7 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
                 col_d1, col_d2 = st.columns(2)
                 with col_d1:
                     mevcut_rol = k_obj.get("rol", "Personel")
-                    rol_secenekleri = ["Personel", "Yönetim", "Misafir"]
+                    rol_secenekleri = ["Personel", "Yönetim"]
                     rol_index = rol_secenekleri.index(mevcut_rol) if mevcut_rol in rol_secenekleri else 0
                     yeni_rol = st.selectbox("Kullanıcı Rolü", rol_secenekleri, index=rol_index, key=f"rol_ozel_{secilen_k_adi}")
                     yeni_salt_okunur = st.checkbox("Salt Okunur (veri değiştiremez)", value=k_obj.get("salt_okunur", False), key=f"ro_ozel_{secilen_k_adi}")
@@ -197,7 +197,7 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
                     sifre_zorunlu_k = st.checkbox("Bir sonraki girişte şifre değiştirmek zorunda olsun", value=True, key=f"szor_{secilen_k_adi}")
                 kullaniciyi_sil = st.checkbox(
                     "⚠️ Bu kullanıcıyı KALICI olarak sil (işaretlemezseniz silinmez)", value=False, key=f"sil_ozel_{secilen_k_adi}"
-                )
+                )                    
 
                 bolum_basligi_goster(
                     st,
@@ -290,14 +290,14 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
             st,
             "kullanici_ekle",
             "Yeni Sistem Kullanıcısı Ekle",
-            "Güçlü şifre politikasıyla yeni personel, yönetim veya misafir hesabı oluşturun",
+            "Güçlü şifre politikasıyla yeni personel veya yönetim hesabı oluşturun",
             vurgu_renk="#a855f7",
         )
         yeni_k_adi = st.text_input("Kullanıcı Adı (3-30 karakter: harf, rakam, . _ -)", key="yeni_k_adi_input_ozel").strip().lower()
         yeni_sifre = st.text_input("Şifre (en az 10 karakter, harf ve rakam)", type="password", key="yeni_sifre_input_ozel")
         y_col1, y_col2, y_col3 = st.columns(3)
         with y_col1:
-            yeni_k_rol = st.selectbox("Kullanıcı Rolü", ["Personel", "Yönetim", "Misafir"], key="yeni_rol_select_ozel")
+            yeni_k_rol = st.selectbox("Kullanıcı Rolü", ["Personel", "Yönetim"], key="yeni_rol_select_ozel")            
         with y_col2:
             yeni_k_salt = st.checkbox("Salt Okunur Kullanıcı", value=False, key="yeni_salt_chk_ozel")
         with y_col3:
@@ -334,66 +334,3 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
                 st.rerun()
 
 
-from typing import Any, Dict, Optional, Tuple
-from src.kullanici_yonetimi import kullanıcıları_yukle, kullanıcıları_kaydet as _varsayilan_kullanicilari_kaydet
-
-
-def kurum_kullanicilarini_getir(kurum_id: str) -> Dict[str, Dict[str, Any]]:
-    """Belirtilen kuruma ait kullanıcıları döndürür."""
-    tum_kullanicilar = kullanıcıları_yukle()
-    return {
-        k: v for k, v in tum_kullanicilar.items()
-        if isinstance(v, dict) and v.get("kurum_id") == kurum_id
-    }
-
-
-def kurum_kullanicisi_ekle(
-    kullanici_adi: str,
-    sifre: str,
-    ad_soyad: str,
-    rol: str,
-    kurum_id: str,
-) -> Tuple[bool, str]:
-    """Belirtilen kuruma yeni kullanıcı ekler."""
-    from src.cekirdek import sifre_hashle_yeni
-    tum = kullanıcıları_yukle()
-    if kullanici_adi in tum:
-        return False, f"'{kullanici_adi}' kullanıcı adı zaten mevcut."
-    tum[kullanici_adi] = {
-        "sifre": sifre_hashle_yeni(sifre),
-        "ad_soyad": ad_soyad,
-        "rol": rol,
-        "kurum_id": kurum_id,
-        "sifre_degistirilmeli": True,
-    }
-    _varsayilan_kullanicilari_kaydet(tum)
-    return True, f"'{kullanici_adi}' kullanıcısı oluşturuldu."
-
-
-def kurum_kullanicisi_sil(kullanici_adi: str) -> Tuple[bool, str]:
-    """Belirtilen kullanıcıyı siler."""
-    tum = kullanıcıları_yukle()
-    if kullanici_adi not in tum:
-        return False, f"'{kullanici_adi}' bulunamadı."
-    del tum[kullanici_adi]
-    _varsayilan_kullanicilari_kaydet(tum)
-    return True, f"'{kullanici_adi}' silindi."
-
-
-def kurum_kullanicisi_guncelle(
-    kullanici_adi: str,
-    yeni_rol: Optional[str] = None,
-    yeni_sifre: Optional[str] = None,
-) -> Tuple[bool, str]:
-    """Kullanıcının rolünü veya şifresini günceller."""
-    from src.cekirdek import sifre_hashle_yeni
-    tum = kullanıcıları_yukle()
-    if kullanici_adi not in tum:
-        return False, f"'{kullanici_adi}' bulunamadı."
-    if yeni_rol:
-        tum[kullanici_adi]["rol"] = yeni_rol
-    if yeni_sifre:
-        tum[kullanici_adi]["sifre"] = sifre_hashle_yeni(yeni_sifre)
-        tum[kullanici_adi]["sifre_degistirilmeli"] = True
-    _varsayilan_kullanicilari_kaydet(tum)
-    return True, f"'{kullanici_adi}' güncellendi."

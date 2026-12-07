@@ -1319,13 +1319,15 @@ def super_admin_lisans_paneli_goster() -> None:
         st.markdown("---")
         st.markdown("#### Yeni Demo Erişim Kodu Tanımla ve Gönder")
         with st.form("manuel_demo_kod_formu"):
-            mc1, mc2, mc3 = st.columns(3)
+            mc1, mc2, mc3, mc4 = st.columns([1.2, 1.1, 1.2, 0.8])
             with mc1:
                 m_kurum = st.text_input("Kurum Adı *", placeholder="Örn: Palandöken Aşevi")
             with mc2:
-                m_eposta = st.text_input("Yetkili E-Posta *", placeholder="Örn: yetkili@kurum.org.tr")
+                m_il_ilce = st.text_input("İl / İlçe *", value="ERZURUM / AZİZİYE", placeholder="Örn: BURSA / OSMANGAZİ")
             with mc3:
-                m_gun = st.number_input("Geçerlilik Süresi (Gün)", min_value=1, max_value=90, value=3, step=1)
+                m_eposta = st.text_input("Yetkili E-Posta *", placeholder="Örn: yetkili@kurum.org.tr")
+            with mc4:
+                m_gun = st.number_input("Süre (Gün)", min_value=1, max_value=90, value=3, step=1)
             m_btn = st.form_submit_button("🔑 Demo Kodu Üret ve E-Posta Gönder", use_container_width=True)
 
         if m_btn:
@@ -1336,7 +1338,8 @@ def super_admin_lisans_paneli_goster() -> None:
                     kurum_adi=m_kurum.strip(),
                     yetkili_eposta=m_eposta.strip(),
                     gecerlilik_gun=int(m_gun),
-                )
+                    il_ilce=m_il_ilce.strip(),
+                )                
                 if m_ok:
                     m_hazir_ok, m_hazir_msg, m_kurum_id = demo_kurum_ve_lisans_hazirla(
                         kurum_adi=m_kurum.strip(),

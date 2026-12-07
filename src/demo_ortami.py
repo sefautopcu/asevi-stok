@@ -398,15 +398,29 @@ def _sistem_smtp_bilgilerini_getir() -> Dict[str, Any]:
     try:
         import streamlit as st
 
-        gonderen = str(st.secrets.get("SMTP_USER") or st.secrets.get("GONDEREN_MAIL") or "").strip()
-        sifre = str(st.secrets.get("SMTP_PASS") or st.secrets.get("UYGULAMA_SIFRESI") or "").strip()
-        sunucu = str(st.secrets.get("SMTP_HOST") or "smtp.gmail.com").strip()
-        port = int(st.secrets.get("SMTP_PORT") or 587)
+        gonderen = str(
+            st.secrets.get("MAIL_SENDER")
+            or st.secrets.get("SMTP_USER")
+            or st.secrets.get("GONDEREN_MAIL")
+            or ""
+        ).strip()
+        sifre = str(
+            st.secrets.get("MAIL_PASSWORD")
+            or st.secrets.get("SMTP_PASS")
+            or st.secrets.get("UYGULAMA_SIFRESI")
+            or ""
+        ).strip()
+        sunucu = str(
+            st.secrets.get("MAIL_SERVER")
+            or st.secrets.get("SMTP_HOST")
+            or "smtp.gmail.com"
+        ).strip()
+        port = int(str(st.secrets.get("MAIL_PORT") or st.secrets.get("SMTP_PORT") or 587).strip())
         if gonderen and sifre:
             return {"host": sunucu, "port": port, "user": gonderen, "pass": sifre}
     except Exception:
         pass
-
+    
     return {}
 
 
@@ -495,6 +509,7 @@ def demo_erisim_kodu_tanimla(
     yetkili_eposta: str,
     gecerlilik_gun: int = 3,
     talep_id: str = "",
+    il_ilce: str = "ERZURUM / AZİZİYE",
 ) -> Tuple[bool, str, str]:
     """Yönetici onayıyla belirtilen gün sayısı kadar geçerli demo erişim kodu üretir, kurum/lisansı hazırlar ve müşteriye mail atar."""
     mevcut = demo_talepleri_ve_kodlari_getir()
@@ -503,16 +518,18 @@ def demo_erisim_kodu_tanimla(
     bitis = bugun + datetime.timedelta(days=max(1, int(gecerlilik_gun)))
     temiz_kurum = str(kurum_adi or "Demo Kurum").strip()
     temiz_eposta = str(yetkili_eposta or "").strip()
+    temiz_il_ilce = str(il_ilce or "ERZURUM / AZİZİYE").strip().upper()
     yetkili_ad = ""
 
     yeni_kod_kaydi = {
         "kod": kod,
         "kurum_adi": temiz_kurum,
+        "il_ilce": temiz_il_ilce,
         "eposta": temiz_eposta,
         "baslangic": bugun.strftime("%Y-%m-%d"),
         "bitis": bitis.strftime("%Y-%m-%d"),
         "aktif": True,
-    }
+    }    
     mevcut["kodlar"].insert(0, yeni_kod_kaydi)
 
     if talep_id:

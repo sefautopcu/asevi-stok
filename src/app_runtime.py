@@ -32,7 +32,6 @@ from email.utils import formataddr
 import logging
 from src.rapor_mail import zamanlanmis_rapor_maili_gonder
 from src.tema_ui import _tema_tercihini_yukle, tema_baglamini_hazirla, tema_stillerini_uygula
-from src.giris_ekrani_ui import giris_ekrani_goster
 from src.aktif_oturumlar_ui import aktif_oturumlar_sekmesini_goster
 from src.demo_ortami import (
     demo_erisim_kodu_dogrula,
@@ -60,8 +59,7 @@ from src.kullanici_yonetimi import (
     ihtiyac_sahiplerini_yukle, ihtiyac_sahiplerini_kaydet,
     personelleri_yukle, personelleri_kaydet,
     eski_izinleri_tasi,
-    misafir_yasaklar_varsayilan, misafir_maskeler_varsayilan,
-    varsayilan_misafir_kaydi, varsayilan_kullanicilar_olustur,
+    varsayilan_kullanicilar_olustur,
     kullanıcıları_yukle, kullanıcıları_kaydet,
     kurum_kullanicilarini_getir, kurum_kullanicilari_kaydet
 )
@@ -739,51 +737,6 @@ def oturumu_zorla_kapat(mesaj, log_durumu):
     st.session_state["oturum_mesaji"] = mesaj
     st.query_params.clear()
     st.rerun()
-
-
-def hatali_giris_kaydet(anahtar, maks=MAKS_HATALI_GIRIS, taban_sn=KILIT_SURESI_SN):
-    simdi = time.time()
-    sonuc = {"kalan": maks, "kilit": False}
-
-    def _guncelle(kayitlar):
-        kayitlar = {k: v for k, v in kayitlar.items()
-                    if v.get("kilit_bitis", 0) > simdi or simdi - v.get("son", 0) < 3600}
-        kayit = kayitlar.get(anahtar, {"sayi": 0, "kilit_sayisi": 0, "kilit_bitis": 0, "son": 0})
-
-        if simdi - kayit.get("son", 0) > 3600:
-            kayit["sayi"] = 0
-            kayit["kilit_sayisi"] = 0
-
-        kayit["sayi"] = kayit.get("sayi", 0) + 1
-        kayit["son"] = simdi
-
-        if kayit["sayi"] >= maks:
-            kayit["kilit_sayisi"] = kayit.get("kilit_sayisi", 0) + 1
-            sure = min(taban_sn * (2 ** (kayit["kilit_sayisi"] - 1)), 900)
-            kayit["kilit_bitis"] = simdi + sure
-            kayit["sayi"] = 0
-            sonuc["kilit"] = True
-
-        sonuc["kalan"] = max(maks - kayit["sayi"], 0)
-        kayitlar[anahtar] = kayit
-        return kayitlar
-
-    durum, _ = _atomik_dict_guncelle("giris_denemeleri", _guncelle)
-    if durum != "ok":
-        return 0, True
-    return sonuc["kalan"], sonuc["kilit"]
-
-
-def giris_denemesini_sifirla(anahtar=None, *ek_anahtarlar):
-    if anahtar is None:
-        _atomik_dict_guncelle("giris_denemeleri", lambda _: {})
-        return
-
-    anahtarlar = (anahtar,) + ek_anahtarlar
-    _atomik_dict_guncelle(
-        "giris_denemeleri",
-        lambda kayitlar: giris_sayaclarini_sifirla(kayitlar, anahtarlar),
-    )
 
 
 _tema_paleti = tema_baglamini_hazirla(st, cerez_oku)
@@ -2017,6 +1970,8 @@ if not st.session_state.oturum_aktif:
                 hedef_kurum_kodu = _kurum_kodu_normalize(kurum_kodu_inp)
                 if not k_adi_inp or not sifre_inp:
                     st.error("Lütfen kullanıcı adı ve şifre giriniz.")
+                elif k_adi_inp == "misafir":
+                    st.error("Kullanıcı adı veya şifre hatalı!")                  
                 else:
                     from src.lisans_db import kurum_aktif_lisans_getir
                     from src.lisans_yonetimi import lisans_durumu_degerlendir
@@ -2152,6 +2107,8 @@ if not st.session_state.oturum_aktif:
                     st.session_state["demo_modu"] = True
                     st.session_state["demo_kurum_adi"] = d_kayit.get("kurum_adi", "Demo Kurum")
                     st.session_state["aktif_kurum_id"] = _demo_kurum_id
+                    st.session_state["aktif_kurum_adi"] = str(d_kayit.get("kurum_adi") or "Demo Kurum").strip()
+                    st.session_state["aktif_kurum_il"] = str(d_kayit.get("il_ilce") or "ERZURUM / AZİZİYE").strip().upper()
                     st.session_state["aktif_kurum_kodu"] = _demo_kurum_id
                     st.session_state["secili_kurum_kodu"] = _demo_kurum_id
                     st.session_state["_oturum_kurum_id"] = _demo_kurum_id
@@ -2306,7 +2263,7 @@ if not isinstance(_k_bilgi_ust, dict):
 
 _salt_okunur_ust = (
     not st.session_state.oturum_aktif
-    or st.session_state.aktif_kullanici in ["yonetim", "misafir"]
+    or st.session_state.aktif_kullanici == "yonetim"
     or (not kurum_admin_modu and bool(_k_bilgi_ust.get("salt_okunur", False)))
 )
 _rol_rozet_metni = (
@@ -2315,11 +2272,7 @@ _rol_rozet_metni = (
     else (
         "KURUM ADMIN · Tam Yetki"
         if kurum_admin_modu
-        else (
-            "MİSAFİR · Salt Okunur"
-            if st.session_state.aktif_kullanici == "misafir"
-            else f"{st.session_state.aktif_kullanici.upper()} · {'Salt Okunur' if _salt_okunur_ust else 'Yetkili'}"
-        )
+        else f"{st.session_state.aktif_kullanici.upper()} · {'Salt Okunur' if _salt_okunur_ust else 'Yetkili'}"
     )
 )
 _sag_guvenlik_html = ust_guvenlik_rozetleri_html(
@@ -2331,19 +2284,31 @@ _sag_guvenlik_html = ust_guvenlik_rozetleri_html(
 )
 
 _bugun_iso_ust = datetime.date.today().strftime("%Y-%m-%d")
-_kritik_stok_ust = sum(
-    1 for m in st.session_state.get("malzemeler", [])
-    if isinstance(m, dict) and float(m.get("miktar", 0) or 0) <= float(m.get("min_stok", 0) or 0)
-)
+_urun_toplam_ust = {}
 _skt_uyari_ust = 0
-for _m_ust in st.session_state.get("malzemeler", []):
-    if isinstance(_m_ust, dict) and _m_ust.get("skt"):
+for _g_ust in st.session_state.get("girisler", []):
+    if not isinstance(_g_ust, dict):
+        continue
+    _u_ad = str(_g_ust.get("urun", "")).strip().upper()
+    _kalan_ust = float(_g_ust.get("kalan", 0) or 0)
+    if _u_ad:
+        _urun_toplam_ust[_u_ad] = _urun_toplam_ust.get(_u_ad, 0.0) + _kalan_ust
+    if _kalan_ust > 0 and _g_ust.get("skt"):
         try:
-            _skt_dt = datetime.datetime.strptime(str(_m_ust["skt"])[:10], "%Y-%m-%d").date()
+            _skt_dt = datetime.datetime.strptime(str(_g_ust["skt"])[:10], "%Y-%m-%d").date()
             if (_skt_dt - datetime.date.today()).days <= 7:
                 _skt_uyari_ust += 1
         except Exception:
             pass
+
+_kritik_esikler_ust = {
+    str(k).strip().upper(): float(v or 0)
+    for k, v in (st.session_state.get("kritik_seviyeler") or {}).items()
+}
+_kritik_stok_ust = sum(
+    1 for _u_ad, _esik in _kritik_esikler_ust.items()
+    if _esik > 0 and _urun_toplam_ust.get(_u_ad, 0.0) <= _esik
+)
 _okunmamis_brifing_ust = [
     u for u in st.session_state.get("sabah_brifingi_uyarilari", [])
     if isinstance(u, dict) and str(u.get("durum") or "Aktif") != "Okundu"
@@ -2354,7 +2319,7 @@ _bekleyen_teslimat_ust = [
 ]
 _bugun_uretim_ust = any(
     str(u.get("tarih", "")).startswith(_bugun_iso_ust)
-    for u in st.session_state.get("uretim_kayitlari", [])
+    for u in st.session_state.get("yemek_uretim_arsivi", [])
     if isinstance(u, dict)
 )
 
@@ -2464,7 +2429,9 @@ def _secrets_lisans_imza_dogrula():
         return True, ""
     imza_gelen = str(st.secrets.get("KURUM_LISANS_IMZA", "") or "").strip().upper()
     kurum_id = str(st.secrets.get("KURUM_ID", "aziziye-asevi") or "aziziye-asevi").strip().lower()
-    gizli = str(st.secrets.get("LISANS_IMZA_ANAHTARI", "sefaasevi-lisans-imza-2026-gizli") or "").strip()
+    gizli = str(st.secrets.get("LISANS_IMZA_ANAHTARI", "") or "").strip()
+    if not gizli:
+        return False, "Sistem yapılandırmasında LISANS_IMZA_ANAHTARI tanımlı değil."    
     beklenen = hmac.new(
         gizli.encode("utf-8"),
         f"{kurum_id}|{bitis_str}".encode("utf-8"),
@@ -2552,12 +2519,9 @@ with _ust_sag_kol:
                     st.rerun()
 st.markdown("---")
 
-kullanici_adi_goruntule = (
-    st.session_state.aktif_kullanici.upper()
-    if st.session_state.oturum_aktif
-    else "MİSAFİR"
+kullanici_adi_goruntule = html_escape(
+    st.session_state.aktif_kullanici.upper() if st.session_state.oturum_aktif else ""
 )
-kullanici_adi_goruntule = html_escape(kullanici_adi_goruntule)
 
 kurumsal_logo_baslik_goster(
     st.sidebar,
@@ -2623,10 +2587,7 @@ st.sidebar.markdown(
     unsafe_allow_html=True,
 )
 
-misafir_modu = (
-    not st.session_state.oturum_aktif
-    or st.session_state.aktif_kullanici == "misafir"
-)
+misafir_modu = not st.session_state.oturum_aktif
 
 aktif_k_bilgi = st.session_state.kullanicilar.get(
     st.session_state.aktif_kullanici, {}
@@ -2638,7 +2599,7 @@ kullanici_salt_okunur_mu = (
     not kurum_admin_modu
     and (
         aktif_k_bilgi.get("salt_okunur", False)
-        or st.session_state.aktif_kullanici in ["yonetim", "misafir"]
+        or st.session_state.aktif_kullanici == "yonetim"
     )
 )
 
@@ -3493,7 +3454,11 @@ elif menu == "SaaS Lisans & Müşteri Yönetimi":
     else:
         super_admin_lisans_paneli_goster()
 
-if st.session_state.aktif_menu == "Kullanıcı Ayarları" and str(_k_bilgi_ust.get("rol") or "").strip().lower() == "kurum_yonetici":
+if (
+    st.session_state.aktif_menu == "Kullanıcı Ayarları"
+    and not kurum_admin_modu
+    and str(_k_bilgi_ust.get("rol") or "").strip().lower() == "kurum_yonetici"
+):
     from src.kullanici_yonetimi import kurum_kullanicisi_ekle
     _kurum_id = _aktif_kurum_kodu()
 

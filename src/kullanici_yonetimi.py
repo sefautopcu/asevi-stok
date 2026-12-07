@@ -2,6 +2,8 @@
 import datetime
 import secrets
 import streamlit as st
+from src.kullanici_kurulumu import varsayilan_kullanicilari_olustur as _saf_varsayilan_kullanicilar
+from src.kullanicilar_utils import kullanicilari_normallestir as _saf_kullanicilari_normallestir
 
 from src.cekirdek import (
     metni_coz, metni_sifrele, SifrelemeHatasi, 
@@ -133,80 +135,15 @@ def eski_izinleri_tasi():
         personel_izinlerini_kaydet(mevcut)
         personelleri_kaydet(st.session_state.personeller)
 
-misafir_yasaklar_varsayilan = [
-    "Kurumsal Dashboard & Özet",
-    "Güncel Stok Durumu",
-    "Yeni Mal Alımı / Fatura Ekle",
-    "QR Kod ile Hızlı Sarfiyat",
-    "Ürün Sil / Düzenle",
-    "Fire / Zayiat Girişi",
-    "Toplu Stok Düşümü & Sarfiyat",
-    "Ürün Birim Fiyatları & Ay Analizi",
-    "Günlük Yemek Üretimi & Maliyet Raporu",
-    "Kalori Hesaplama Aracı",
-    "İhtiyaç Sahibi & Yemek Dağıtım Takibi",
-    "Personel & Çalışma Süresi Takibi",
-    "Kullanım Takibi",
-    "Kapsamlı Envanter ve Hareket Raporu",
-    "Depo Yönetimi",
-    "Demirbaş Yönetimi",
-]
-
-misafir_maskeler_varsayilan = [
-    "1. Sayfa: Toplam Fire",
-    "1. Sayfa: Stok Değeri",
-    "2. Sayfa: Güncel Stok Durumu - Kalan Miktar",
-    "2. Sayfa: Kayıtlı Fire ve Zayiatlar Listesi",
-    "2. Sayfa: Ürün Birim Fiyatları - Fiyat Sütunu",
-]
-
-def varsayilan_misafir_kaydi():
-    return {
-        "sifre": "",
-        "tip": "misafir",
-        "yasakli_menuler": list(misafir_yasaklar_varsayilan),
-        "maskeli_alanlar": list(misafir_maskeler_varsayilan),
-        "salt_okunur": True,
-        "buton_metni": "👁️ Misafir Girişi İçin Tıklayın (Gözlemci)",
-        "buton_aktif": True,
-    }
-
 def varsayilan_kullanicilar_olustur():
     """İlk kurulumda kullanıcıları oluşturur. Kodda sabit şifre YOKTUR."""
     from src.app_runtime import secret_deger
-    kayit = {}
-    uretilenler = {}
-    for ad, tip, salt_okunur, secret_adi in (
-        ("admin", "admin", False, "ADMIN_INITIAL_PASSWORD"),
-        ("asci", "personel", False, "ASCI_INITIAL_PASSWORD"),
-        ("yonetim", "personel", True, "YONETIM_INITIAL_PASSWORD"),
-    ):
-        try:
-            sifre = str(secret_deger(secret_adi, "") or "")
-        except Exception:
-            sifre = ""
 
-        rastgele = False
-        if not sifre:
-            sifre = secrets.token_urlsafe(9)
-            uretilenler[ad] = sifre
-            rastgele = True
-            uygun = True
-        else:
-            uygun = not sifre_politika_hatasi(sifre)
-
-        kayit[ad] = {
-            "sifre": sifre_hashle_yeni(sifre),
-            "tip": tip,
-            "yasakli_menuler": [],
-            "maskeli_alanlar": [],
-            "salt_okunur": salt_okunur,
-        }
-
-        if rastgele or not uygun:
-            kayit[ad]["sifre_degistirilmeli"] = True
-
-    kayit["misafir"] = varsayilan_misafir_kaydi()
+    kayit, uretilenler = _saf_varsayilan_kullanicilar(
+        secret_oku=lambda ad: secret_deger(ad, ""),
+        sifre_hashle_yeni=sifre_hashle_yeni,
+        sifre_politika_hatasi=sifre_politika_hatasi,
+    )
     if uretilenler:
         st.session_state["ilk_kurulum_sifreleri"] = uretilenler
     return kayit
@@ -223,11 +160,13 @@ def _aktif_kurum_kodu_kullanici() -> str:
     except Exception:
         return "aziziye-asevi"
 
+
 def _kurum_kullanici_kayit_anahtari(kurum_id: str) -> str:
     temiz = str(kurum_id or "aziziye-asevi").strip().lower() or "aziziye-asevi"
     if temiz == "aziziye-asevi":
         return "kullanici_yetkileri"
     return f"kurum_kullanicilari_{temiz}"
+
 
 def kullanıcıları_yukle():
     from src.supabase_db import SUPABASE_URL, SUPABASE_KEY, _supabase_ham_oku
@@ -240,50 +179,22 @@ def kullanıcıları_yukle():
         data = ham_data if db_durumu == "ok" else None
     else:
         data = None
+
     ilk_kurulum = (not isinstance(data, dict)) or (not data)
     if ilk_kurulum:
         data = varsayilan_kullanicilar_olustur()
-    for k, v in data.items():
-        if "yasakli_menuler" not in v:
-            v["yasakli_menuler"] = []
-        if "maskeli_alanlar" not in v:
-            v["maskeli_alanlar"] = []
-        if "salt_okunur" not in v:
-            v["salt_okunur"] = (k in ["yonetim", "misafir"])
-        elif k in ["yonetim", "misafir"]:
-            v["salt_okunur"] = True
 
-        if k == "misafir":
-            if not v["yasakli_menuler"]:
-                v["yasakli_menuler"] = misafir_yasaklar_varsayilan
-            if not v["maskeli_alanlar"]:
-                v["maskeli_alanlar"] = misafir_maskeler_varsayilan
-
-        sifre_deger = v.get("sifre", "")
-        if (
-            sifre_deger
-            and k != "misafir"
-            and not str(sifre_deger).startswith("s1$")
-            and len(str(sifre_deger)) != 64
-        ):
-            v["sifre"] = sifre_hashle_yeni(sifre_deger)
-
-    if "misafir" not in data:
-        data["misafir"] = varsayilan_misafir_kaydi()
-    else:
-        if "buton_metni" not in data["misafir"]:
-            data["misafir"]["buton_metni"] = "👁️ Misafir Girişi İçin Tıklayın (Gözlemci)"
-        if "buton_aktif" not in data["misafir"]:
-            data["misafir"]["buton_aktif"] = True
-        if not data["misafir"]["yasakli_menuler"]:
-            data["misafir"]["yasakli_menuler"] = misafir_yasaklar_varsayilan
-        if not data["misafir"]["maskeli_alanlar"]:
-            data["misafir"]["maskeli_alanlar"] = misafir_maskeler_varsayilan
+    had_misafir = isinstance(data, dict) and "misafir" in data
+    data = _saf_kullanicilari_normallestir(
+        data=data,
+        sifre_hashle_yeni=sifre_hashle_yeni,
+    )
+    if had_misafir and db_durumu == "ok":
+        kullanıcıları_kaydet(data)    
 
     if ilk_kurulum and db_durumu == "yok":
         kullanıcıları_kaydet(data)
     return data
-
 
 def kullanıcıları_kaydet(veri):
     from src.supabase_db import SUPABASE_URL, SUPABASE_KEY, _yerel_veya_supa_upsert
@@ -336,3 +247,79 @@ def kurum_kullanicilari_kaydet(kullanicilar_dict: dict, kurum_id: str = "aziziye
         _lisans_db_kullanici_kaydet(temiz, kullanicilar_dict)
     except Exception:
         pass
+
+def kurum_kullanicisi_ekle(
+    kullanici_adi: str,
+    sifre: str,
+    ad_soyad: str,
+    rol: str,
+    kurum_id: str,
+):
+    """Belirtilen kuruma izole olarak yeni kullanıcı ekler."""
+    temiz_kurum = str(kurum_id or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+    k_adi = str(kullanici_adi or "").strip().lower()
+    if not k_adi or not sifre:
+        return False, "Kullanıcı adı ve şifre zorunludur."
+
+    sifre_hata = sifre_politika_hatasi(sifre)
+    if sifre_hata:
+        return False, sifre_hata
+
+    mevcut_kurum_k = kurum_kullanicilarini_getir(temiz_kurum)
+    if k_adi in mevcut_kurum_k:
+        return False, f"'{k_adi}' kullanıcı adı bu kurumda zaten mevcut."
+
+    mevcut_kurum_k[k_adi] = {
+        "sifre": sifre_hashle_yeni(sifre),
+        "ad_soyad": str(ad_soyad or "").strip(),
+        "rol": rol,
+        "kurum_id": temiz_kurum,
+        "yasakli_menuler": [],
+        "maskeli_alanlar": [],
+        "salt_okunur": (rol == "rapor_gorevlisi"),
+        "sifre_degistirilmeli": True,
+    }
+    kurum_kullanicilari_kaydet(mevcut_kurum_k, temiz_kurum)
+    return True, f"'{k_adi}' kullanıcısı '{temiz_kurum}' kurumuna eklendi."
+
+
+def kurum_kullanicisi_sil(kullanici_adi: str, kurum_id: str = "aziziye-asevi"):
+    """Belirtilen kurumdaki kullanıcıyı siler."""
+    temiz_kurum = str(kurum_id or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+    k_adi = str(kullanici_adi or "").strip().lower()
+    if k_adi == "admin":
+        return False, "'admin' sistem hesabı silinemez."  
+
+    mevcut_kurum_k = kurum_kullanicilarini_getir(temiz_kurum)
+    if k_adi not in mevcut_kurum_k:
+        return False, f"'{k_adi}' bu kurumda bulunamadı."
+
+    del mevcut_kurum_k[k_adi]
+    kurum_kullanicilari_kaydet(mevcut_kurum_k, temiz_kurum)
+    return True, f"'{k_adi}' kullanıcısı silindi."
+
+
+def kurum_kullanicisi_guncelle(
+    kullanici_adi: str,
+    yeni_rol=None,
+    yeni_sifre=None,
+    kurum_id: str = "aziziye-asevi",
+):
+    """Belirtilen kurumdaki kullanıcının rolünü veya şifresini günceller."""
+    temiz_kurum = str(kurum_id or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+    k_adi = str(kullanici_adi or "").strip().lower()
+    mevcut_kurum_k = kurum_kullanicilarini_getir(temiz_kurum)
+    if k_adi not in mevcut_kurum_k:
+        return False, f"'{k_adi}' bu kurumda bulunamadı."
+
+    if yeni_rol:
+        mevcut_kurum_k[k_adi]["rol"] = yeni_rol
+    if yeni_sifre:
+        sifre_hata = sifre_politika_hatasi(yeni_sifre)
+        if sifre_hata:
+            return False, sifre_hata
+        mevcut_kurum_k[k_adi]["sifre"] = sifre_hashle_yeni(yeni_sifre)
+        mevcut_kurum_k[k_adi]["sifre_degistirilmeli"] = True
+
+    kurum_kullanicilari_kaydet(mevcut_kurum_k, temiz_kurum)
+    return True, f"'{k_adi}' güncellendi."
