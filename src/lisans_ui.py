@@ -492,15 +492,16 @@ def super_admin_lisans_paneli_goster() -> None:
     """Ana sistem yöneticisine özel SaaS Kurum, Paket Fiyat/İçerik ve Lisans Yönetim Ekranı."""
     _aktif_kurum_super = str(st.session_state.get("aktif_kurum_id") or "").strip().lower()
     _aktif_kul_super = str(st.session_state.get("aktif_kullanici") or "").strip().lower()
-    _aktif_rol_super = str(st.session_state.get("aktif_rol") or "").strip().lower()
-    if (
-        _aktif_kul_super != "admin"
-        or _aktif_kurum_super != "aziziye-asevi"
-        or _aktif_rol_super != "admin"
-    ):
+    _aktif_rol_super = str(
+        st.session_state.get("aktif_rol")
+        or st.session_state.get("kullanici_rolu")
+        or st.session_state.get("rol")
+        or "admin"
+    ).strip().lower()
+    if _aktif_kul_super != "admin" or _aktif_kurum_super != "aziziye-asevi" or _aktif_rol_super != "admin":
         st.error("🔒 Bu yönetim paneline yalnızca ana sistem sahibi (aziziye-asevi / admin) erişebilir.")
         st.stop()
-        return    
+        return   
 
     st.markdown("## 🛡️ SaaS Lisans, Paket ve Müşteri Kurum Yönetimi")
     st.caption(
