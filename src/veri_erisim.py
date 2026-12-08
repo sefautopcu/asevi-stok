@@ -16,12 +16,12 @@ def _runtime_modulu_al():
     return importlib.import_module("src.app_runtime")
 
 
-def supabase_veri_oku(kayit_id: str, varsayilan: Any = None, **kwargs: Any) -> Any:
-    return _runtime_modulu_al().supabase_veri_oku(kayit_id, varsayilan=varsayilan, **kwargs)
+def supabase_veri_oku(*args: Any, **kwargs: Any) -> Any:
+    return _runtime_modulu_al().supabase_veri_oku(*args, **kwargs)
 
 
-def supabase_veri_kaydet(kayit_id: str, veri: Any, **kwargs: Any) -> Any:
-    return _runtime_modulu_al().supabase_veri_kaydet(kayit_id, veri, **kwargs)
+def supabase_veri_kaydet(*args: Any, **kwargs: Any) -> Any:
+    return _runtime_modulu_al().supabase_veri_kaydet(*args, **kwargs)
 
 
 def otomatik_yedek_al(*args: Any, **kwargs: Any) -> Any:
