@@ -43,6 +43,7 @@ from src.ui_kartlar import (
     kurumsal_logo_baslik_goster,
     ust_guvenlik_rozetleri_html,
 )
+from src.hukuk_metinleri import ana_ekran_hukuk_footer_goster, hukuk_buton_bari_goster
 from concurrent.futures import ThreadPoolExecutor
 from src.supabase_db import (
     SUPABASE_URL, SUPABASE_KEY, _supa_basliklar, supabase_anahtar_rolu,
@@ -2166,67 +2167,9 @@ if not st.session_state.oturum_aktif:
                     else:
                         st.error(msg_talep)
 
-        @st.dialog("✉️ Kurumsal İletişim & Teknik Destek", width="small")
-        def _popup_iletisim():
-            st.markdown(
-                """
-                <div style="padding:14px 16px;border-radius:14px;background:rgba(15,23,42,0.95);border:1px solid rgba(251,191,36,0.40);line-height:1.6;">
-                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-                        <span style="font-size:0.76rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#fbbf24;">sefaasevi Destek Hattı</span>
-                        <span style="font-size:0.72rem;color:#34d399;font-weight:700;">● Aktif</span>
-                    </div>
-                    <div style="font-size:0.86rem;color:#e2e8f0;margin-bottom:10px;">
-                        Kurumsal abonelik, demo erişim kodu talebi, şifre sıfırlama ve teknik destek için bizimle iletişime geçebilirsiniz:
-                    </div>
-                    <div style="padding:8px 12px;border-radius:10px;background:rgba(251,191,36,0.12);border:1px solid rgba(251,191,36,0.35);color:#fde68a;font-family:monospace;font-size:0.90rem;font-weight:700;text-align:center;">
-                        sefaunaltopcu@gmail.com
-                    </div>
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-        @st.dialog("📜 KVKK Aydınlatma Metni", width="large")
-        def _popup_kvkk():
-            st.markdown(
-                """
-                #### 6698 Sayılı Kişisel Verilerin Korunması Kanunu (KVKK) Aydınlatma Metni
-
-                * **1. Veri Sorumlusu:** `sefaasevi` Kurumsal Aşevi & Mutfak Yönetim Sistemleri (`sefaunaltopcu@gmail.com`).
-                * **2. İşlenen Kişisel Veriler:** Demo ve teklif talebi formları kapsamında paylaştığınız **Ad-Soyad, Kurum/Firma Unvanı, Kurumsal E-Posta Adresi ve Telefon Numarası** bilgileri.
-                * **3. Kişisel Verilerin İşlenme Amacı:** Talebinizin değerlendirilmesi, kurumunuza özel süreli demo erişim kodunun tanımlanması, fiyat teklifi sunulması ve abonelik sözleşmesi süreçlerinin yürütülmesi.
-                * **4. Veri Güvenliği ve Saklama:** Sisteme girilen tüm hassas veriler **Fernet (AES-128)** uçtan uca şifreleme ve rol tabanlı erişim denetimi (RLS) ile korunmakta olup hiçbir şekilde üçüncü taraflarla paylaşılmaz veya ticari amaçla satılmaz.
-                * **5. İlgili Kişi Hakları:** KVKK'nın 11. maddesi kapsamındaki bilgi talep etme, düzeltme ve silme başvurularınızı `sefaunaltopcu@gmail.com` adresine iletebilirsiniz.
-                """
-            )
-
-        @st.dialog("🛡️ Gizlilik ve Veri Koruma Politikası", width="large")
-        def _popup_gizlilik():
-            st.markdown(
-                """
-                #### Gizlilik, Çoklu Kurum İzolasyonu ve Güvenlik Politikası
-
-                * **Çoklu Kurum (Multi-Tenant) İzolasyonu:** Her müşteri kurumu kendi benzersiz kurum kimliği (`kurum_id`), izole veritabanı kayıtları ve bağımsız şifreleme anahtarı ile çalışır; kurumlar arası veri erişimi kesinlikle kapalıdır.
-                * **Canlı Demo Ortamı Güvenliği:** Demo erişim kodu ile giriş yapılan oturumlarda tüm işlemler yalnızca geçici oturum belleğinde (`Session State`) tutulur ve kalıcı veritabanına yazılmaz.
-                * **Denetim İzi (Audit Log) ve Oturum Koruması:** Tüm kullanıcı girişleri hız sınırlama (Rate-Limiting) koruması altındadır; kritik veri değişiklikleri geri alınabilir denetim izi kaydıyla tutulur.
-                * **Fikri Mülkiyet:** `sefaasevi` yazılımı ve arayüz bileşenleri tescilli ticari yazılım lisansı ile korunmaktadır.
-                """
-            )
-
         st.markdown("<div style='margin-top:10px;'></div>", unsafe_allow_html=True)
-        alt1, alt2, alt3 = st.columns(3, gap="small")
-        with alt1:
-            if st.button("✉️ İletişim", use_container_width=True, type="secondary", key="btn_alt_iletisim"):
-                _popup_iletisim()
-        with alt2:
-            if st.button("📜 KVKK", use_container_width=True, type="secondary", key="btn_alt_kvkk"):
-                _popup_kvkk()
-        with alt3:
-            if st.button("🛡️ Gizlilik", use_container_width=True, type="secondary", key="btn_alt_gizlilik"):
-                _popup_gizlilik()
-
+        hukuk_buton_bari_goster(anahtar_oneki="login_alt")
     st.stop()
-
 
 # =========================================================================
 # KURUM KİMLİĞİ, ROL VE ÜST BAR
@@ -3524,6 +3467,11 @@ def uretim_mutfak_menulerini_hazirla(
         filtreli.append(sayfa)
     return filtreli
 
+ana_ekran_hukuk_footer_goster(
+    kurum_adi=_gorunen_kurum_adi,
+    kurum_kodu=_aktif_kurum_kodu_str,
+    kurum_kaydi=_aktif_kurum_kaydi,
+)
 
 def yemek_receteleri_sayfasini_ac(
     secili_sayfa: str,
