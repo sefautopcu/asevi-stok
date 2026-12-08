@@ -23,3 +23,5 @@ Admin_Dosyasi*/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+secrets.toml
+.streamlit/secrets.toml
