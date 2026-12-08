@@ -13,6 +13,7 @@ def yedekleme_sekmesini_goster(
     giris_logla,
     yedek_geri_yukle,
     _supabase_ham_oku,
+    anahtar_oneki: str = "ayar",
 ):
     from src.yerel_db import (
         yerel_db_aktif_mi,
@@ -45,7 +46,7 @@ def yedekleme_sekmesini_goster(
                     "Dosyayı güvenli bir yerde saklayın."
                 )
 
-            if st.button("📦 Tüm Veriyi Yedekle", key="yedek_hazirla_btn"):
+            if st.button("📦 Tüm Veriyi Yedekle", key=f"{anahtar_oneki}_yedek_hazirla_btn"):
                 paket = yedek_paketi_olustur()
                 if paket is None:
                     st.error("Yedek alınamadı: veritabanına ulaşılamadı.")
@@ -68,7 +69,7 @@ def yedekleme_sekmesini_goster(
                     data=st.session_state["yedek_bytes"],
                     file_name=st.session_state.get("yedek_adi", "sefaasevi_yedek.json"),
                     mime="application/json",
-                    key="yedek_indir_btn",
+                    key=f"{anahtar_oneki}_yedek_indir_btn",
                 )
 
             st.markdown("---")
@@ -77,13 +78,13 @@ def yedekleme_sekmesini_goster(
                 "İşlemden önce otomatik bir yedek alınır."
             )
             yuklenen_yedek = st.file_uploader(
-                "Yedek dosyası (.json)", type=["json"], key="yedek_yukle_dosya"
+                "Yedek dosyası (.json)", type=["json"], key=f"{anahtar_oneki}_yedek_yukle_dosya"
             )
             geri_yukle_onay = st.checkbox(
                 "⚠️ Mevcut verilerin yedekle değiştirileceğini anlıyorum, onaylıyorum.",
-                key="yedek_onay_chk",
+                key=f"{anahtar_oneki}_yedek_onay_chk",
             )
-            if st.button("Yedeği Geri Yükle", type="primary", key="yedek_geri_yukle_btn"):
+            if st.button("Yedeği Geri Yükle", type="primary", key=f"{anahtar_oneki}_yedek_geri_yukle_btn"):
                 if yuklenen_yedek is None:
                     st.error("Önce bir yedek dosyası seçin.")
                 elif not geri_yukle_onay:
@@ -119,9 +120,9 @@ def yedekleme_sekmesini_goster(
                     f"Zaman: {_meta.get('zaman', '-')} | Neden: {_meta.get('neden', '-')}"
                 )
                 oto_onay = st.checkbox(
-                    "⚠️ Otomatik yedeğe dönmeyi onaylıyorum.", key="oto_yedek_onay_chk"
+                    "⚠️ Otomatik yedeğe dönmeyi onaylıyorum.", key=f"{anahtar_oneki}_oto_yedek_onay_chk"
                 )
-                if st.button("Son Otomatik Yedeğe Dön", key="oto_yedek_geri_btn"):
+                if st.button("Son Otomatik Yedeğe Dön", key=f"{anahtar_oneki}_oto_yedek_geri_btn"):
                     if not oto_onay:
                         st.error("Onay kutusunu işaretleyin.")
                     else:
@@ -148,7 +149,7 @@ def yedekleme_sekmesini_goster(
         kullanim_loglari = st.session_state.get("kullanim_loglari", [])
         uretim_arsivi = st.session_state.get("yemek_uretim_arsivi", [])
 
-        if st.button("🔍 FIFO Maliyet Farklarını Önizle", key="fifo_onizle_btn"):
+        if st.button("🔍 FIFO Maliyet Farklarını Önizle", key=f"{anahtar_oneki}_fifo_onizle_btn"):
             sonuc = gecmis_kayitlari_fifo_ile_guncelle(
                 girisler=girisler,
                 kullanim_loglari=kullanim_loglari,
@@ -172,12 +173,12 @@ def yedekleme_sekmesini_goster(
 
             fifo_onay = st.checkbox(
                 "⚠️ Geçmiş tutarların FIFO parti birim fiyatlarıyla güncellenmesini onaylıyorum.",
-                key="fifo_guncelle_onay_chk",
+                key=f"{anahtar_oneki}_fifo_guncelle_onay_chk",
             )
             if st.button(
                 "✅ Geçmiş Kayıtları FIFO ile Güncelle ve Kaydet",
                 type="primary",
-                key="fifo_uygula_btn",
+                key=f"{anahtar_oneki}_fifo_uygula_btn",
             ):
                 if not fifo_onay:
                     st.error("Devam etmek için onay kutusunu işaretleyin.")

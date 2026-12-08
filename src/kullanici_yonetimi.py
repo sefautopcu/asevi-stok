@@ -19,7 +19,7 @@ _ESKI_IZIN_TURU_ESLEME = {
 }
 
 def ihtiyac_sahiplerini_yukle():
-    from src.app_runtime import supabase_veri_oku
+    from src.veri_erisim import supabase_veri_oku
     ham_veri = supabase_veri_oku("ihtiyac_sahipleri", [])
     cozulmus_liste = []
     for k in ham_veri:
@@ -37,7 +37,7 @@ def ihtiyac_sahiplerini_yukle():
     return cozulmus_liste
 
 def ihtiyac_sahiplerini_kaydet(veri_listesi):
-    from src.app_runtime import supabase_veri_kaydet
+    from src.veri_erisim import supabase_veri_kaydet
     try:
         sifrelenmis_liste = []
         for k in veri_listesi:
@@ -56,7 +56,7 @@ def ihtiyac_sahiplerini_kaydet(veri_listesi):
     supabase_veri_kaydet("ihtiyac_sahipleri", sifrelenmis_liste)
 
 def personelleri_yukle():
-    from src.app_runtime import supabase_veri_oku
+    from src.veri_erisim import supabase_veri_oku
     ham_veri = supabase_veri_oku("personeller", varsayilan_personeller)
     cozulmus_p = []
     for p in ham_veri:
@@ -67,7 +67,7 @@ def personelleri_yukle():
     return cozulmus_p
 
 def personelleri_kaydet(veri_listesi):
-    from src.app_runtime import supabase_veri_kaydet
+    from src.veri_erisim import supabase_veri_kaydet
     try:
         sifrelenmis_p = []
         for p in veri_listesi:

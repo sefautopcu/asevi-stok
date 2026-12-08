@@ -197,7 +197,7 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
                     sifre_zorunlu_k = st.checkbox("Bir sonraki girişte şifre değiştirmek zorunda olsun", value=True, key=f"szor_{secilen_k_adi}")
                 kullaniciyi_sil = st.checkbox(
                     "⚠️ Bu kullanıcıyı KALICI olarak sil (işaretlemezseniz silinmez)", value=False, key=f"sil_ozel_{secilen_k_adi}"
-                )                    
+                )
 
                 bolum_basligi_goster(
                     st,
@@ -297,7 +297,7 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
         yeni_sifre = st.text_input("Şifre (en az 10 karakter, harf ve rakam)", type="password", key="yeni_sifre_input_ozel")
         y_col1, y_col2, y_col3 = st.columns(3)
         with y_col1:
-            yeni_k_rol = st.selectbox("Kullanıcı Rolü", ["Personel", "Yönetim"], key="yeni_rol_select_ozel")            
+            yeni_k_rol = st.selectbox("Kullanıcı Rolü", ["Personel", "Yönetim"], key="yeni_rol_select_ozel")
         with y_col2:
             yeni_k_salt = st.checkbox("Salt Okunur Kullanıcı", value=False, key="yeni_salt_chk_ozel")
         with y_col3:
@@ -332,5 +332,4 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
                 st.toast(f"🎉 Yeni kullanıcı '{yeni_k_adi}' eklendi!", icon="✨")
                 time.sleep(1)
                 st.rerun()
-
-
+                

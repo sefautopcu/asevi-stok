@@ -77,17 +77,17 @@ def _dashboard_arka_plan_yukleme_callback():
         return
     st.session_state["_dashboard_bg_upload_success"] = True
 
-def _smtp_gonder_senkron(konu, html_icerik):
+def _smtp_gonder_senkron(konu, html_icerik, alici="", gonderen_unvan="Aziziye Aşevi Otomasyon"):
     """Sadece SMTP. Streamlit API'sine DOKUNMAZ. (basarili, hata_mesaji)."""
     try:
         sender = secret_deger("MAIL_SENDER", "")
         password = secret_deger("MAIL_PASSWORD", "")
-        recipient = secret_deger("MAIL_RECIPIENT", "")
+        recipient = str(alici or "").strip() or secret_deger("MAIL_RECIPIENT", "")
         server_adresi = secret_deger("MAIL_SERVER", "smtp.gmail.com")
         port = int(secret_deger("MAIL_PORT", 587))
 
         msg = MIMEMultipart()
-        msg["From"] = formataddr(("Aziziye Aşevi Otomasyon", sender))
+        msg["From"] = formataddr((gonderen_unvan, sender))
         msg["To"] = recipient
         msg["Subject"] = konu
         msg.attach(MIMEText(html_icerik, "html", "utf-8"))

@@ -4,6 +4,11 @@ from src.ui_kartlar import (
     kpi_satiri_goster,
     sayfa_ust_banner_goster,
 )
+from src.mukerrer_kontrol import (
+    aday_kayit_capraz_kontrol,
+    tc_kimlik_dogrula,
+    tum_listede_mukerrer_tara,
+)
 
 
 def ihtiyac_sahibi_listesi_tabini_goster(
@@ -145,6 +150,11 @@ def ihtiyac_sahibi_listesi_tabini_goster(
             with col_form_ekle:
                 with st.form("ihtiyac_sahibi_formu"):
                     st.markdown("**➕ Yeni İhtiyaç Sahibi / Hane Ekle**")
+                    yeni_tc = st.text_input(
+                        "T.C. Kimlik No (11 Hane — Opsiyonel)",
+                        max_chars=11,
+                        placeholder="Örn: 12345678901",
+                    ).strip()
                     yeni_hane = st.text_input("Hane No").strip()
                     yeni_ad = (
                         st.text_input("Adı Soyadı / Hane Unvanı").strip().upper()
@@ -154,26 +164,62 @@ def ihtiyac_sahibi_listesi_tabini_goster(
                     yeni_birey = st.number_input(
                         "Aile / Hane Birey Sayısı", min_value=1, value=1
                     )
+                    mukerrer_onay = st.checkbox(
+                        "⚠️ Olası benzer hane/kişi uyarısı çıkarsa yine de yeni kayıt olarak ekle",
+                        key="chk_mukerrer_zorla_ekle",
+                    )
 
                     kaydet_btn = st.form_submit_button("İhtiyaç Sahibini Kaydet")
-                    if kaydet_btn and yeni_ad:
-                        islem_tarihi_str = simdi_tr_str("%Y-%m-%d %H:%M")
-                        islem_yapan_kisi = st.session_state.aktif_kullanici
-                        st.session_state.ihtiyac_sahipleri.append({
-                            "id": yeni_id_uret("IHT-", st.session_state.ihtiyac_sahipleri),
-                            "hane": yeni_hane,
-                            "ad_soyad": yeni_ad,
-                            "telefon": yeni_tel,
-                            "adres": yeni_adres,
-                            "birey_sayisi": yeni_birey,
-                            "aktif": True,
-                            "eklenme_tarihi": islem_tarihi_str,
-                            "islem_yapan": islem_yapan_kisi,
-                        })
-                        ihtiyac_sahiplerini_kaydet(st.session_state.ihtiyac_sahipleri)
-                        st.success(f"🎉 Başarılı! {yeni_ad} kaydedildi.")
-                        st.balloons()
-                        st.rerun()
+                    if kaydet_btn:
+                        if not yeni_ad:
+                            st.error("⚠️ Adı Soyadı / Hane Unvanı alanı boş bırakılamaz.")
+                        else:
+                            tc_ok, tc_sonuc = tc_kimlik_dogrula(yeni_tc)
+                            if not tc_ok:
+                                st.error(f"⚠️ {tc_sonuc}")
+                            else:
+                                cakismalar = aday_kayit_capraz_kontrol(
+                                    st.session_state.ihtiyac_sahipleri,
+                                    tc_hane=tc_sonuc,
+                                    hane=yeni_hane,
+                                    ad_soyad=yeni_ad,
+                                    telefon=yeni_tel,
+                                    adres=yeni_adres,
+                                )
+                                if cakismalar and not mukerrer_onay:
+                                    st.error(
+                                        f"🚨 **Mükerrer / Aynı Hane Uyarısı!** Bu kayıtla eşleşen **{len(cakismalar)}** mevcut kayıt bulundu:"
+                                    )
+                                    for c in cakismalar[:5]:
+                                        st.warning(
+                                            f"**[{c['seviye']}] {c['kayit_id']} - {c['ad_soyad']} ({c['durum']})**\n\n"
+                                            f"• **Eşleşme:** {c['neden']}\n"
+                                            f"• **Bilgi:** {c['detay']}"
+                                        )
+                                    st.info(
+                                        "Farklı bir hane/birey olduğundan eminseniz yukarıdaki "
+                                        "**'Olası benzer hane/kişi uyarısı çıkarsa yine de yeni kayıt olarak ekle'** "
+                                        "kutucuğunu işaretleyip tekrar kaydedin."
+                                    )
+                                else:
+                                    islem_tarihi_str = simdi_tr_str("%Y-%m-%d %H:%M")
+                                    islem_yapan_kisi = st.session_state.aktif_kullanici
+                                    st.session_state.ihtiyac_sahipleri.append({
+                                        "id": yeni_id_uret("IHT-", st.session_state.ihtiyac_sahipleri),
+                                        "tc_hane": tc_sonuc or yeni_hane,
+                                        "hane": yeni_hane,
+                                        "ad_soyad": yeni_ad,
+                                        "telefon": yeni_tel,
+                                        "adres": yeni_adres,
+                                        "birey_sayisi": yeni_birey,
+                                        "aktif": True,
+                                        "eklenme_tarihi": islem_tarihi_str,
+                                        "islem_yapan": islem_yapan_kisi,
+                                    })
+                                    ihtiyac_sahiplerini_kaydet(st.session_state.ihtiyac_sahipleri)
+                                    st.success(f"🎉 Başarılı! {yeni_ad} kaydedildi.")
+                                    st.balloons()
+                                    st.rerun()
 
             with col_form_sil:
                 if not yonetici_modu:
@@ -246,3 +292,19 @@ def ihtiyac_sahibi_listesi_tabini_goster(
             ozel_html_tablo_goster(kisi_liste_gosterim)
         else:
             st.info("Sistemde kayıtlı ihtiyaç sahibi bulunmuyor.")
+            st.markdown("---")
+        with st.expander("🔍 Mevcut Kayıtlarda Mükerrer & Aynı Hane Çapraz Taraması", expanded=False):
+            st.caption(
+                "Kayıtlı tüm ihtiyaç sahipleri arasında aynı T.C. Kimlik No, aynı Hane No, "
+                "aynı telefon numarası veya aynı/çok benzer adrese sahip mükerrer kayıtları tarar."
+            )
+            if st.session_state.ihtiyac_sahipleri:
+                bulgular = tum_listede_mukerrer_tara(st.session_state.ihtiyac_sahipleri)
+                if not bulgular:
+                    st.success("✅ Mevcut ihtiyaç sahibi listesinde mükerrer veya çakışan hane kaydı tespit edilmedi.")
+                else:
+                    st.warning(f"⚠️ Toplam **{len(bulgular)}** adet olası mükerrer / aynı hane eşleşmesi tespit edildi:")
+                    ozel_html_tablo_goster(bulgular)
+            else:
+                st.info("Taranacak kayıt bulunmuyor.")
+            

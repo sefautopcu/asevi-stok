@@ -1,3 +1,18 @@
+import sys as _sys
+import types as _types
+
+if __name__ == "__main__":
+    _rt_globals = globals()
+
+    class _AppRuntimeProxy(_types.ModuleType):
+        def __getattr__(self, name):
+            if name in _rt_globals:
+                return _rt_globals[name]
+            raise AttributeError(f"module 'src.app_runtime' has no attribute {name!r}")
+
+    _proxy = _AppRuntimeProxy("src.app_runtime")
+    _proxy.__spec__ = _rt_globals.get("__spec__")
+    _sys.modules["src.app_runtime"] = _proxy  
 import base64
 import html
 import datetime
@@ -143,6 +158,11 @@ from src.cekirdek import (
 )
 from src.besin_hesaplama import urun_kalori_hesapla
 
+import sys as _sys_mod
+if __name__ == "__main__" and "src.app_runtime" not in _sys_mod.modules:
+    import src.app_runtime as _loaded_rt
+    globals().update(_loaded_rt.__dict__)
+    raise SystemExit(0)
 
 st.set_page_config(
     page_title="sefaasevi - Aşevi Takip Sistemi",
@@ -783,6 +803,8 @@ SAYFA_VARSAYILAN_BASLIKLARI = {
     ),
     "Hazır Yemek Reçeteleri": "🍲 Hazır Yemek Reçeteleri ve Porsiyon Hesabı",
     "Haftalık Menü Planlama": "📅 Haftalık Menü Planlama ve Malzeme İhtiyaç Listesi",
+    "Gıda Güvenliği & Şahit Numune": "🧪 Gıda Güvenliği, Soğuk Zincir & 72 Saat Şahit Numune Defteri",
+    "Barkod & Etiket Merkezi": "🏷️ Barkod & QR Kodlu Sefer Tası ve Depo Raf Etiketi Merkezi",
     "Kalori Hesaplama Aracı": "🔥 Reçete ve Kalori Analiz Merkezi",
     "İhtiyaç Sahibi & Yemek Dağıtım Takibi": (
         "👥 İhtiyaç Sahibi ve Yemek Dağıtım Takibi"
@@ -808,6 +830,7 @@ SAYFA_VARSAYILAN_BASLIKLARI = {
     ),
     "Tedarikçi ve Firma Rehberi": "🏢 Tedarikçi ve Firma Rehberi",
     "Kullanıcı Ayarları": "⚙️ Kullanıcı Yönetimi, Güvenlik ve Yedekleme",
+    "Gün Sonu Yönetici Özeti": "🌙 Gün Sonu Yönetici Kapanış Özeti & WhatsApp / E-Posta Bildirimi",
 }
 
 
@@ -1272,6 +1295,14 @@ def test_verisi_sayfa_koleksiyonlari():
         ],
     }
 
+def _sahit_numune_kaydet_wrapper(liste):
+    supabase_veri_kaydet("sahit_numune_kayitlari", liste)
+
+def _etiket_gecmisi_kaydet_wrapper(liste):
+    supabase_veri_kaydet("etiket_uretim_gecmisi", liste)
+
+def _aksam_ozet_kaydet_wrapper(liste):
+    supabase_veri_kaydet("aksam_kapanis_ozetleri", liste)
 
 EK_TEST_VERISI_SAYFA_KOLEKSIYONLARI = {
     "Sıcak Yemek Dağıtım Araç ve Sefer Takibi": [("arac_seferleri", "arac_seferleri", "arac_seferlerini_kaydet", "tum")],
@@ -1281,6 +1312,9 @@ EK_TEST_VERISI_SAYFA_KOLEKSIYONLARI = {
     "Rota & Teslimat Takibi": [("rota_teslimat", "rota_teslimat", "rota_teslimat_kaydet", "tum")],
     "Denetim İzi (Audit Log)": [("denetim_izi", "denetim_izi", "denetim_izi_kaydet", "tum")],
     "Kritik Uyarı Merkezi & Sabah Brifingi": [("sabah_brifingi_uyarilari", "sabah_brifingi_uyarilari", "sabah_brifingi_kaydet", "tum")],
+    "Gıda Güvenliği & Şahit Numune": [("sahit_numuneler", "sahit_numune_kayitlari", "_sahit_numune_kaydet_wrapper", "tum")],
+    "Barkod & Etiket Merkezi": [("etiket_gecmisi", "etiket_uretim_gecmisi", "_etiket_gecmisi_kaydet_wrapper", "tum")],
+    "Gün Sonu Yönetici Özeti": [("aksam_ozetleri", "aksam_kapanis_ozetleri", "_aksam_ozet_kaydet_wrapper", "tum")],
 }
 
 _HARIC_SESSION_LISTELERI = {
@@ -1656,6 +1690,8 @@ gecerli_menuler = [
     "Günlük Yemek Üretimi & Maliyet Raporu",
     "Hazır Yemek Reçeteleri",
     "Haftalık Menü Planlama",
+    "Gıda Güvenliği & Şahit Numune",
+    "Barkod & Etiket Merkezi",
     "Kalori Hesaplama Aracı",
     "İhtiyaç Sahibi & Yemek Dağıtım Takibi",
     "Sıcak Yemek Dağıtım Araç ve Sefer Takibi",
@@ -1671,6 +1707,7 @@ gecerli_menuler = [
     "Tedarikçi ve Firma Rehberi",
     "Kullanıcı Ayarları",
     "SaaS Lisans & Müşteri Yönetimi",
+    "Gün Sonu Yönetici Özeti",
 ]
 _arayuz_sayfa_ayarlari = st.session_state.get(
     "arayuz_sayfa_ayarlari",
@@ -2181,6 +2218,14 @@ kurum_admin_modu = _yetki_durumu["kurum_admin_modu"]
 
 _aktif_kurum_kodu_str = _aktif_kurum_kodu()
 _aktif_kurum_kaydi = kurum_kaydi_getir(_aktif_kurum_kodu_str) or {}
+from src.offline_lisans import offline_lisans_dosyasindan_otomatik_yukle
+offline_lisans_dosyasindan_otomatik_yukle(_aktif_kurum_kodu_str)
+from src.kurulum_sihirbazi import kurum_kimlik_bilgisi_getir
+_kayitli_kimlik = kurum_kimlik_bilgisi_getir(_aktif_kurum_kodu_str)
+if _kayitli_kimlik:
+    _aktif_kurum_kaydi = {**_aktif_kurum_kaydi, **_kayitli_kimlik}
+    if _kayitli_kimlik.get("kurum_adi") and not st.session_state.get("demo_modu", False):
+        _gorunen_kurum_adi = str(_kayitli_kimlik["kurum_adi"])
 if st.session_state.get("demo_modu", False) and st.session_state.get("demo_kurum_adi"):
     _gorunen_kurum_adi = str(st.session_state["demo_kurum_adi"])
 else:
@@ -2367,14 +2412,17 @@ st.markdown(
 def _secrets_lisans_imza_dogrula():
     """secrets.toml içindeki KURUM_LISANS_BITIS tarihine manuel müdahale edilip edilmediğini HMAC-SHA256 ile denetler."""
     import hmac, hashlib
+    from src.lisans_yonetimi import VARSAYILAN_IMZA_ANAHTARI
+
     bitis_str = str(st.secrets.get("KURUM_LISANS_BITIS", "") or "").strip()
     if not bitis_str:
         return True, ""
     imza_gelen = str(st.secrets.get("KURUM_LISANS_IMZA", "") or "").strip().upper()
     kurum_id = str(st.secrets.get("KURUM_ID", "aziziye-asevi") or "aziziye-asevi").strip().lower()
-    gizli = str(st.secrets.get("LISANS_IMZA_ANAHTARI", "") or "").strip()
-    if not gizli:
-        return False, "Sistem yapılandırmasında LISANS_IMZA_ANAHTARI tanımlı değil."    
+    gizli = str(
+        st.secrets.get("LISANS_IMZA_ANAHTARI", VARSAYILAN_IMZA_ANAHTARI)
+        or VARSAYILAN_IMZA_ANAHTARI
+    ).strip()
     beklenen = hmac.new(
         gizli.encode("utf-8"),
         f"{kurum_id}|{bitis_str}".encode("utf-8"),
@@ -2389,7 +2437,6 @@ def _secrets_lisans_imza_dogrula():
     except Exception:
         return False, "Lisans bitiş tarihi formatı geçersiz."
     return True, ""
-
 
 _secrets_lisans_ok, _secrets_lisans_hata = _secrets_lisans_imza_dogrula()
 if not _secrets_lisans_ok and not saas_super_admin_modu:
@@ -2417,12 +2464,13 @@ if st.session_state.get("demo_modu", False):
             demo_oturumunu_yukle(st.session_state, sifirla=True)
             st.rerun()
 
-kurumsal_logo_baslik_goster(st, _gorunen_kurum_adi, _gorunen_alt_baslik)
-_ust_sol_kol, _ust_sag_kol = st.columns([5.6, 1.15], gap="small")
-with _ust_sol_kol:
-    hosgeldiniz_tarih_bari_goster(st, bugunun_turkce_tarihi(), sag_rozet_html=_sag_guvenlik_html)
-with _ust_sag_kol:
-    _bildirim_etiket = f"{_toplam_ust_bildirim} Bildirim" if _toplam_ust_bildirim > 0 else "Bildirim Yok"
+def _ana_arayuzu_ciz():
+    kurumsal_logo_baslik_goster(st, _gorunen_kurum_adi, _gorunen_alt_baslik)
+    _ust_sol_kol, _ust_sag_kol = st.columns([5.6, 1.15], gap="small")
+    with _ust_sol_kol:
+        hosgeldiniz_tarih_bari_goster(st, bugunun_turkce_tarihi(), sag_rozet_html=_sag_guvenlik_html)
+    with _ust_sag_kol:
+        _bildirim_etiket = f"{_toplam_ust_bildirim} Bildirim" if _toplam_ust_bildirim > 0 else "Bildirim Yok"
     with st.popover(_bildirim_etiket, use_container_width=False):
         st.markdown(
             """
@@ -2449,14 +2497,16 @@ with _ust_sag_kol:
                     """,
                     unsafe_allow_html=True,
                 )
+            _notif_sayac = st.session_state.get("_ust_notif_render_sayac", 0) + 1
+            st.session_state["_ust_notif_render_sayac"] = _notif_sayac
             _nb1, _nb2 = st.columns(2)
             with _nb1:
-                if st.button("📦 Stoklara Git", key="ust_notif_stok_btn", use_container_width=True):
+                if st.button("📦 Stoklara Git", key=f"ust_notif_stok_btn_{_notif_sayac}", use_container_width=True):
                     st.session_state.aktif_menu = "Güncel Stok Durumu"
                     st.query_params["menu"] = "Güncel Stok Durumu"
                     st.rerun()
             with _nb2:
-                if st.button("🌅 Uyarı Merkezi", key="ust_notif_brifing_btn", use_container_width=True):
+                if st.button("🌅 Uyarı Merkezi", key=f"ust_notif_brifing_btn_{_notif_sayac}", use_container_width=True):
                     st.session_state.aktif_menu = "Kritik Uyarı Merkezi & Sabah Brifingi"
                     st.query_params["menu"] = "Kritik Uyarı Merkezi & Sabah Brifingi"
                     st.rerun()
@@ -2493,6 +2543,7 @@ sidebar_arama = st.sidebar.text_input(
     "🔍 Hızlı Arama",
     placeholder="Öğe veya log ara...",
     label_visibility="collapsed",
+    key="sidebar_hizli_arama_inp",
 ).strip().lower()
 
 otomatik_yonlendirilen_menu = None
@@ -2578,15 +2629,18 @@ menu_gruplari = {
         ("Günlük Yemek Üretimi & Maliyet Raporu", ""),
         ("Hazır Yemek Reçeteleri", ""),
         ("Haftalık Menü Planlama", str(len(st.session_state.haftalik_menu))),
+        ("Gıda Güvenliği & Şahit Numune", ""),
         ("Kalori Hesaplama Aracı", ""),
     ],
     "👥 Sosyal & İnsan Kaynakları": [
         ("İhtiyaç Sahibi & Yemek Dağıtım Takibi", ""),
+        ("Barkod & Etiket Merkezi", ""),
         ("Sıcak Yemek Dağıtım Araç ve Sefer Takibi", str(len([s for s in st.session_state.arac_seferleri if s.get("durum") == "Devam Ediyor"]))),
         ("Rota & Teslimat Takibi", str(len([k for k in st.session_state.rota_teslimat if k.get("teslim_durumu") == "Bekliyor"]))),
         ("Personel & Çalışma Süresi Takibi", str(len(st.session_state.personeller))),
     ],
     "📈 Raporlama & Analiz": [
+        ("Gün Sonu Yönetici Özeti", ""),
         ("Operasyonel Analiz ve Uç Değer Raporları", ""),
         ("Kullanım Takibi", ""),
         ("Denetim İzi (Audit Log)", str(len(st.session_state.denetim_izi))),
@@ -3169,7 +3223,55 @@ elif menu == "Haftalık Menü Planlama":
         ozel_html_tablo_goster,
         yemek_receteleri_yukle_fn=yemek_receteleri_listesini_yukle,
     )
+    
+elif menu == "Gıda Güvenliği & Şahit Numune":
+    from src.gida_guvenligi_ui import gida_guvenligi_sayfasi
+    gida_guvenligi_sayfasi(
+        st,
+        misafir_modu,
+        salt_okunur_modu,
+        kurum_admin_modu,
+        supabase_veri_oku,
+        supabase_veri_kaydet,
+        otomatik_yedek_al,
+        yeni_id_uret,
+        simdi_tr_str,
+        silme_onay_kutusu,
+        tablo_to_excel_bytes,
+        tablo_to_html_pdf_bytes,
+        ortak_indirme_alani,
+        ozel_html_tablo_goster,
+        denetim_kaydi_ekle_fn=denetim_kaydi_ekle,
+        denetim_izi_kaydet_fn=denetim_izi_kaydet,
+    )
 
+
+elif menu == "Barkod & Etiket Merkezi":
+    from src.etiket_uretim_ui import etiket_uretim_sayfasi
+    etiket_uretim_sayfasi(
+        st,
+        simdi_tr_str,
+        kurum_unvani=_gorunen_kurum_adi,
+    )
+
+elif menu == "Gün Sonu Yönetici Özeti":
+    from src.aksam_ozet_ui import aksam_kapanis_ozeti_sayfasi
+
+    def _aksam_ozet_eposta_gonder(alici_eposta, konu, govde_html):
+        return _smtp_gonder_senkron(
+            konu,
+            govde_html,
+            alici=alici_eposta,
+            gonderen_unvan=f"{_gorunen_kurum_adi} Otomasyon",
+        )
+
+    aksam_kapanis_ozeti_sayfasi(
+        st,
+        simdi_tr_str,
+        kurum_adi=_gorunen_kurum_adi,
+        eposta_gonder_fn=_aksam_ozet_eposta_gonder,
+    )
+    
 elif menu == "Rota & Teslimat Takibi":
     rota_teslimat_sayfasi(
         st,
@@ -3264,10 +3366,40 @@ elif menu == "Kullanıcı Ayarları":
             tablo_to_html_pdf_bytes, ortak_indirme_alani, ozel_html_tablo_goster,
             giris_denemesini_sifirla, giris_logla,
         )
+        with sekme_y:
+            from src.kurulum_sihirbazi import kurum_kimlik_ve_kurulum_formu_goster
+            kurum_kimlik_ve_kurulum_formu_goster(
+                kurum_id=_aktif_kurum_kodu_str,
+                varsayilan_kurum_adi=_gorunen_kurum_adi,
+                sihirbaz_modu=False,
+                anahtar_oneki="ayar_kurum_kimlik",
+            )
+            st.markdown("---")
+            from src.offline_lisans import offline_lisans_yonetim_paneli_goster
+            offline_lisans_yonetim_paneli_goster(
+                kurum_id=_aktif_kurum_kodu_str,
+                saas_super_admin_modu=saas_super_admin_modu,
+            )
+            st.markdown("---")
+            from src.yedek_yonetimi import yedek_ve_geri_yukleme_paneli_goster
+            yedek_ve_geri_yukleme_paneli_goster(kurum_adi=_gorunen_kurum_adi)
+            st.markdown("---")
+            from src.kvkk_imha import kvkk_imha_paneli_goster
+            kvkk_imha_paneli_goster(
+                otomatik_yedek_al_fn=otomatik_yedek_al,
+                ihtiyac_kaydet_fn=ihtiyac_sahiplerini_kaydet,
+                personel_kaydet_fn=personelleri_kaydet,
+                denetim_ekle_fn=denetim_kaydi_ekle,
+                denetim_kaydet_fn=denetim_izi_kaydet,
+            )
+            st.markdown("---")
         yedekleme_sekmesini_goster(
             sekme_y, st, SUPABASE_URL, SUPABASE_KEY, yedek_paketi_olustur,
             simdi_tr_str, giris_logla, yedek_geri_yukle, _supabase_ham_oku,
         )
+        from src.veri_arsivleme import veri_arsiv_yonetim_paneli_goster
+        st.markdown("---")
+        veri_arsiv_yonetim_paneli_goster()
         if saas_super_admin_modu and SUPABASE_URL and SUPABASE_KEY:
             st.markdown("---")
             st.markdown("### 🔄 Yerel SQLite ↔ Supabase Bulut Senkronizasyonu")
@@ -3330,8 +3462,13 @@ def test_temizlik_ui_goster(
         girisler = st.session_state.get("girisler", [])
         if secili_sayfa == "Hazır Yemek Reçeteleri" and "yemek_receteleri" not in st.session_state:
             st.session_state["yemek_receteleri"] = yemek_receteleri_listesini_yukle()
+        elif secili_sayfa == "Gıda Güvenliği & Şahit Numune" and "sahit_numune_kayitlari" not in st.session_state:
+            st.session_state["sahit_numune_kayitlari"] = supabase_veri_oku("sahit_numune_kayitlari", [], kritik=False)
+        elif secili_sayfa == "Barkod & Etiket Merkezi" and "etiket_uretim_gecmisi" not in st.session_state:
+            st.session_state["etiket_uretim_gecmisi"] = supabase_veri_oku("etiket_uretim_gecmisi", [], kritik=False)
+        elif secili_sayfa == "Gün Sonu Yönetici Özeti" and "aksam_kapanis_ozetleri" not in st.session_state:
+            st.session_state["aksam_kapanis_ozetleri"] = supabase_veri_oku("aksam_kapanis_ozetleri", [], kritik=False)
         secimler = {}
-
         for koleksiyon, state_key, _kaydet, kapsam in sayfa_koleksiyonlari.get(
             secili_sayfa, []
         ):
@@ -3371,17 +3508,22 @@ def test_temizlik_ui_goster(
 
 
 if st.session_state.aktif_menu == "Kullanıcı Ayarları" and kurum_admin_modu:
-    with st.expander("🧩 Kod Yazmadan Sayfa Düzenleyici", expanded=True):
-        admin_sayfa_duzenleyici(
-            st,
-            gecerli_menuler,
-            menu_gorunen_etiketler,
-            menu_varsayilan_gruplari,
-            menu_varsayilan_siralari,
-            SUPABASE_URL,
-            SUPABASE_KEY,
-            supabase_veri_kaydet,
-        )
+    with st.expander("🧩 Kod Yazmadan Sayfa Düzenleyici", expanded=False):
+        if st.checkbox(
+            "Sayfa düzenleyici araçlarını yükle ve aç",
+            value=False,
+            key="sayfa_duzenleyici_yukle_chk",
+        ):
+            admin_sayfa_duzenleyici(
+                st,
+                gecerli_menuler,
+                menu_gorunen_etiketler,
+                menu_varsayilan_gruplari,
+                menu_varsayilan_siralari,
+                SUPABASE_URL,
+                SUPABASE_KEY,
+                supabase_veri_kaydet,
+            )        
 
     test_temizlik_ui_goster(
         supabase_ham_oku=_supabase_ham_oku,
@@ -3439,6 +3581,13 @@ if (
                     st.error(msg)
 
 
+ana_ekran_hukuk_footer_goster(
+    kurum_adi=_gorunen_kurum_adi,
+    kurum_kodu=_aktif_kurum_kodu_str,
+    kurum_kaydi=_aktif_kurum_kaydi,
+)
+
+
 MENU_GRUBU_URETIM_MUTFAK = "🍲 Üretim & Mutfak"
 
 
@@ -3467,11 +3616,6 @@ def uretim_mutfak_menulerini_hazirla(
         filtreli.append(sayfa)
     return filtreli
 
-ana_ekran_hukuk_footer_goster(
-    kurum_adi=_gorunen_kurum_adi,
-    kurum_kodu=_aktif_kurum_kodu_str,
-    kurum_kaydi=_aktif_kurum_kaydi,
-)
 
 def yemek_receteleri_sayfasini_ac(
     secili_sayfa: str,

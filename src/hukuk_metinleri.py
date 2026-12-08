@@ -10,28 +10,42 @@ def _aktif_kurum_bilgilerini_al(
     kurum_kodu: str = "",
     kurum_kaydi: dict | None = None,
 ) -> dict:
-    kayit = kurum_kaydi if isinstance(kurum_kaydi, dict) else {}
+    kod = (
+        str(kurum_kodu or "").strip()
+        or str(st.session_state.get("aktif_kurum_id") or "").strip()
+        or "aziziye-asevi"
+    )
+    kayit = dict(kurum_kaydi) if isinstance(kurum_kaydi, dict) else {}
+    try:
+        from src.kurulum_sihirbazi import kurum_kimlik_bilgisi_getir
+
+        sihirbaz_bilgi = kurum_kimlik_bilgisi_getir(kod) or {}
+        if isinstance(sihirbaz_bilgi, dict):
+            kayit = {**kayit, **{k: v for k, v in sihirbaz_bilgi.items() if v}}
+    except Exception:
+        pass
+
     ad = (
         str(kurum_adi or "").strip()
         or str(kayit.get("kurum_adi") or "").strip()
         or str(st.session_state.get("aktif_kurum_adi") or "").strip()
     )
-    kod = (
-        str(kurum_kodu or "").strip()
-        or str(st.session_state.get("aktif_kurum_id") or "").strip()
-    )
     adres = str(kayit.get("adres") or kayit.get("il_ilce") or "").strip()
-    eposta = str(kayit.get("eposta") or kayit.get("email") or "").strip()
-    telefon = str(kayit.get("telefon") or "").strip()
-    vergi_bilgi = str(kayit.get("vergi_bilgi") or "").strip()
+    eposta = str(
+        kayit.get("yetkili_eposta") or kayit.get("eposta") or kayit.get("email") or ""
+    ).strip()
+    telefon = str(kayit.get("yetkili_telefon") or kayit.get("telefon") or "").strip()
+    yetkili = str(kayit.get("yetkili_ad_soyad") or kayit.get("yetkili") or "").strip()
+    vergi_bilgi = str(kayit.get("vergi_no") or kayit.get("vergi_bilgi") or "").strip()
 
     return {
         "oturum_acik": bool(st.session_state.get("oturum_aktif", False)),
         "kurum_adi": ad or "Lisanslı Kurum / Aşevi İşletmesi",
-        "kurum_kodu": kod or "yerel-kurum",
+        "kurum_kodu": kod,
         "adres": adres,
         "eposta": eposta,
         "telefon": telefon,
+        "yetkili": yetkili,
         "vergi_bilgi": vergi_bilgi,
     }
 
@@ -83,11 +97,17 @@ def _iletisim_dialog_goster(bilgi: dict) -> None:
 
 def _kvkk_dialog_goster(bilgi: dict) -> None:
     if bilgi["oturum_acik"]:
-        kurum_tanitim = (
-            f"**{bilgi['kurum_adi']}** (`{bilgi['kurum_kodu']}`)"
-            + (f" — {bilgi['adres']}" if bilgi["adres"] else "")
-            + (f" | {bilgi['vergi_bilgi']}" if bilgi["vergi_bilgi"] else "")
-        )
+        detay_parcalari = []
+        if bilgi.get("adres"):
+            detay_parcalari.append(f"Adres/Bölge: {bilgi['adres']}")
+        if bilgi.get("vergi_bilgi"):
+            detay_parcalari.append(f"Vergi/Kurum No: {bilgi['vergi_bilgi']}")
+        if bilgi.get("yetkili"):
+            detay_parcalari.append(f"Yetkili: {bilgi['yetkili']}")
+        if bilgi.get("eposta"):
+            detay_parcalari.append(f"İletişim: {bilgi['eposta']}")
+        ek_str = (" — " + " | ".join(detay_parcalari)) if detay_parcalari else ""
+        kurum_tanitim = f"**{bilgi['kurum_adi']}** (`{bilgi['kurum_kodu']}`){ek_str}"        
     else:
         kurum_tanitim = (
             "Yazılımı lisanslayarak kendi yerel bilgisayarında veya yerel sunucusunda "
@@ -213,34 +233,102 @@ def hukuk_buton_bari_goster(
     def _dlg_gizlilik():
         _gizlilik_dialog_goster(bilgi)
 
-    # 1. Satır: En kritik yasal belge olan KVKK Aydınlatma Metni kesilmeden tam genişlikte görünür
-    if st.button(
-        "📜 6698 Sayılı KVKK Aydınlatma Metni (Oku)",
-        use_container_width=True,
-        type="secondary",
-        key=f"{anahtar_oneki}_kvkk",
-    ):
-        _dlg_kvkk()
+    @st.dialog("📄 Yazılım Lisans ve Kullanım Koşulları (EULA)", width="large")
+    def _dlg_kullanim():
+        kurum_unvan = html.escape(bilgi["kurum_adi"]) if bilgi["oturum_acik"] else "Lisans Sahibi Kurum"
+        st.markdown(
+            f"""
+### Kurumsal Yazılım Lisans ve Kullanım Koşulları
 
-    # 2. Satır: Gizlilik Politikası ve İletişim & Destek yan yana geniş sütunlarda
-    c1, c2 = st.columns(2, gap="small")
-    with c1:
+Bu kullanım koşulları, **{YAZILIM_SAGLAYICI_UNVAN}** ile **{kurum_unvan}** arasında `sefaasevi` yazılımının kullanımına ilişkin temel hak ve yükümlülükleri düzenler.
+
+1. **Lisans Kapsamı ve Mülkiyet:** Yazılımın kaynak kodu, derlenmiş modülleri, arayüz tasarımı ve algoritmaları `{YAZILIM_SAGLAYICI_UNVAN}` mülkiyetindedir. Müşteri kuruma, lisans süresi ve kullanıcı/araç limitleri dahilinde münhasır olmayan kullanım hakkı tanınır.
+2. **Kopyalama ve Tersine Mühendislik Yasağı:** Yazılım dosyalarının izinsiz çoğaltılması, başka kurumlara devredilmesi, lisans doğrulama mekanizmalarına müdahale edilmesi veya kaynak kodunun elde edilmeye çalışılması yasaktır.
+3. **Veri Sorumluluğu ve Yedekleme:** Yerel veritabanında tutulan operasyonel kayıtların doğruluğu ve düzenli harici yedeklerinin alınması lisans sahibi kurumun sorumluluğundadır.
+4. **Sürüm Güncellemeleri ve Teknik Destek:** Aktif lisans süresi boyunca kritik güvenlik güncellemeleri ve teknik destek `{YAZILIM_DESTEK_EPOSTA}` üzerinden sağlanır.
+            """
+        )
+
+    st.markdown(
+        """
+        <style>
+        /* Hukuk & Bilgi Kartları (2x2 Kurumsal Koyu Tema + Hover Efekti) */
+        div[data-testid="stButton"] > button[kind="secondary"] {
+            background: linear-gradient(145deg, rgba(11, 18, 34, 0.94), rgba(6, 10, 20, 0.98)) !important;
+            border: 1px solid rgba(56, 189, 248, 0.22) !important;
+            border-radius: 14px !important;
+            padding: 14px 18px !important;
+            min-height: 76px !important;
+            height: auto !important;
+            text-align: left !important;
+            justify-content: flex-start !important;
+            align-items: flex-start !important;
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35) !important;
+            transition: all 0.24s cubic-bezier(0.22, 1, 0.36, 1) !important;
+            position: relative !important;
+            overflow: hidden !important;
+        }
+        div[data-testid="stButton"] > button[kind="secondary"] p {
+            font-size: 0.90rem !important;
+            font-weight: 700 !important;
+            color: #f1f5f9 !important;
+            line-height: 1.45 !important;
+            white-space: pre-line !important;
+            text-align: left !important;
+            margin: 0 !important;
+        }
+        div[data-testid="stButton"] > button[kind="secondary"]:hover {
+            transform: translateY(-3px) !important;
+            background: linear-gradient(145deg, rgba(16, 28, 52, 0.98), rgba(10, 18, 36, 0.99)) !important;
+            border-color: rgba(251, 191, 36, 0.58) !important;
+            box-shadow: 0 10px 26px rgba(2, 6, 23, 0.65), 0 0 18px rgba(251, 191, 36, 0.14) !important;
+        }
+        div[data-testid="stButton"] > button[kind="secondary"]:hover p {
+            color: #fde68a !important;
+        }
+        div[data-testid="stButton"] > button[kind="secondary"]:active {
+            transform: translateY(0px) scale(0.99) !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    ust_sol, ust_sag = st.columns(2, gap="medium")
+    with ust_sol:
         if st.button(
-            "🛡️ Gizlilik & Veri Güvenliği",
+            "📜 6698 Sayılı KVKK Aydınlatma Metni\nVeri sorumlusu kimliği, işleme amaçları ve yasal haklarınız →",
+            use_container_width=True,
+            type="secondary",
+            key=f"{anahtar_oneki}_kvkk",
+        ):
+            _dlg_kvkk()
+    with ust_sag:
+        if st.button(
+            "🛡️ Gizlilik & Yerel Veri Güvenliği\nFernet şifreleme, yerel veritabanı ve veri egemenliği →",
             use_container_width=True,
             type="secondary",
             key=f"{anahtar_oneki}_gizlilik",
         ):
             _dlg_gizlilik()
-    with c2:
+
+    alt_sol, alt_sag = st.columns(2, gap="medium")
+    with alt_sol:
         if st.button(
-            "✉️ İletişim & Teknik Destek",
+            "📄 Yazılım Lisans & Kullanım Koşulları\nKurumsal EULA kapsamı, telif ve güncelleme şartları →",
+            use_container_width=True,
+            type="secondary",
+            key=f"{anahtar_oneki}_kosullar",
+        ):
+            _dlg_kullanim()
+    with alt_sag:
+        if st.button(
+            "✉️ İletişim & Teknik Destek Hattı\nKurulum, lisans yenileme ve KVKK başvuru kanalları →",
             use_container_width=True,
             type="secondary",
             key=f"{anahtar_oneki}_iletisim",
         ):
-            _dlg_iletisim()
-
+            _dlg_iletisim()            
 
 def ana_ekran_hukuk_footer_goster(
     kurum_adi: str = "",
