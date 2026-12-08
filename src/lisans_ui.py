@@ -2,9 +2,11 @@
 import datetime
 import hashlib
 import hmac
+import importlib.util
 import io
 import os
 import py_compile
+import struct
 import tempfile
 import zipfile
 from typing import Any, Dict, List, Tuple
@@ -200,6 +202,7 @@ SMTP_USER = ""
 SMTP_PASS = ""
 """
 
+
 def _admin_secrets_toml_olustur(
     master_key: str = "AZIZIYE-MASTER-2026",
     mail_sifre: str = "",
@@ -299,7 +302,7 @@ def _kurulum_bat_icerigi(
         '        "%PY_EXE%" -m pip install --no-index --find-links="%~dp0wheels" streamlit pandas openpyxl cryptography fpdf2 plotly requests\r\n'
         "    )\r\n"
         ") else (\r\n"
-        "    if exist requirements.txt (\r\n"
+        '    if exist requirements.txt (\r\n'
         '        "%PY_EXE%" -m pip install -r requirements.txt\r\n'
         "    ) else (\r\n"
         '        "%PY_EXE%" -m pip install streamlit pandas openpyxl cryptography fpdf2 plotly requests\r\n'
@@ -320,6 +323,22 @@ def _kurulum_bat_icerigi(
         "echo ======================================================\r\n"
         "pause\r\n"
     )
+
+
+def _uyumlu_pyc_derle(kaynak_py: str, hedef_pyc: str) -> None:
+    """Aktif Python yorumlayıcısının geçerli magic number başlığı ile .pyc dosyası üretir."""
+    py_compile.compile(kaynak_py, cfile=hedef_pyc, doraise=True)
+    with open(hedef_pyc, "rb") as f:
+        data = f.read()
+    magic = importlib.util.MAGIC_NUMBER
+    if len(data) >= 4 and data[:4] != magic:
+        st_info = os.stat(kaynak_py)
+        flags = struct.pack("<I", 0)
+        mtime = struct.pack("<I", int(st_info.st_mtime) & 0xFFFFFFFF)
+        size = struct.pack("<I", int(st_info.st_size) & 0xFFFFFFFF)
+        payload = data[16:] if len(data) > 16 else b""
+        with open(hedef_pyc, "wb") as out:
+            out.write(magic + flags + mtime + size + payload)
 
 
 def _toplu_pyd_derle(py_dosya_yollari: List[str], cikti_klasoru: str) -> Dict[str, str]:
@@ -441,7 +460,7 @@ def _derlenmis_paket_zip_uret(
                 pyc_adi = mod_kok + ".pyc"
                 hedef_pyc = os.path.join(tmp_dir, pyc_adi)
                 try:
-                    py_compile.compile(kaynak_py, cfile=hedef_pyc, doraise=True)
+                    _uyumlu_pyc_derle(kaynak_py, hedef_pyc)
                     arc_pyc = (
                         f"{ana_klasor}/src/{pyc_adi}"
                         if rel_dir == "."
@@ -490,6 +509,7 @@ def _derlenmis_paket_zip_uret(
                 zf.writestr(f"{ana_klasor}/{d_adi}", d_icerik.encode("utf-8"))
 
     return buf.getvalue()
+
 
 def _satis_paketi_zip_uret(
     secrets_toml_metni: str,
@@ -608,8 +628,8 @@ def _admin_paketi_zip_uret(admin_secrets_metni: str) -> bytes:
             _kurulum_bat_icerigi(vbs_dosya_adi=vbs_adi, kisayol_adi=baslatici_onek).encode("utf-8"),
         )
         zf.writestr(f"{ana_klasor}/{bat_adi}", bat_icerik.encode("ascii"))
-        zf.writestr(f"{ana_klasor}/{vbs_adi}", vbs_icerik.encode("ascii"))        
-        zf.writestr(f"{ana_klasor}/data/.gitkeep", b"")        
+        zf.writestr(f"{ana_klasor}/{vbs_adi}", vbs_icerik.encode("ascii"))
+        zf.writestr(f"{ana_klasor}/data/.gitkeep", b"")
     return buf.getvalue()
 
 
@@ -1146,7 +1166,7 @@ def super_admin_lisans_paneli_goster() -> None:
                             bitis_tarihi_str=str(uretilen.get("bitis_tarihi", "")),
                         )
                         st.markdown("#### 📄 Bu Kuruma Özel `secrets.toml` Dosyası")
-                        st.code(hazir_secrets, language="toml")                        
+                        st.code(hazir_secrets, language="toml")
                         _p_bilgi_zip = paket_tanimlari.get(secilen_paket) or {}
                         st.download_button(
                             "📦 Bu Kurum İçin Hazır Satış Dosyası (.zip) İndir",
@@ -1160,7 +1180,7 @@ def super_admin_lisans_paneli_goster() -> None:
                             file_name=f"Satis_Dosyasi_{temiz_kod}.zip",
                             mime="application/zip",
                             key=f"dl_satis_zip_{temiz_kod}",
-                        )                        
+                        )
                     else:
                         st.error(l_mesaj)
 
@@ -1471,7 +1491,7 @@ def super_admin_lisans_paneli_goster() -> None:
                     yetkili_eposta=m_eposta.strip(),
                     gecerlilik_gun=int(m_gun),
                     il_ilce=m_il_ilce.strip(),
-                )                
+                )
                 if m_ok:
                     m_hazir_ok, m_hazir_msg, m_kurum_id = demo_kurum_ve_lisans_hazirla(
                         kurum_adi=m_kurum.strip(),
@@ -1543,9 +1563,6 @@ def super_admin_lisans_paneli_goster() -> None:
             with st.expander("📄 Müşteri `secrets.toml` Önizle", expanded=False):
                 st.code(onizleme_secrets, language="toml")
 
-            with st.expander("📄 Müşteri `secrets.toml` Önizle", expanded=False):
-                st.code(onizleme_secrets, language="toml")
-
             s_pyd_secimi = st.checkbox(
                 "🔒 Cython (.pyd) İkili Kod Koruması Kullan (Derleyici gerektirir)",
                 value=False,
@@ -1568,7 +1585,7 @@ def super_admin_lisans_paneli_goster() -> None:
                 use_container_width=True,
                 key="satis_pkt_indir_btn",
             )
-            
+
         with col_demo:
             st.subheader("🎯 2. Demo Dosyası (.zip)")
             st.caption(
