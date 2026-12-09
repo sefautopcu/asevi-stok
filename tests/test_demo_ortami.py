@@ -1,8 +1,102 @@
 # tests/test_demo_ortami.py
 import datetime
 import streamlit as st
-from src.demo_ortami import demo_ornek_verileri_olustur, demo_oturumunu_yukle
+import pytest
+from src.demo_ortami import (
+    demo_erisim_kodu_dogrula,
+    demo_ornek_verileri_olustur,
+    demo_oturumunu_yukle,
+)
 from src.yerel_db import yerel_db_aktif_mi, yerel_upsert_kayit
+
+
+def test_demo_code_validates_against_active_demo_license_when_registry_is_missing(monkeypatch):
+    from src import demo_ortami, lisans_db
+
+    bugun = datetime.date.today()
+    monkeypatch.setattr(demo_ortami, "_yerel_demo_ayar_oku_ve_dogrula", lambda: (True, "", {}))
+    monkeypatch.setattr(demo_ortami, "demo_talepleri_ve_kodlari_getir", lambda: {"talepler": [], "kodlar": []})
+    monkeypatch.setattr(
+        lisans_db,
+        "lisanslar_getir",
+        lambda: [
+            {
+                "kurum_id": "test-demo-kurumu",
+                "lisans_anahtari": "DEMO-TEST123",
+                "periyot": "Demo",
+                "durum": "Aktif",
+                "bitis_tarihi": (bugun + datetime.timedelta(days=3)).strftime("%Y-%m-%d"),
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        lisans_db,
+        "kurum_kaydi_getir",
+        lambda kurum_id: {"kurum_id": kurum_id, "kurum_adi": "Örnek Test Kurumu"},
+    )
+
+    ok, _, kayit = demo_erisim_kodu_dogrula("demo-test123")
+
+    assert ok
+    assert kayit["kurum_id"] == "test-demo-kurumu"
+    assert kayit["kurum_adi"] == "Örnek Test Kurumu"
+
+
+@pytest.mark.parametrize(
+    ("status", "expiry_days"),
+    [("Pasif", 3), ("Aktif", -1)],
+)
+def test_demo_code_does_not_validate_against_inactive_or_expired_license(
+    monkeypatch, status, expiry_days
+):
+    from src import demo_ortami, lisans_db
+
+    bugun = datetime.date.today()
+    monkeypatch.setattr(demo_ortami, "_yerel_demo_ayar_oku_ve_dogrula", lambda: (True, "", {}))
+    monkeypatch.setattr(demo_ortami, "demo_talepleri_ve_kodlari_getir", lambda: {"talepler": [], "kodlar": []})
+    monkeypatch.setattr(
+        lisans_db,
+        "lisanslar_getir",
+        lambda: [
+            {
+                "kurum_id": "test-demo-kurumu",
+                "lisans_anahtari": "DEMO-TEST123",
+                "periyot": "Demo",
+                "durum": status,
+                "bitis_tarihi": (bugun + datetime.timedelta(days=expiry_days)).strftime("%Y-%m-%d"),
+            }
+        ],
+    )
+    monkeypatch.setattr(lisans_db, "kurum_kaydi_getir", lambda _kurum_id: None)
+
+    ok, _, _ = demo_erisim_kodu_dogrula("DEMO-TEST123")
+
+    assert not ok
+
+
+def test_demo_code_does_not_validate_against_non_demo_license(monkeypatch):
+    from src import demo_ortami, lisans_db
+
+    bugun = datetime.date.today()
+    monkeypatch.setattr(demo_ortami, "_yerel_demo_ayar_oku_ve_dogrula", lambda: (True, "", {}))
+    monkeypatch.setattr(demo_ortami, "demo_talepleri_ve_kodlari_getir", lambda: {"talepler": [], "kodlar": []})
+    monkeypatch.setattr(
+        lisans_db,
+        "lisanslar_getir",
+        lambda: [
+            {
+                "kurum_id": "test-demo-kurumu",
+                "lisans_anahtari": "DEMO-TEST123",
+                "periyot": "Yillik",
+                "durum": "Aktif",
+                "bitis_tarihi": (bugun + datetime.timedelta(days=365)).strftime("%Y-%m-%d"),
+            }
+        ],
+    )
+
+    ok, _, _ = demo_erisim_kodu_dogrula("DEMO-TEST123")
+
+    assert not ok
 
 
 def test_demo_ornek_verileri_olustur():

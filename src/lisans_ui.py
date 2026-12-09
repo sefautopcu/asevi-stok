@@ -1714,7 +1714,10 @@ def super_admin_lisans_paneli_goster() -> None:
                         gecerlilik_gun=int(gecerlilik_gun),
                         demo_kodu=str(uretilen_kod or ""),
                     )
-                    st.success(f"✅ {msg} ({hazir_msg})")
+                    if hazir_ok:
+                        st.success(f"✅ {msg} ({hazir_msg})")
+                    else:
+                        st.error(f"{msg} Lisans kaydı hazırlanamadı: {hazir_msg}")
                     if uretilen_kod:
                         st.code(uretilen_kod, language="text")
                     if hazir_ok:
@@ -1726,7 +1729,6 @@ def super_admin_lisans_paneli_goster() -> None:
                         tetikleme_tipi=f"Demo Talebi Onaylandı ({uretilen_kod})",
                     )
                     st.session_state["saas_admin_son_mail_durum"] = (_oto_ok, _oto_msg)
-                    st.rerun()
                 else:
                     st.error(msg)
         else:
@@ -1763,7 +1765,10 @@ def super_admin_lisans_paneli_goster() -> None:
                         gecerlilik_gun=int(m_gun),
                         demo_kodu=str(m_kod or ""),
                     )
-                    st.success(f"✅ {m_msg} ({m_hazir_msg})")
+                    if m_hazir_ok:
+                        st.success(f"✅ {m_msg} ({m_hazir_msg})")
+                    else:
+                        st.error(f"{m_msg} Lisans kaydı hazırlanamadı: {m_hazir_msg}")
                     if m_kod:
                         st.code(m_kod, language="text")
                     if m_hazir_ok:
@@ -1775,7 +1780,6 @@ def super_admin_lisans_paneli_goster() -> None:
                         tetikleme_tipi=f"Yeni Demo Tanımlandı ({m_kod})",
                     )
                     st.session_state["saas_admin_son_mail_durum"] = (_oto_ok, _oto_msg)
-                    st.rerun()
                 else:
                     st.error(m_msg)
 
@@ -1892,28 +1896,36 @@ def super_admin_lisans_paneli_goster() -> None:
                 use_container_width=True,
                 key="demo_pkt_hazirla_btn",
             ):
+                st.session_state.pop("hazir_demo_kodu", None)
+                st.session_state.pop("hazir_demo_kurum", None)
                 d_ok, d_msg, d_uretilen_kod = demo_erisim_kodu_tanimla(
                     kurum_adi=d_kurum_adi.strip(),
                     yetkili_eposta=d_eposta.strip(),
                     gecerlilik_gun=int(d_gun),
                     il_ilce=d_kurum_il.strip(),
-                )                
-                demo_kurum_ve_lisans_hazirla(
-                    kurum_adi=d_kurum_adi.strip(),
-                    yetkili_eposta=d_eposta.strip(),
-                    gecerlilik_gun=int(d_gun),
-                    demo_kodu=str(d_uretilen_kod or ""),
                 )
-                st.session_state["hazir_demo_kodu"] = str(d_uretilen_kod or "")
-                st.session_state["hazir_demo_kurum"] = temiz_d_kod
-                st.success(f"✅ Demo tanımlandı! Erişim Kodu: `{d_uretilen_kod}`")
-                _oto_ok, _oto_msg = _super_admin_rapor_mail_gonder(
-                    kurumlar=kurumlar_getir(),
-                    lisanslar=lisanslar_getir(),
-                    paket_tanimlari=paket_tanimlari,
-                    tetikleme_tipi=f"Demo ZIP Paketi Tanımlandı ({d_uretilen_kod})",
-                )
-                st.session_state["saas_admin_son_mail_durum"] = (_oto_ok, _oto_msg)
+                if not d_ok:
+                    st.error(d_msg)
+                else:
+                    hazir_ok, hazir_msg, _hazir_kurum_id = demo_kurum_ve_lisans_hazirla(
+                        kurum_adi=d_kurum_adi.strip(),
+                        yetkili_eposta=d_eposta.strip(),
+                        gecerlilik_gun=int(d_gun),
+                        demo_kodu=str(d_uretilen_kod or ""),
+                    )
+                    if not hazir_ok:
+                        st.error(f"Demo kodu kaydedildi ancak lisans hazırlanamadı: {hazir_msg}")
+                    else:
+                        st.session_state["hazir_demo_kodu"] = str(d_uretilen_kod or "")
+                        st.session_state["hazir_demo_kurum"] = temiz_d_kod
+                        st.success(f"✅ {d_msg} Erişim Kodu: `{d_uretilen_kod}` ({hazir_msg})")
+                        _oto_ok, _oto_msg = _super_admin_rapor_mail_gonder(
+                            kurumlar=kurumlar_getir(),
+                            lisanslar=lisanslar_getir(),
+                            paket_tanimlari=paket_tanimlari,
+                            tetikleme_tipi=f"Demo ZIP Paketi Tanımlandı ({d_uretilen_kod})",
+                        )
+                        st.session_state["saas_admin_son_mail_durum"] = (_oto_ok, _oto_msg)
 
             aktif_demo_kodu = str(st.session_state.get("hazir_demo_kodu") or "")
             if aktif_demo_kodu:

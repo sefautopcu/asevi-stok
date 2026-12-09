@@ -56,6 +56,15 @@ def test_reload_retries_cookie_read_before_showing_login():
     assert "cerez_kontrol = stx.CookieManager(key=" in auth
 
 
+def test_demo_creation_shows_result_without_forcing_license_page_to_top():
+    license_ui = (ROOT / "src" / "lisans_ui.py").read_text(encoding="utf-8")
+    manual_demo = license_ui[license_ui.index("        if m_btn:"):license_ui.index("        if kodlar:")]
+
+    assert "st.success(" in manual_demo
+    assert "st.code(m_kod" in manual_demo
+    assert "st.rerun()" not in manual_demo
+
+
 def test_demirbas_loader_and_saver_names_are_consistent():
     # 1. app_runtime.py içinde TANIMLANMAMIŞ olmalı (çünkü taşındı)
     runtime_path = ROOT / "src" / "app_runtime.py"

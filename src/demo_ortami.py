@@ -731,6 +731,42 @@ def demo_erisim_kodu_dogrula(girilen_kod: str) -> Tuple[bool, str, Dict[str, Any
             kalan = (bitis_dt - bugun).days
             return True, f"Hoş geldiniz ({kayit.get('kurum_adi')}) · Kalan demo süresi: {kalan} gün", zengin_kayit
 
+    # Recover active demo licenses when the separate code registry is missing.
+    try:
+        from src.lisans_db import kurum_kaydi_getir, lisanslar_getir
+        from src.lisans_yonetimi import lisans_durumu_degerlendir
+
+        for lisans in lisanslar_getir():
+            if not isinstance(lisans, dict):
+                continue
+            if str(lisans.get("lisans_anahtari") or "").strip().upper() != temiz_kod:
+                continue
+            if str(lisans.get("periyot") or "").strip().lower() != "demo":
+                continue
+            durum = lisans_durumu_degerlendir(lisans, bugun=bugun)
+            if not durum.get("aktif"):
+                continue
+
+            kurum_id = str(lisans.get("kurum_id") or "").strip()
+            if not kurum_id:
+                continue
+            kurum = kurum_kaydi_getir(kurum_id) or {}
+            kurum_adi = str(kurum.get("kurum_adi") or kurum_id).strip()
+            bitis = str(lisans.get("bitis_tarihi") or "")[:10]
+            kalan = int(durum.get("kalan_gun") or 0)
+            return True, f"Hoş geldiniz ({kurum_adi}) · Kalan demo süresi: {kalan} gün", {
+                "kod": temiz_kod,
+                "kurum_adi": kurum_adi,
+                "kurum_id": kurum_id,
+                "il_ilce": str(
+                    kurum.get("il_ilce") or ayar_veri.get("il_ilce") or "ERZURUM / AZİZİYE"
+                ).strip().upper(),
+                "bitis": bitis,
+                "aktif": True,
+            }
+    except Exception:
+        pass
+
     # Yerel / paketlenmiş secrets.toml fallback kontrolü
     try:
         import streamlit as st
