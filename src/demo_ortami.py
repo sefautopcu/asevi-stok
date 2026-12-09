@@ -301,47 +301,42 @@ def demo_ornek_verileri_olustur(referans_tarih: Optional[datetime.date] = None) 
         "denetim_izi": [],
     }
 
-
 _DEMO_KAYIT_ANAHTARLARI = {
     "depolar": "depolar_listesi",
-    "girisler": "girisler",
-    "kritik_seviyeler": "kritik_seviyeler",
-    "yemek_uretim_arsivi": "yemek_uretim_arsivi",
-    "arac_seferleri": "arac_seferleri",
-    "rota_teslimat": "rota_teslimat",
-    "personeller": "personeller",
-    "tedarikciler": "tedarikciler",
-    "sabah_brifingi_uyarilari": "sabah_brifingi_uyarilari",
-    "kullanim_loglari": "kullanim_loglari",
-    "silinen_urun_loglari": "silinen_urun_loglari",
-    "ihtiyac_sahipleri": "ihtiyac_sahipleri",
-    "dagitim_loglari": "dagitim_loglari",
-    "personel_izinleri": "personel_izinleri",
     "demirbaslar": "demirbaslar_listesi",
-    "haftalik_menu": "haftalik_menu",
-    "denetim_izi": "denetim_izi",
 }
 
 
 def demo_oturumunu_yukle(
     session_state: Any,
     sifirla: bool = False,
-    veri_oku_fn=None,
-    veri_kaydet_fn=None,
+    zorla_fabrika_ayari: bool = False,
 ) -> None:
-    """Örnek veriyi yükler; sağlanan erişim işlevleriyle yerel kayıtları korur."""
+    """
+    Demo verilerini yükler. Müşterinin bilgisayarına kaydedilmiş demo işlemleri varsa
+    F5 sonrasında bunları korur; yoksa örnek verileri oluşturup yerel diske yedekler.
+    """
     if session_state.get("_demo_verileri_yuklendi") and not sifirla:
         return
+
+    kurum = str(session_state.get("aktif_kurum_id") or "demo-kurum").strip().lower()
     paket = demo_ornek_verileri_olustur()
-    for anahtar, deger in paket.items():
-        kayit_anahtari = _DEMO_KAYIT_ANAHTARLARI.get(anahtar)
-        if kayit_anahtari and callable(veri_oku_fn):
-            kayitli_veri = veri_oku_fn(kayit_anahtari, None)
-            if kayitli_veri is not None:
-                deger = kayitli_veri
-            elif callable(veri_kaydet_fn):
-                veri_kaydet_fn(kayit_anahtari, deger, zorla=True)
-        session_state[anahtar] = deger
+    from src.yerel_db import yerel_ham_oku, yerel_upsert_kayit
+
+    for anahtar, varsayilan_deger in paket.items():
+        kayit_anahtari = _DEMO_KAYIT_ANAHTARLARI.get(anahtar, anahtar)
+        demo_anahtar = f"demo__{kurum}__{kayit_anahtari}"
+        if not zorla_fabrika_ayari:
+            durum, kayitli_veri = yerel_ham_oku(demo_anahtar)
+            if durum == "hata":
+                raise RuntimeError(f"Demo verisi okunamadı: {demo_anahtar} ({kayitli_veri})")
+            if durum == "ok" and kayitli_veri is not None:
+                session_state[anahtar] = kayitli_veri
+                continue
+        session_state[anahtar] = varsayilan_deger
+        ok, sonuc = yerel_upsert_kayit(demo_anahtar, varsayilan_deger)
+        if not ok:
+            raise RuntimeError(f"Demo verisi kaydedilemedi: {demo_anahtar} ({sonuc})")
     session_state["_demo_verileri_yuklendi"] = True
 
 
