@@ -1524,8 +1524,18 @@ if not st.session_state.oturum_aktif:
         _cerez_demo_kod = aday_token.split(":", 1)[1].strip().upper()
         aday_token = ""
 
+    _qp_demo_kod = str(st.query_params.get("demo", "")).strip().upper() or _cerez_demo_kod
+    if (
+        not aday_token
+        and not _qp_demo_kod
+        and cerez_kontrol is not None
+        and not st.session_state.get("_cerez_beklemesi_yapildi")
+    ):
+        st.session_state["_cerez_beklemesi_yapildi"] = True
+        time.sleep(0.5)
+        st.rerun()
+
     if not aday_token:
-        _qp_demo_kod = str(st.query_params.get("demo", "")).strip().upper() or _cerez_demo_kod
         if _qp_demo_kod.startswith("DEMO-"):
             d_gecerli, _d_mesaj, d_kayit = demo_erisim_kodu_dogrula(_qp_demo_kod)
             if d_gecerli:

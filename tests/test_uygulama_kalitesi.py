@@ -44,6 +44,18 @@ def test_guest_menu_uses_empty_page_settings_before_login():
     assert 'for sayfa in _arayuz_sayfa_ayarlari["ozel_sayfalar"]' in runtime
 
 
+def test_reload_retries_cookie_read_before_showing_login():
+    runtime = (ROOT / "src" / "app_runtime.py").read_text(encoding="utf-8")
+    auth = (ROOT / "src" / "auth_session.py").read_text(encoding="utf-8")
+
+    retry = runtime.index('and not st.session_state.get("_cerez_beklemesi_yapildi")')
+    rerun = runtime.index("time.sleep(0.5)", retry)
+    validate_cookie = runtime.index("kayit = oturum_dogrula(aday_token)", retry)
+
+    assert retry < rerun < validate_cookie
+    assert "cerez_kontrol = stx.CookieManager(key=" in auth
+
+
 def test_demirbas_loader_and_saver_names_are_consistent():
     # 1. app_runtime.py içinde TANIMLANMAMIŞ olmalı (çünkü taşındı)
     runtime_path = ROOT / "src" / "app_runtime.py"
