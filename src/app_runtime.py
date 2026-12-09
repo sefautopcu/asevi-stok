@@ -49,6 +49,7 @@ from src.rapor_mail import zamanlanmis_rapor_maili_gonder
 from src.tema_ui import _tema_tercihini_yukle, tema_baglamini_hazirla, tema_stillerini_uygula
 from src.aktif_oturumlar_ui import aktif_oturumlar_sekmesini_goster
 from src.demo_ortami import (
+    _yerel_demo_ayar_oku_ve_dogrula,
     demo_erisim_kodu_dogrula,
     demo_oturumunu_yukle,
     demo_talebi_olustur,
@@ -2337,7 +2338,6 @@ if not st.session_state.oturum_aktif:
 # =========================================================================
 # KURUM KİMLİĞİ, ROL VE ÜST BAR
 # =========================================================================
-from src.demo_ortami import _yerel_demo_ayar_oku_ve_dogrula
 _demo_imza_ok, _demo_imza_hata, _demo_ayar_verisi = _yerel_demo_ayar_oku_ve_dogrula()
 if not _demo_imza_ok:
     st.error(_demo_imza_hata)
