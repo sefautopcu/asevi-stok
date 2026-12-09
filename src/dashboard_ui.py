@@ -42,12 +42,14 @@ def _hava_durumu_verisini_getir(url):
 
 @streamlit_lib.cache_data(ttl=86400, show_spinner=False)
 def _il_ilce_koordinat_bul(il_ilce_metni: str):
-    """'BURSA / NİLÜFER' veya 'ERZURUM / AZİZİYE' metninden önce ilçe, olmazsa il koordinatı döndürür."""
+    """'ANKARA/ÇANKAYA', 'BURSA - NİLÜFER' gibi metinlerden önce ilçe, olmazsa il koordinatı döndürür."""
+    import re
+
     ham = str(il_ilce_metni or "").strip()
-    parcalar = [p.strip() for p in ham.split("/") if p.strip()]
+    parcalar = [p.strip() for p in re.split(r"[/\-,]+", ham) if p.strip()]
     il_adi = parcalar[0] if parcalar else "ERZURUM"
     ilce_adi = parcalar[1] if len(parcalar) > 1 else ""
-
+    
     il_anahtar = il_adi.replace("i", "İ").replace("ı", "I").upper()
     il_lat, il_lon = IL_KOORDINATLARI.get(il_anahtar, (39.95, 41.10))
 
@@ -285,6 +287,14 @@ def dashboard_sayfasi(
         or str(_meta.get("il_ilce") or "").strip()
         or str(_meta.get("kurum_il") or "").strip()
     )
+    if not _secilen_kurum_il and st.session_state.get("demo_modu", False):
+        try:
+            from src.demo_ortami import _yerel_demo_ayar_oku_ve_dogrula
+            _imza_ok, _, _ayar_veri = _yerel_demo_ayar_oku_ve_dogrula()
+            if _imza_ok and _ayar_veri.get("il_ilce"):
+                _secilen_kurum_il = str(_ayar_veri["il_ilce"]).strip()
+        except Exception:
+            pass
 
     # Eğer oturumda kurum adı/ili yoksa ama farklı bir kurum_id ile girildiyse lisans/demo kaydından çek
     if (not _secilen_kurum_ad or not _secilen_kurum_il) and _aktif_k_id and _aktif_k_id.lower() != "aziziye-asevi":

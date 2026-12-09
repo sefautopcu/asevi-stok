@@ -387,16 +387,136 @@ def _toplu_pyd_derle(py_dosya_yollari: List[str], cikti_klasoru: str) -> Dict[st
     return sonuc_haritasi
 
 
+def _python_surum_kontrol_bat_icerigi(beklenen_surum: str) -> str:
+    """Hedef bilgisayarda uyumlu/güncel Python sürümünü kontrol eden ve yoksa kurulumu tetikleyen .bat içeriği."""
+    return (
+        "@echo off\r\n"
+        "chcp 65001 >nul\r\n"
+        'cd /d "%~dp0"\r\n'
+        f'set "BEKLENEN_PY={beklenen_surum}"\r\n'
+        'set "PYTHON_EXE="\r\n\r\n'
+        'if exist "%~dp0python_embed\\python.exe" (\r\n'
+        '    "%~dp0python_embed\\python.exe" -c "import sys; sys.exit(0 if f\'{sys.version_info.major}.{sys.version_info.minor}\' == \'%BEKLENEN_PY%\' else 1)" >nul 2>&1\r\n'
+        '    if not errorlevel 1 set "PYTHON_EXE=%~dp0python_embed\\python.exe"\r\n'
+        ")\r\n\r\n"
+        'if not defined PYTHON_EXE (\r\n'
+        '    where py >nul 2>&1\r\n'
+        "    if not errorlevel 1 (\r\n"
+        '        py -%BEKLENEN_PY% -c "import sys; sys.exit(0)" >nul 2>&1\r\n'
+        '        if not errorlevel 1 set "PYTHON_EXE=py -%BEKLENEN_PY%"\r\n'
+        "    )\r\n"
+        ")\r\n\r\n"
+        'if not defined PYTHON_EXE (\r\n'
+        '    where python >nul 2>&1\r\n'
+        "    if not errorlevel 1 (\r\n"
+        '        python -c "import sys; sys.exit(0 if f\'{sys.version_info.major}.{sys.version_info.minor}\' == \'%BEKLENEN_PY%\' else 1)" >nul 2>&1\r\n'
+        '        if not errorlevel 1 set "PYTHON_EXE=python"\r\n'
+        "    )\r\n"
+        ")\r\n\r\n"
+        'if not defined PYTHON_EXE (\r\n'
+        "    where winget >nul 2>&1\r\n"
+        "    if not errorlevel 1 (\r\n"
+        '        winget install --id Python.Python.%BEKLENEN_PY% --exact --silent --accept-package-agreements --accept-source-agreements >nul 2>&1\r\n'
+        "    )\r\n"
+        '    if exist "%LocalAppData%\\Programs\\Python\\Python311\\python.exe" (\r\n'
+        '        "%LocalAppData%\\Programs\\Python\\Python311\\python.exe" -c "import sys; sys.exit(0 if f\'{sys.version_info.major}.{sys.version_info.minor}\' == \'%BEKLENEN_PY%\' else 1)" >nul 2>&1\r\n'
+        '        if not errorlevel 1 set "PYTHON_EXE=%LocalAppData%\\Programs\\Python\\Python311\\python.exe"\r\n'
+        "    )\r\n"
+        ")\r\n\r\n"
+        'if not defined PYTHON_EXE (\r\n'
+        '    start "" "https://www.python.org/downloads/"\r\n'
+        "    exit /b 1\r\n"
+        ")\r\n"
+        "exit /b 0\r\n"
+    )
+
+
+def _ortak_kurulum_ve_baslat_hazirla(
+    ana_klasor: str,
+    port: int,
+    baslatici_onek: str,
+    beklenen_surum: str,
+    guncel_python_sarti: bool = True,
+    gomulu_python_tercih: bool = True,
+) -> tuple[str, str, str, str, str]:
+    """Demo, Satış ve Admin paketleri için ortak kurulum, engel kaldırma ve başlatıcı dosyalarını üretir."""
+    bat_adi = f"{baslatici_onek}_ArkaPlan.bat"
+    vbs_adi = f"{baslatici_onek}_Baslat.vbs"
+    py_kontrol_adi = "PYTHON_SURUM_KONTROL.bat"
+
+    unblock_satiri = (
+        'powershell -NoProfile -ExecutionPolicy Bypass -Command '
+        '"Get-ChildItem -Path \'%~dp0\' -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue" >nul 2>&1\r\n'
+    )
+
+    if gomulu_python_tercih:
+        py_calistir_satiri = (
+            'if exist "%~dp0python_embed\\pythonw.exe" (\r\n'
+            f'    start "" /B "%~dp0python_embed\\pythonw.exe" -m streamlit run app.py --server.headless true --server.port {port} --browser.gatherUsageStats false\r\n'
+            ") else (\r\n"
+            f'    start "" /B pythonw -m streamlit run app.py --server.headless true --server.port {port} --browser.gatherUsageStats false\r\n'
+            ")\r\n"
+        )
+    else:
+        py_calistir_satiri = (
+            f'start "" /B pythonw -m streamlit run app.py --server.headless true --server.port {port} --browser.gatherUsageStats false\r\n'
+        )
+
+    if guncel_python_sarti:
+        surum_kontrol_metni = _python_surum_kontrol_bat_icerigi(beklenen_surum)
+        on_kontrol_satiri = (
+            f'call "%~dp0{py_kontrol_adi}"\r\n'
+            "if %errorlevel% neq 0 exit /b 1\r\n"
+        )
+    else:
+        surum_kontrol_metni = ""
+        on_kontrol_satiri = ""
+
+    kurulum_icerigi = (
+        "@echo off\r\n"
+        "chcp 65001 >nul\r\n"
+        'cd /d "%~dp0"\r\n'
+        + unblock_satiri
+        + on_kontrol_satiri
+        + _kurulum_bat_icerigi(
+            vbs_dosya_adi=vbs_adi,
+            kisayol_adi=baslatici_onek,
+        )
+    )
+
+    bat_icerik = (
+        "@echo off\r\n"
+        'cd /d "%~dp0"\r\n'
+        + unblock_satiri
+        + on_kontrol_satiri
+        + py_calistir_satiri
+        + "timeout /t 4 /nobreak >nul\r\n"
+        + f'start "" "http://localhost:{port}"\r\n'
+    )
+
+    vbs_icerik = (
+        'Set WshShell = CreateObject("WScript.Shell")\r\n'
+        'strPath = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)\r\n'
+        f'WshShell.Run Chr(34) & strPath & "\\{bat_adi}" & Chr(34), 0, False\r\n'
+    )
+
+    return bat_adi, vbs_adi, py_kontrol_adi, surum_kontrol_metni, kurulum_icerigi + "\r\n" + bat_icerik + "\r\n" + vbs_icerik
+
+
 def _derlenmis_paket_zip_uret(
     secrets_toml_metni: str,
     ana_klasor: str = "Satis_Dosyasi",
     port: int = 8501,
     baslatici_onek: str = "sefaasevi",
-    ek_dosyalar: Dict[str, str] | None = None,
+    ek_dosyalar: Dict[str, str | bytes] | None = None,
     pyd_derle: bool = False,
+    guncel_python_sarti: bool = True,
 ) -> bytes:
     """Proje dosyalarından .pyc (veya isteğe bağlı .pyd) korumalı, gömülü Python destekli ZIP arşivi üretir."""
+    import sys
+
     proje_koku = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    beklenen_surum = f"{sys.version_info.major}.{sys.version_info.minor}"
     buf = io.BytesIO()
 
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -427,34 +547,47 @@ def _derlenmis_paket_zip_uret(
         src_koku = os.path.join(proje_koku, "src")
         with tempfile.TemporaryDirectory() as tmp_dir:
             derlenecek_py_listesi: List[str] = []
-            for root, dirs, files in os.walk(src_koku):
-                dirs[:] = [d for d in dirs if d != "__pycache__"]
-                rel_dir = os.path.relpath(root, src_koku)
-                for fn in files:
-                    if not fn.endswith(".py"):
-                        continue
-                    kaynak_py = os.path.join(root, fn)
-                    if fn == "__init__.py":
-                        arc_init = f"{ana_klasor}/src/{fn}" if rel_dir == "." else f"{ana_klasor}/src/{rel_dir}/{fn}"
-                        zf.write(kaynak_py, arc_init)
-                    else:
-                        derlenecek_py_listesi.append(kaynak_py)
+            if os.path.isdir(src_koku):
+                for root, dirs, files in os.walk(src_koku):
+                    dirs[:] = [d for d in dirs if d != "__pycache__"]
+                    rel_dir = os.path.relpath(root, src_koku)
+                    for fn in files:
+                        if not fn.endswith(".py"):
+                            continue
+                        kaynak_py = os.path.join(root, fn)
+                        if fn == "__init__.py":
+                            arc_init = (
+                                f"{ana_klasor}/src/{fn}"
+                                if rel_dir == "."
+                                else f"{ana_klasor}/src/{rel_dir}/{fn}"
+                            )
+                            zf.write(kaynak_py, arc_init)
+                        else:
+                            derlenecek_py_listesi.append(kaynak_py)
 
-            pyd_haritasi = _toplu_pyd_derle(derlenecek_py_listesi, tmp_dir) if pyd_derle else {}
+            pyd_haritasi: Dict[str, str] = {}
+            if pyd_derle and derlenecek_py_listesi:
+                try:
+                    ham_pyd = _toplu_pyd_derle(derlenecek_py_listesi, tmp_dir)
+                    if isinstance(ham_pyd, dict):
+                        pyd_haritasi = ham_pyd
+                except Exception:
+                    pyd_haritasi = {}
 
             for kaynak_py in derlenecek_py_listesi:
                 rel_dir = os.path.relpath(os.path.dirname(kaynak_py), src_koku)
                 fn = os.path.basename(kaynak_py)
                 mod_kok = fn[:-3]
 
-                if mod_kok in pyd_haritasi and os.path.isfile(pyd_haritasi[mod_kok]):
-                    pyd_adi = os.path.basename(pyd_haritasi[mod_kok])
+                pyd_aday = pyd_haritasi.get(mod_kok)
+                if pyd_aday and os.path.isfile(pyd_aday):
+                    pyd_adi = os.path.basename(pyd_aday)
                     arc_pyd = (
                         f"{ana_klasor}/src/{pyd_adi}"
                         if rel_dir == "."
                         else f"{ana_klasor}/src/{rel_dir}/{pyd_adi}"
                     )
-                    zf.write(pyd_haritasi[mod_kok], arc_pyd)
+                    zf.write(pyd_aday, arc_pyd)
                     continue
 
                 pyc_adi = mod_kok + ".pyc"
@@ -477,36 +610,67 @@ def _derlenmis_paket_zip_uret(
 
         bat_adi = f"{baslatici_onek}_ArkaPlan.bat"
         vbs_adi = f"{baslatici_onek}_Baslat.vbs"
-        bat_icerik = (
-            "@echo off\r\n"
-            'cd /d "%~dp0"\r\n'
+        py_kontrol_adi = "PYTHON_SURUM_KONTROL.bat"
+        unblock_satiri = (
+            'powershell -NoProfile -ExecutionPolicy Bypass -Command '
+            '"Get-ChildItem -Path \'%~dp0\' -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue" >nul 2>&1\r\n'
+        )
+
+        if guncel_python_sarti:
+            zf.writestr(
+                f"{ana_klasor}/{py_kontrol_adi}",
+                _python_surum_kontrol_bat_icerigi(beklenen_surum).encode("utf-8"),
+            )
+            on_kontrol_satiri = (
+                f'call "%~dp0{py_kontrol_adi}"\r\n'
+                "if %errorlevel% neq 0 exit /b 1\r\n"
+            )
+        else:
+            on_kontrol_satiri = ""
+
+        py_cagri_satiri = (
             'if exist "%~dp0python_embed\\pythonw.exe" (\r\n'
             f'    start "" /B "%~dp0python_embed\\pythonw.exe" -m streamlit run app.py --server.headless true --server.port {port} --browser.gatherUsageStats false\r\n'
             ") else (\r\n"
             f'    start "" /B pythonw -m streamlit run app.py --server.headless true --server.port {port} --browser.gatherUsageStats false\r\n'
             ")\r\n"
-            "timeout /t 3 /nobreak >nul\r\n"
-            f'start "" "http://localhost:{port}"\r\n'
+        )
+        kurulum_icerigi = (
+            "@echo off\r\n"
+            "chcp 65001 >nul\r\n"
+            'cd /d "%~dp0"\r\n'
+            + unblock_satiri
+            + on_kontrol_satiri
+            + _kurulum_bat_icerigi(
+                vbs_dosya_adi=vbs_adi,
+                kisayol_adi=baslatici_onek,
+            )
+        )
+        bat_icerik = (
+            "@echo off\r\n"
+            'cd /d "%~dp0"\r\n'
+            + unblock_satiri
+            + on_kontrol_satiri
+            + py_cagri_satiri
+            + "timeout /t 4 /nobreak >nul\r\n"
+            + f'start "" "http://localhost:{port}"\r\n'
         )
         vbs_icerik = (
             'Set WshShell = CreateObject("WScript.Shell")\r\n'
             'strPath = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)\r\n'
             f'WshShell.Run Chr(34) & strPath & "\\{bat_adi}" & Chr(34), 0, False\r\n'
         )
-        zf.writestr(
-            f"{ana_klasor}/Kurulum.bat",
-            _kurulum_bat_icerigi(
-                vbs_dosya_adi=vbs_adi,
-                kisayol_adi=baslatici_onek,
-            ).encode("utf-8"),
-        )
+        zf.writestr(f"{ana_klasor}/Kurulum.bat", kurulum_icerigi.encode("utf-8"))
         zf.writestr(f"{ana_klasor}/{bat_adi}", bat_icerik.encode("ascii"))
         zf.writestr(f"{ana_klasor}/{vbs_adi}", vbs_icerik.encode("ascii"))
         zf.writestr(f"{ana_klasor}/data/.gitkeep", b"")
 
         if ek_dosyalar:
             for d_adi, d_icerik in ek_dosyalar.items():
-                zf.writestr(f"{ana_klasor}/{d_adi}", d_icerik.encode("utf-8"))
+                if isinstance(d_icerik, bytes):
+                    zf.writestr(f"{ana_klasor}/{d_adi}", d_icerik)
+                else:
+                    zf.writestr(f"{ana_klasor}/{d_adi}", str(d_icerik).encode("utf-8"))
 
     return buf.getvalue()
 
@@ -520,7 +684,7 @@ def _satis_paketi_zip_uret(
     pyd_derle: bool = False,
 ) -> bytes:
     """Müşteri Satış Dosyası ZIP arşivi ve içine gömülü offline_lisans.lic üretir."""
-    ek_dosyalar: Dict[str, str] = {}
+    ek_dosyalar: Dict[str, str | bytes] = {}
     if kurum_id and bitis_tarihi:
         from src.offline_lisans import satis_paketi_lisans_dosyasi_hazirla
 
@@ -539,7 +703,25 @@ def _satis_paketi_zip_uret(
         baslatici_onek="sefaasevi",
         ek_dosyalar=ek_dosyalar or None,
         pyd_derle=pyd_derle,
+        guncel_python_sarti=True,
     )
+
+
+def _demo_ayar_imzasi_hesapla(veri_sozluk: Dict[str, Any]) -> str:
+    """demo_ayar.json içeriğinin değiştirilip değiştirilmediğini denetlemek için HMAC-SHA256 imza üretir."""
+    import json
+
+    gizli = str(
+        st.secrets.get("LISANS_IMZA_ANAHTARI", VARSAYILAN_IMZA_ANAHTARI)
+        or VARSAYILAN_IMZA_ANAHTARI
+    ).strip()
+    imzasiz = {k: v for k, v in veri_sozluk.items() if k != "imza"}
+    kanonik = json.dumps(imzasiz, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hmac.new(
+        gizli.encode("utf-8"),
+        kanonik.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest().upper()
 
 
 def _demo_paketi_zip_uret(
@@ -548,33 +730,97 @@ def _demo_paketi_zip_uret(
     kurum_kodu: str,
     gecerlilik_gun: int,
     demo_kodu: str = "",
+    kurum_il: str = "ERZURUM / AZİZİYE",
+    pyd_derle: bool = False,
 ) -> bytes:
-    """Süreli Demo Paketi (Demo_Dosyasi) ZIP arşivi üretir."""
+    """Süreli Demo Paketi (Demo_Dosyasi) ZIP arşivi ve imzalı demo doğrulama dosyalarını üretir."""
+    import json
+
+    gun_sayisi = max(1, int(gecerlilik_gun))
+    temiz_il = str(kurum_il or "ERZURUM / AZİZİYE").strip().upper()
+    bitis_tarihi_str = (
+        datetime.date.today() + datetime.timedelta(days=gun_sayisi)
+    ).strftime("%Y-%m-%d")
+
     bilgi_notu = (
         f"sefaasevi — DEMO KURULUM BİLGİLERİ\n"
         f"=====================================\n"
         f"Kurum Adı      : {kurum_adi}\n"
         f"Kurum Kodu     : {kurum_kodu}\n"
-        f"Geçerlilik     : {gecerlilik_gun} Gün\n"
+        f"İl / İlçe      : {temiz_il}\n"
+        f"Geçerlilik     : {gun_sayisi} Gün (Bitiş: {bitis_tarihi_str})\n"
         f"Demo Kodu      : {demo_kodu or 'Giriş ekranında Demo Kodu ile Giriş butonunu kullanın'}\n"
         f"Adres          : http://localhost:8503\n\n"
         f"KURULUM ADIMLARI:\n"
-        f"1. İlk kurulumda 'Kurulum.bat' dosyasına çift tıklayın.\n"
+        f"1. İlk kurulumda 'Kurulum.bat' dosyasına çift tıklayın (gerekirse uyumlu Python sürümü kontrol edilir/kurulur).\n"
         f"2. Kurulum bitince 'sefaasevi_Demo_Baslat.vbs' dosyasına çift tıklayın.\n"
         f"3. Açılan giriş ekranında 'Demo Kodu ile Giriş' veya Kurum Kodu ({kurum_kodu}) ile giriş yapın.\n"
     )
+
+    ek_dosyalar: Dict[str, str | bytes] = {
+        "DEMO_GIRISI_OKU.txt": bilgi_notu,
+    }
+
+    if kurum_kodu:
+        try:
+            from src.offline_lisans import satis_paketi_lisans_dosyasi_hazirla
+
+            lic_yol, lic_kod = satis_paketi_lisans_dosyasi_hazirla(
+                kurum_id=kurum_kodu,
+                bitis_tarihi=bitis_tarihi_str,
+                max_kullanici=10,
+                paket_adi="Kurumsal",
+            )
+            ek_dosyalar[lic_yol] = lic_kod
+        except Exception:
+            pass
+
+    temiz_demo_kodu = str(demo_kodu or "").strip().upper()
+    bugun_str = datetime.date.today().strftime("%Y-%m-%d")
+    tek_musteri_kodlari: Dict[str, Any] = {}
+    if temiz_demo_kodu:
+        tek_musteri_kodlari[temiz_demo_kodu] = {
+            "kod": temiz_demo_kodu,
+            "kurum_id": kurum_kodu,
+            "kurum_adi": kurum_adi,
+            "il_ilce": temiz_il,
+            "baslangic": bugun_str,
+            "bitis": bitis_tarihi_str,
+            "gecerlilik_gun": gun_sayisi,
+            "aktif": True,
+        }
+
+    demo_ayar_icerik: Dict[str, Any] = {
+        "demo_modu": True,
+        "kurum_id": kurum_kodu,
+        "kurum_adi": kurum_adi,
+        "il_ilce": temiz_il,
+        "demo_kodu": temiz_demo_kodu,
+        "bitis_tarihi": bitis_tarihi_str,
+        "demo_kodlari": tek_musteri_kodlari,
+    }
+    demo_ayar_icerik["imza"] = _demo_ayar_imzasi_hesapla(demo_ayar_icerik)
+
+    ek_dosyalar["demo_ayar.json"] = json.dumps(
+        demo_ayar_icerik, ensure_ascii=False, indent=2
+    )
+
     return _derlenmis_paket_zip_uret(
         secrets_toml_metni=demo_secrets_metni,
         ana_klasor="Demo_Dosyasi",
         port=8503,
         baslatici_onek="sefaasevi_Demo",
-        ek_dosyalar={"DEMO_GIRISI_OKU.txt": bilgi_notu},
+        ek_dosyalar=ek_dosyalar,
+        pyd_derle=pyd_derle,
+        guncel_python_sarti=True,
     )
-
 
 def _admin_paketi_zip_uret(admin_secrets_metni: str) -> bytes:
     """Süper Admin (aziziye-asevi / admin) için orijinal kaynak kodlu, test klasörlü ve 8502 portlu Admin_Dosyasi ZIP üretir."""
+    import sys
+
     proje_koku = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    beklenen_surum = f"{sys.version_info.major}.{sys.version_info.minor}"
     buf = io.BytesIO()
     ana_klasor = "Admin_Dosyasi"
 
@@ -589,7 +835,6 @@ def _admin_paketi_zip_uret(admin_secrets_metni: str) -> bytes:
             zf.write(cfg_yol, f"{ana_klasor}/.streamlit/config.toml")
         zf.writestr(f"{ana_klasor}/.streamlit/secrets.toml", admin_secrets_metni.encode("utf-8"))
 
-        # Admin klasöründe geliştirmeye ve testlere devam edebilmeniz için src/ ve tests/ korunur
         for alt_klasor in ("src", "tests"):
             klasor_yolu = os.path.join(proje_koku, alt_klasor)
             if not os.path.isdir(klasor_yolu):
@@ -611,11 +856,22 @@ def _admin_paketi_zip_uret(admin_secrets_metni: str) -> bytes:
         baslatici_onek = "sefaasevi_Admin"
         bat_adi = f"{baslatici_onek}_ArkaPlan.bat"
         vbs_adi = f"{baslatici_onek}_Baslat.vbs"
+        py_kontrol_adi = "PYTHON_SURUM_KONTROL.bat"
+        unblock_satiri = (
+            'powershell -NoProfile -ExecutionPolicy Bypass -Command '
+            '"Get-ChildItem -Path \'%~dp0\' -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue" >nul 2>&1\r\n'
+        )
+        on_kontrol_satiri = (
+            f'call "%~dp0{py_kontrol_adi}"\r\n'
+            "if %errorlevel% neq 0 exit /b 1\r\n"
+        )
         bat_icerik = (
             "@echo off\r\n"
             'cd /d "%~dp0"\r\n'
-            'start "" /B pythonw -m streamlit run app.py --server.headless true --server.port 8502 --browser.gatherUsageStats false\r\n'
-            "timeout /t 3 /nobreak >nul\r\n"
+            + unblock_satiri
+            + on_kontrol_satiri
+            + 'start "" /B pythonw -m streamlit run app.py --server.headless true --server.port 8502 --browser.gatherUsageStats false\r\n'
+            "timeout /t 4 /nobreak >nul\r\n"
             'start "" "http://localhost:8502"\r\n'
         )
         vbs_icerik = (
@@ -623,15 +879,23 @@ def _admin_paketi_zip_uret(admin_secrets_metni: str) -> bytes:
             'strPath = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)\r\n'
             f'WshShell.Run Chr(34) & strPath & "\\{bat_adi}" & Chr(34), 0, False\r\n'
         )
-        zf.writestr(
-            f"{ana_klasor}/Kurulum.bat",
-            _kurulum_bat_icerigi(vbs_dosya_adi=vbs_adi, kisayol_adi=baslatici_onek).encode("utf-8"),
+        kurulum_icerigi = (
+            "@echo off\r\n"
+            "chcp 65001 >nul\r\n"
+            'cd /d "%~dp0"\r\n'
+            + unblock_satiri
+            + on_kontrol_satiri
+            + _kurulum_bat_icerigi(vbs_dosya_adi=vbs_adi, kisayol_adi=baslatici_onek)
         )
+        zf.writestr(
+            f"{ana_klasor}/{py_kontrol_adi}",
+            _python_surum_kontrol_bat_icerigi(beklenen_surum).encode("utf-8"),
+        )
+        zf.writestr(f"{ana_klasor}/Kurulum.bat", kurulum_icerigi.encode("utf-8"))
         zf.writestr(f"{ana_klasor}/{bat_adi}", bat_icerik.encode("ascii"))
         zf.writestr(f"{ana_klasor}/{vbs_adi}", vbs_icerik.encode("ascii"))
         zf.writestr(f"{ana_klasor}/data/.gitkeep", b"")
     return buf.getvalue()
-
 
 def _tum_kullanicilari_topla() -> List[Dict[str, Any]]:
     """Sistemdeki tüm kurum ve yerel/bulut kullanıcı hesaplarını toplar."""
@@ -1632,7 +1896,8 @@ def super_admin_lisans_paneli_goster() -> None:
                     kurum_adi=d_kurum_adi.strip(),
                     yetkili_eposta=d_eposta.strip(),
                     gecerlilik_gun=int(d_gun),
-                )
+                    il_ilce=d_kurum_il.strip(),
+                )                
                 demo_kurum_ve_lisans_hazirla(
                     kurum_adi=d_kurum_adi.strip(),
                     yetkili_eposta=d_eposta.strip(),
@@ -1653,6 +1918,8 @@ def super_admin_lisans_paneli_goster() -> None:
             aktif_demo_kodu = str(st.session_state.get("hazir_demo_kodu") or "")
             if aktif_demo_kodu:
                 st.info(f"🔑 Aktif Demo Erişim Kodu: `{aktif_demo_kodu}`")
+            else:
+                st.warning("⚠️ ZIP indirmeden önce yukarıdaki **Otomatik Demo Tanımla & ZIP Hazırla** butonuna basarak demo kodu üretin.")
 
             onizleme_demo_secrets = _demo_secrets_toml_olustur(
                 kurum_id=temiz_d_kod,
@@ -1672,14 +1939,16 @@ def super_admin_lisans_paneli_goster() -> None:
                     kurum_kodu=temiz_d_kod,
                     gecerlilik_gun=int(d_gun),
                     demo_kodu=aktif_demo_kodu,
+                    kurum_il=d_kurum_il.strip(),
                 ),
                 file_name=f"Demo_Dosyasi_{temiz_d_kod}.zip",
                 mime="application/zip",
                 type="primary",
                 use_container_width=True,
+                disabled=not bool(aktif_demo_kodu),
                 key="demo_pkt_indir_btn",
             )
-
+            
         with col_admin:
             st.subheader("🛡️ 3. Süper Admin Dosyası (.zip)")
             st.caption(

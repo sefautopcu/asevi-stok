@@ -2005,12 +2005,51 @@ if not st.session_state.oturum_aktif:
                 submit_btn = st.form_submit_button("Giriş Yap", use_container_width=True, type="primary")
 
             if submit_btn:
+                _olasi_demo_kod = (
+                    k_adi_inp.upper()
+                    if k_adi_inp.upper().startswith("DEMO-")
+                    else (kurum_kodu_inp.upper() if kurum_kodu_inp.upper().startswith("DEMO-") else "")
+                )
+                if _olasi_demo_kod:
+                    d_gecerli, d_mesaj, d_kayit = demo_erisim_kodu_dogrula(_olasi_demo_kod)
+                    if d_gecerli:
+                        _demo_kurum_id = _kurum_kodu_normalize(
+                            d_kayit.get("kurum_id") or "demo-kurum"
+                        )
+                        _kurum_veri_state_anahtarlarini_temizle()
+                        st.session_state.oturum_aktif = True
+                        st.session_state.aktif_kullanici = "demo_yonetici"
+                        st.session_state.aktif_kullanici_bilgi = {
+                            "rol": "admin",
+                            "kurum_id": _demo_kurum_id,
+                        }
+                        st.session_state["demo_modu"] = True
+                        st.session_state["demo_kurum_adi"] = d_kayit.get("kurum_adi", "Demo Kurum")
+                        st.session_state["aktif_kurum_id"] = _demo_kurum_id
+                        st.session_state["aktif_kurum_adi"] = str(d_kayit.get("kurum_adi") or "Demo Kurum").strip()
+                        st.session_state["aktif_kurum_il"] = str(d_kayit.get("il_ilce") or "ERZURUM / AZİZİYE").strip().upper()
+                        st.session_state["aktif_kurum_kodu"] = _demo_kurum_id
+                        st.session_state["secili_kurum_kodu"] = _demo_kurum_id
+                        st.session_state["_oturum_kurum_id"] = _demo_kurum_id
+                        st.session_state["kullanici_meta"] = {
+                            "kurum_id": _demo_kurum_id,
+                            "rol": "admin",
+                        }
+                        st.session_state.oturum_token = "demo-oturum-token"
+                        st.session_state.oturum_bitis = time.time() + 7200
+                        st.session_state["son_etkinlik"] = time.time()
+                        demo_oturumunu_yukle(st.session_state, sifirla=True)
+                        st.rerun()
+                    else:
+                        st.error(d_mesaj)
+                        st.stop()
+
                 hedef_kurum_kodu = _kurum_kodu_normalize(kurum_kodu_inp)
                 if not k_adi_inp or not sifre_inp:
                     st.error("Lütfen kullanıcı adı ve şifre giriniz.")
                 elif k_adi_inp == "misafir":
-                    st.error("Kullanıcı adı veya şifre hatalı!")                  
-                else:
+                    st.error("Kullanıcı adı veya şifre hatalı!")
+                else:                    
                     from src.lisans_db import kurum_aktif_lisans_getir
                     from src.lisans_yonetimi import lisans_durumu_degerlendir
 
@@ -2211,6 +2250,13 @@ if not st.session_state.oturum_aktif:
 # =========================================================================
 # KURUM KİMLİĞİ, ROL VE ÜST BAR
 # =========================================================================
+from src.demo_ortami import _yerel_demo_ayar_oku_ve_dogrula
+_demo_imza_ok, _demo_imza_hata, _demo_ayar_verisi = _yerel_demo_ayar_oku_ve_dogrula()
+if not _demo_imza_ok:
+    st.error(_demo_imza_hata)
+    st.info("Demo yapılandırma dosyasına müdahale edildiği için sistem güvenlik kilidine alındı.")
+    st.stop()
+
 _yetki_durumu = _yetki_bayraklarini_hesapla()
 yonetici_modu = _yetki_durumu["yonetici_modu"]
 saas_super_admin_modu = _yetki_durumu["saas_super_admin"]
@@ -2233,6 +2279,18 @@ else:
         _aktif_kurum_kaydi.get("kurum_adi")
         or ("AZİZİYE AŞEVİ" if _aktif_kurum_kodu_str == "aziziye-asevi" else _aktif_kurum_kodu_str.upper())
     )
+
+if st.session_state.get("demo_modu", False):
+    _demo_il = str(
+        st.session_state.get("aktif_kurum_il")
+        or _demo_ayar_verisi.get("il_ilce")
+        or secret_deger("KURUM_IL", "")
+    ).strip().upper()
+    if _demo_il:
+        st.session_state["aktif_kurum_il"] = _demo_il
+        _aktif_kurum_kaydi["kurum_il"] = _demo_il
+        _aktif_kurum_kaydi["il_ilce"] = _demo_il
+
 _gorunen_alt_baslik = str(
     _aktif_kurum_kaydi.get("alt_baslik") or "Stok, Depo & Mutfak Yönetim Sistemi"
 )
@@ -2444,13 +2502,21 @@ if not _secrets_lisans_ok and not saas_super_admin_modu:
     st.info("Yeni lisans anahtarı veya süre uzatımı için sistem sağlayıcınızla iletişime geçin.")
     st.stop()
 
+_demo_oturum_aktif = bool(st.session_state.get("demo_modu", False))
 _kurum_lisans = aktif_kurum_lisans_durumu_getir()
-if not _kurum_lisans.get("aktif") and not saas_super_admin_modu:
+if _demo_oturum_aktif and not _kurum_lisans.get("aktif"):
+    _kurum_lisans = {
+        "aktif": True,
+        "paket_tipi": "Kurumsal",
+        "moduller": ["all"],
+        "uyari_seviyesi": "normal",
+        "mesaj": "Canlı Demo Lisansı Aktif",
+    }
+if not _kurum_lisans.get("aktif") and not saas_super_admin_modu and not _demo_oturum_aktif:
     lisans_kilidi_ekrani_goster(_kurum_lisans)
     st.stop()
 if _kurum_lisans.get("aktif") and _kurum_lisans.get("uyari_seviyesi") == "uyari":
     st.warning(f"⏳ {_kurum_lisans.get('mesaj')}")
-
 if st.session_state.get("demo_modu", False):
     _dm_sol, _dm_sag = st.columns([4.8, 1.4])
     with _dm_sol:

@@ -317,33 +317,94 @@ def demo_kodu_uret() -> str:
     return f"DEMO-{secrets.token_hex(3).upper()}"
 
 
+def _yerel_demo_ayar_oku_ve_dogrula() -> Tuple[bool, str, Dict[str, Any]]:
+    """
+    Demo ZIP paketi içindeki demo_ayar.json dosyasını okur ve HMAC-SHA256 imzasını doğrular.
+    Dosyada tarih, kurum veya herhangi bir alan değiştirilmişse müdahale hatası döndürür.
+    """
+    import hashlib
+    import hmac
+    import json
+    import os
+    from src.lisans_yonetimi import VARSAYILAN_IMZA_ANAHTARI
+
+    proje_koku = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    ayar_yolu = os.path.join(proje_koku, "demo_ayar.json")
+    if not os.path.isfile(ayar_yolu):
+        return True, "", {}
+
+    try:
+        with open(ayar_yolu, "r", encoding="utf-8") as f:
+            veri = json.load(f)
+        if not isinstance(veri, dict):
+            return False, "🔒 Güvenlik İhlali: demo_ayar.json dosya yapısı bozulmuş!", {}
+
+        gelen_imza = str(veri.get("imza") or "").strip().upper()
+        if not gelen_imza:
+            return False, "🔒 Güvenlik İhlali: demo_ayar.json güvenlik imzası eksik veya silinmiş!", {}
+
+        gizli = VARSAYILAN_IMZA_ANAHTARI
+        try:
+            import streamlit as st
+            gizli = str(
+                st.secrets.get("LISANS_IMZA_ANAHTARI", VARSAYILAN_IMZA_ANAHTARI)
+                or VARSAYILAN_IMZA_ANAHTARI
+            ).strip()
+        except Exception:
+            pass
+
+        imzasiz = {k: v for k, v in veri.items() if k != "imza"}
+        kanonik = json.dumps(imzasiz, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        beklenen_imza = hmac.new(
+            gizli.encode("utf-8"),
+            kanonik.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest().upper()
+
+        if not hmac.compare_digest(gelen_imza, beklenen_imza):
+            return (
+                False,
+                "🔒 Güvenlik İhlali: demo_ayar.json dosyasına yetkisiz müdahale (tarih/içerik değişikliği) tespit edildi!",
+                {},
+            )
+        return True, "", veri
+    except Exception:
+        return False, "🔒 Güvenlik İhlali: demo_ayar.json dosyası okunamadı veya bozulmuş!", {}
+
+
 def demo_talepleri_ve_kodlari_getir() -> Dict[str, Any]:
-    """Supabase üzerinde kayıtlı demo taleplerini ve aktif demo erişim kodlarını getirir."""
-    varsayilan = {"talepler": [], "kodlar": []}
+    """Supabase üzerindeki demo kayıtlarını, yoksa imzası doğrulanmış demo_ayar.json kodlarını getirir."""
+    varsayilan: Dict[str, Any] = {"talepler": [], "kodlar": []}
     try:
         from src.lisans_db import _supabase_bilgileri_al
         import requests
 
         url, basliklar = _supabase_bilgileri_al()
-        if not url:
-            return varsayilan
-        resp = requests.get(
-            f"{url}/rest/v1/asevi_veritabani?id=eq.saas_demo_yonetimi&select=veri",
-            headers=basliklar,
-            timeout=10,
-        )
-        if resp.status_code == 200:
-            satirlar = resp.json()
-            if isinstance(satirlar, list) and satirlar and isinstance(satirlar[0].get("veri"), dict):
-                veri = satirlar[0]["veri"]
-                return {
-                    "talepler": list(veri.get("talepler") or []),
-                    "kodlar": list(veri.get("kodlar") or []),
-                }
+        if url:
+            resp = requests.get(
+                f"{url}/rest/v1/asevi_veritabani?id=eq.saas_demo_yonetimi&select=veri",
+                headers=basliklar,
+                timeout=10,
+            )
+            if resp.status_code == 200:
+                satirlar = resp.json()
+                if isinstance(satirlar, list) and satirlar and isinstance(satirlar[0].get("veri"), dict):
+                    veri = satirlar[0]["veri"]
+                    return {
+                        "talepler": list(veri.get("talepler") or []),
+                        "kodlar": list(veri.get("kodlar") or []),
+                    }
     except Exception:
         pass
-    return varsayilan
 
+    imza_ok, _hata, ayar_veri = _yerel_demo_ayar_oku_ve_dogrula()
+    if imza_ok and ayar_veri:
+        kod_sozluk = ayar_veri.get("demo_kodlari") or {}
+        if isinstance(kod_sozluk, dict):
+            varsayilan["kodlar"] = [dict(v) for v in kod_sozluk.values() if isinstance(v, dict)]
+        elif isinstance(kod_sozluk, list):
+            varsayilan["kodlar"] = [dict(v) for v in kod_sozluk if isinstance(v, dict)]
+    return varsayilan
 
 def demo_talepleri_ve_kodlari_kaydet(veri: Dict[str, Any]) -> Tuple[bool, str]:
     """Güncel demo talepleri ve kod listesini Supabase'e kaydeder."""
@@ -603,6 +664,10 @@ def demo_erisim_kodu_dogrula(girilen_kod: str) -> Tuple[bool, str, Dict[str, Any
     if not temiz_kod:
         return False, "Lütfen size iletilen demo erişim kodunu girin.", {}
 
+    imza_ok, imza_hata, ayar_veri = _yerel_demo_ayar_oku_ve_dogrula()
+    if not imza_ok:
+        return False, imza_hata, {}
+
     mevcut = demo_talepleri_ve_kodlari_getir()
     bugun = datetime.date.today()
 
@@ -610,15 +675,17 @@ def demo_erisim_kodu_dogrula(girilen_kod: str) -> Tuple[bool, str, Dict[str, Any
         if str(kayit.get("kod") or "").strip().upper() == temiz_kod:
             if not kayit.get("aktif", True):
                 return False, "Bu demo erişim kodu yönetici tarafından pasife alınmış.", {}
+            ham_bitis = str(kayit.get("bitis") or kayit.get("bitis_tarihi") or "")[:10]
             try:
-                bitis_dt = datetime.datetime.strptime(str(kayit.get("bitis"))[:10], "%Y-%m-%d").date()
+                bitis_dt = datetime.datetime.strptime(ham_bitis, "%Y-%m-%d").date()
             except Exception:
                 bitis_dt = bugun - datetime.timedelta(days=1)
-
             if bugun > bitis_dt:
                 return False, f"Bu demo kodunun süresi ({bitis_dt.strftime('%Y-%m-%d')}) dolmuştur.", {}
 
             zengin_kayit = dict(kayit)
+            if not zengin_kayit.get("il_ilce") and ayar_veri.get("il_ilce"):
+                zengin_kayit["il_ilce"] = str(ayar_veri.get("il_ilce")).strip().upper()
             try:
                 from src.lisans_db import demo_kurum_ve_lisans_hazirla
 
@@ -635,5 +702,37 @@ def demo_erisim_kodu_dogrula(girilen_kod: str) -> Tuple[bool, str, Dict[str, Any
 
             kalan = (bitis_dt - bugun).days
             return True, f"Hoş geldiniz ({kayit.get('kurum_adi')}) · Kalan demo süresi: {kalan} gün", zengin_kayit
+
+    # Yerel / paketlenmiş secrets.toml fallback kontrolü
+    try:
+        import streamlit as st
+
+        sabit_demo_kodu = str(st.secrets.get("DEMO_ERISIM_KODU") or "").strip().upper()
+        if sabit_demo_kodu and temiz_kod == sabit_demo_kodu:
+            bitis_str = str(st.secrets.get("KURUM_LISANS_BITIS") or "").strip()[:10]
+            try:
+                bitis_dt = datetime.datetime.strptime(bitis_str, "%Y-%m-%d").date()
+            except Exception:
+                bitis_dt = bugun + datetime.timedelta(days=3)
+
+            if bugun > bitis_dt:
+                return False, f"Bu demo kodunun süresi ({bitis_dt.strftime('%Y-%m-%d')}) dolmuştur.", {}
+
+            kurum_adi = str(st.secrets.get("KURUM_ADI") or "Demo Kurum").strip()
+            kurum_id = str(st.secrets.get("KURUM_ID") or "demo-asevi").strip()
+            kurum_il = str(
+                ayar_veri.get("il_ilce") or st.secrets.get("KURUM_IL") or "ERZURUM / AZİZİYE"
+            ).strip().upper()
+            kalan = (bitis_dt - bugun).days
+            return True, f"Hoş geldiniz ({kurum_adi}) · Kalan demo süresi: {kalan} gün", {
+                "kod": temiz_kod,
+                "kurum_adi": kurum_adi,
+                "kurum_id": kurum_id,
+                "il_ilce": kurum_il,
+                "bitis": bitis_dt.strftime("%Y-%m-%d"),
+                "aktif": True,
+            }
+    except Exception:
+        pass
 
     return False, "Geçersiz veya tanımlanmamış demo erişim kodu.", {}
