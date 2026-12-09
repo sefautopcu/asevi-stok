@@ -302,12 +302,45 @@ def demo_ornek_verileri_olustur(referans_tarih: Optional[datetime.date] = None) 
     }
 
 
-def demo_oturumunu_yukle(session_state: Any, sifirla: bool = False) -> None:
-    """Session state üzerine örnek demo verilerini yükler (Supabase'e yazmadan)."""
+_DEMO_KAYIT_ANAHTARLARI = {
+    "depolar": "depolar_listesi",
+    "girisler": "girisler",
+    "kritik_seviyeler": "kritik_seviyeler",
+    "yemek_uretim_arsivi": "yemek_uretim_arsivi",
+    "arac_seferleri": "arac_seferleri",
+    "rota_teslimat": "rota_teslimat",
+    "personeller": "personeller",
+    "tedarikciler": "tedarikciler",
+    "sabah_brifingi_uyarilari": "sabah_brifingi_uyarilari",
+    "kullanim_loglari": "kullanim_loglari",
+    "silinen_urun_loglari": "silinen_urun_loglari",
+    "ihtiyac_sahipleri": "ihtiyac_sahipleri",
+    "dagitim_loglari": "dagitim_loglari",
+    "personel_izinleri": "personel_izinleri",
+    "demirbaslar": "demirbaslar_listesi",
+    "haftalik_menu": "haftalik_menu",
+    "denetim_izi": "denetim_izi",
+}
+
+
+def demo_oturumunu_yukle(
+    session_state: Any,
+    sifirla: bool = False,
+    veri_oku_fn=None,
+    veri_kaydet_fn=None,
+) -> None:
+    """Örnek veriyi yükler; sağlanan erişim işlevleriyle yerel kayıtları korur."""
     if session_state.get("_demo_verileri_yuklendi") and not sifirla:
         return
     paket = demo_ornek_verileri_olustur()
     for anahtar, deger in paket.items():
+        kayit_anahtari = _DEMO_KAYIT_ANAHTARLARI.get(anahtar)
+        if kayit_anahtari and callable(veri_oku_fn):
+            kayitli_veri = veri_oku_fn(kayit_anahtari, None)
+            if kayitli_veri is not None:
+                deger = kayitli_veri
+            elif callable(veri_kaydet_fn):
+                veri_kaydet_fn(kayit_anahtari, deger, zorla=True)
         session_state[anahtar] = deger
     session_state["_demo_verileri_yuklendi"] = True
 

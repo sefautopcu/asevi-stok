@@ -111,13 +111,19 @@ def _supabase_baglamini_al():
         _runtime_kaydet = None
 
     def _guvenli_kaydet(kayit_id, veri_objesi, zorla=False):
-        if st.session_state.get("demo_modu", False):
-            return False
         if callable(_runtime_kaydet):
             try:
                 return _kayit_sonucu_dogrula(_runtime_kaydet(kayit_id, veri_objesi, zorla=zorla))
             except Exception:
                 return False
+        if st.session_state.get("demo_modu", False):
+            from src.yerel_db import yerel_upsert_kayit
+
+            ok, _ = yerel_upsert_kayit(
+                _izole_kayit_anahtari_veri(kayit_id),
+                veri_objesi,
+            )
+            return ok
         if not SUPABASE_URL or not SUPABASE_KEY:
             return False
         try:
@@ -135,6 +141,11 @@ def _supabase_baglamini_al():
             return False
 
     def _guvenli_oku(kayit_id, varsayilan_deger, kritik=False):
+        if st.session_state.get("demo_modu", False):
+            from src.yerel_db import yerel_ham_oku
+
+            durum, veri = yerel_ham_oku(_izole_kayit_anahtari_veri(kayit_id))
+            return veri if durum == "ok" else varsayilan_deger
         if not SUPABASE_URL or not SUPABASE_KEY:
             return varsayilan_deger
         durum, veri = _supabase_ham_oku(_izole_kayit_anahtari_veri(kayit_id))
@@ -164,7 +175,8 @@ def _izole_kayit_anahtari_veri(kayit_id: str) -> str:
 
 def _kurum_izole_kaydet(kayit_id: str, veri, zorla: bool = False) -> bool:
     if st.session_state.get("demo_modu", False):
-        return False
+        _, _, _, _, _, kaydet = _supabase_baglamini_al()
+        return _kayit_sonucu_dogrula(kaydet(kayit_id, veri, zorla=True))
     url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
     if not url or not anahtar:
         return False
@@ -199,7 +211,10 @@ def _kurum_izole_kaydet(kayit_id: str, veri, zorla: bool = False) -> bool:
 
 
 def _sql_kurum_uyumlu_mu() -> bool:
-    return _aktif_kurum_kodu_veri() == "aziziye-asevi"
+    return (
+        not st.session_state.get("demo_modu", False)
+        and _aktif_kurum_kodu_veri() == "aziziye-asevi"
+    )
 
 
 def _sql_veya_json_kaydet(kayit_id, veri_objesi, sql_kaydet_fn, zorla_json=False) -> bool:

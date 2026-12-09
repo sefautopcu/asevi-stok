@@ -357,6 +357,13 @@ KAYIT_ESLEME = {
     "personel_izinleri": "personel_izinleri",
     "resmi_tatiller": "resmi_tatiller",
     "yemek_uretim_arsivi": "yemek_uretim_arsivi",
+    "tedarikciler": "tedarikciler",
+    "yemek_receteleri": "yemek_receteleri",
+    "arac_seferleri": "arac_seferleri",
+    "rota_teslimat": "rota_teslimat",
+    "haftalik_menu": "haftalik_menu",
+    "denetim_izi": "denetim_izi",
+    "sabah_brifingi_uyarilari": "sabah_brifingi_uyarilari",
     "depolar_listesi": "depolar",
     "demirbaslar_listesi": "demirbaslar",
     "kritik_seviyeler": "kritik_seviyeler",
@@ -467,8 +474,6 @@ def _cakisma_ve_dur():
 
 
 def supabase_veri_kaydet(kayit_id, veri_objesi, zorla=False):
-    if st.session_state.get("demo_modu", False):
-        return
     from src.yerel_db import yerel_db_aktif_mi, yerel_upsert_kayit
     from src.supabase_db import bulut_erisilebilir_mi, _yerel_aynaya_yaz
 
@@ -525,12 +530,13 @@ def supabase_veri_kaydet(kayit_id, veri_objesi, zorla=False):
 
 def yedek_paketi_olustur():
     from src.yerel_db import yerel_db_aktif_mi, yerel_ham_oku
-    if not yerel_db_aktif_mi() and (not SUPABASE_URL or not SUPABASE_KEY):
+    yerel_zorunlu = bool(st.session_state.get("demo_modu", False)) or yerel_db_aktif_mi()
+    if not yerel_zorunlu and (not SUPABASE_URL or not SUPABASE_KEY):
         return None
     veri = {}
     for anahtar in YEDEK_ANAHTARLARI:
         hedef_anahtar = _izole_kayit_id(anahtar)
-        durum, icerik = yerel_ham_oku(hedef_anahtar) if yerel_db_aktif_mi() else _supabase_ham_oku(hedef_anahtar)
+        durum, icerik = yerel_ham_oku(hedef_anahtar) if yerel_zorunlu else _supabase_ham_oku(hedef_anahtar)
         if durum == "hata":
             return None
         if durum == "ok":
@@ -1612,7 +1618,11 @@ if st.session_state.oturum_aktif:
     if "arayuz_sayfa_ayarlari" not in st.session_state:
         st.session_state.arayuz_sayfa_ayarlari = arayuz_sayfa_ayarlarini_yukle()
     if st.session_state.get("demo_modu", False):
-        demo_oturumunu_yukle(st.session_state)
+        demo_oturumunu_yukle(
+            st.session_state,
+            veri_oku_fn=supabase_veri_oku,
+            veri_kaydet_fn=supabase_veri_kaydet,
+        )
     if "girisler" not in st.session_state:
         st.session_state.girisler = idleri_benzersiz_yap(verileri_yukle(), "FAT-")
     if "kullanim_loglari" not in st.session_state:
@@ -2038,7 +2048,12 @@ if not st.session_state.oturum_aktif:
                         st.session_state.oturum_token = "demo-oturum-token"
                         st.session_state.oturum_bitis = time.time() + 7200
                         st.session_state["son_etkinlik"] = time.time()
-                        demo_oturumunu_yukle(st.session_state, sifirla=True)
+                        demo_oturumunu_yukle(
+                            st.session_state,
+                            sifirla=True,
+                            veri_oku_fn=supabase_veri_oku,
+                            veri_kaydet_fn=supabase_veri_kaydet,
+                        )
                         st.rerun()
                     else:
                         st.error(d_mesaj)
@@ -2196,7 +2211,12 @@ if not st.session_state.oturum_aktif:
                     st.session_state.oturum_token = "demo-oturum-token"
                     st.session_state.oturum_bitis = time.time() + 7200
                     st.session_state["son_etkinlik"] = time.time()
-                    demo_oturumunu_yukle(st.session_state, sifirla=True)
+                    demo_oturumunu_yukle(
+                        st.session_state,
+                        sifirla=True,
+                        veri_oku_fn=supabase_veri_oku,
+                        veri_kaydet_fn=supabase_veri_kaydet,
+                    )
                     st.rerun()
                 else:
                     st.error(d_mesaj)                    
