@@ -266,6 +266,50 @@ def hesapla_kalori_ve_maliyet(
 def _rest_supabase_aktif_mi() -> bool:
     return bool(SUPABASE_URL and SUPABASE_KEY)
 
+def _yerel_sql_aktif_mi() -> bool:
+    try:
+        from src.yerel_db import yerel_db_aktif_mi
+        from src.supabase_db import bulut_erisilebilir_mi
+
+        if yerel_db_aktif_mi():
+            return True
+        if _rest_supabase_aktif_mi() and not bulut_erisilebilir_mi():
+            return True
+    except Exception:
+        pass
+    return not _rest_supabase_aktif_mi()
+
+
+def _demo_yerel_anahtar(st_mod: Any) -> str:
+    kurum = str(st_mod.session_state.get("aktif_kurum_id") or "demo-kurum").strip().lower()
+    return f"demo_receteler_{kurum}"
+
+
+def _demo_bellek_depo_al() -> Optional[List[Dict[str, Any]]]:
+    try:
+        import streamlit as st
+
+        if st.session_state.get("demo_modu", False):
+            anahtar = _demo_yerel_anahtar(st)
+            if not st.session_state.get("_demo_recete_diskten_yuklendi"):
+                try:
+                    from src.yerel_db import yerel_ham_oku
+
+                    durum, veri = yerel_ham_oku(anahtar)
+                    if durum == "ok" and isinstance(veri, list) and veri:
+                        st.session_state["yemek_receteleri"] = veri
+                except Exception:
+                    pass
+                st.session_state["_demo_recete_diskten_yuklendi"] = True
+
+            if "yemek_receteleri" not in st.session_state or not isinstance(
+                st.session_state["yemek_receteleri"], list
+            ):
+                st.session_state["yemek_receteleri"] = []
+            return st.session_state["yemek_receteleri"]
+    except Exception:
+        pass
+    return None
 
 def _recete_kaydini_zenginlestir(ham_kayit: Dict[str, Any]) -> Dict[str, Any]:
     kayit = dict(ham_kayit)
@@ -440,8 +484,11 @@ def yemek_receteleri_sql_oku(
 ) -> List[Dict[str, Any]]:
     """
     Supabase 'yemek_receteleri' tablosundan reçeteleri okur.
-    Test veya çevrimdışı modda bellek_depo üzerinden çalışabilir.
+    Demo veya çevrimdışı yerel SQLite modunda ilgili depodan okuma yapar.
     """
+    if bellek_depo is None and client is None:
+        bellek_depo = _demo_bellek_depo_al()
+
     if bellek_depo is not None:
         kayitlar = [_recete_kaydini_zenginlestir(r) for r in bellek_depo]
     elif client is not None:
@@ -455,6 +502,12 @@ def yemek_receteleri_sql_oku(
             _recete_kaydini_zenginlestir(r)
             for r in (getattr(response, "data", None) or [])
         ]
+    elif _yerel_sql_aktif_mi():
+        from src.yerel_db import yerel_ham_oku
+
+        durum, veri = yerel_ham_oku("yemek_receteleri_sql_depo")
+        liste = veri if durum == "ok" and isinstance(veri, list) else []
+        kayitlar = [_recete_kaydini_zenginlestir(r) for r in liste]
     elif _rest_supabase_aktif_mi():
         kayitlar = _rest_receteleri_oku()
     else:
@@ -464,7 +517,6 @@ def yemek_receteleri_sql_oku(
         kayitlar = [r for r in kayitlar if bool(r.get("aktif", True)) is filtre_aktif]
 
     return kayitlar
-
 
 def yemek_receteleri_sql_kaydet(
     recete: Dict[str, Any],
@@ -507,10 +559,30 @@ def yemek_receteleri_sql_kaydet(
     sunum_notu = str(recete.get("sunum_notu", "")).strip()
     maliyet_kilidi = bool(recete.get("maliyet_kilidi", False))
 
+    if bellek_depo is None and client is None:
+        bellek_depo = _demo_bellek_depo_al()
+
+    yerel_mod = (
+        bellek_depo is None
+        and client is None
+        and _yerel_sql_aktif_mi()
+    )
+    yerel_liste: List[Dict[str, Any]] = []
+    if yerel_mod:
+        from src.yerel_db import yerel_ham_oku
+
+        y_durum, y_veri = yerel_ham_oku("yemek_receteleri_sql_depo")
+        yerel_liste = list(y_veri) if y_durum == "ok" and isinstance(y_veri, list) else []
+
     mevcut_kayit = None
     if bellek_depo is not None:
         mevcut_kayit = next(
             (m for m in bellek_depo if str(m.get("recete_kodu", "")).strip() == recete_kodu),
+            None,
+        )
+    elif yerel_mod:
+        mevcut_kayit = next(
+            (m for m in yerel_liste if str(m.get("recete_kodu", "")).strip() == recete_kodu),
             None,
         )
     elif client is None and _rest_supabase_aktif_mi():
@@ -598,18 +670,49 @@ def yemek_receteleri_sql_kaydet(
     }
 
     if bellek_depo is not None:
+        sonuc_kayit = None
         for idx, mevcut in enumerate(bellek_depo):
             if str(mevcut.get("recete_kodu", "")).strip() == recete_kodu:
-                guncel = {**mevcut, **kayit_payload}
-                bellek_depo[idx] = guncel
-                return guncel
-        yeni_kayit = {
-            "id": len(bellek_depo) + 1,
-            "olusturulma_tarihi": simdi,
-            **kayit_payload,
-        }
-        bellek_depo.append(yeni_kayit)
-        return yeni_kayit
+                sonuc_kayit = {**mevcut, **kayit_payload}
+                bellek_depo[idx] = sonuc_kayit
+                break
+        if sonuc_kayit is None:
+            sonuc_kayit = {
+                "id": len(bellek_depo) + 1,
+                "olusturulma_tarihi": simdi,
+                **kayit_payload,
+            }
+            bellek_depo.append(sonuc_kayit)
+        try:
+            import streamlit as st
+
+            if st.session_state.get("demo_modu", False):
+                from src.yerel_db import yerel_upsert_kayit
+
+                yerel_upsert_kayit(_demo_yerel_anahtar(st), list(bellek_depo))
+        except Exception:
+            pass
+        return sonuc_kayit
+
+    if yerel_mod:
+        from src.yerel_db import yerel_upsert_kayit
+
+        guncellendi = False
+        for idx, mevcut in enumerate(yerel_liste):
+            if str(mevcut.get("recete_kodu", "")).strip() == recete_kodu:
+                yerel_liste[idx] = {**mevcut, **kayit_payload}
+                guncellendi = True
+                break
+        if not guncellendi:
+            yerel_liste.append(
+                {
+                    "id": len(yerel_liste) + 1,
+                    "olusturulma_tarihi": simdi,
+                    **kayit_payload,
+                }
+            )
+        yerel_upsert_kayit("yemek_receteleri_sql_depo", yerel_liste)
+        return kayit_payload
 
     header_row = {
         "recete_kodu": recete_kodu,

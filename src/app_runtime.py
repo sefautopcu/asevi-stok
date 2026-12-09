@@ -411,11 +411,19 @@ def supabase_veri_oku(kayit_id, varsayilan_deger, kritik=True, kurum_id=None):
     from src.yerel_db import yerel_db_aktif_mi, yerel_ham_oku
     from src.supabase_db import bulut_erisilebilir_mi
 
+    if st.session_state.get("demo_modu", False):
+        demo_kurum = _aktif_kurum_kodu()
+        demo_hedef_id = f"demo__{demo_kurum}__{kayit_id}"
+        durum, veri = yerel_ham_oku(demo_hedef_id)
+        if durum == "ok" and veri is not None:
+            return veri
+        return varsayilan_deger
+
     if kurum_id:
         kid = _kurum_kodu_normalize(kurum_id)
         hedef_id = kayit_id if kid == "aziziye-asevi" else f"{kid}__{kayit_id}"
     else:
-        hedef_id = _izole_kayit_id(kayit_id)
+        hedef_id = _izole_kayit_id(kayit_id)      
 
     yerel_zorunlu = yerel_db_aktif_mi()
     bulut_kesik = bool(SUPABASE_URL and SUPABASE_KEY and not yerel_zorunlu and not bulut_erisilebilir_mi())
@@ -467,11 +475,17 @@ def _cakisma_ve_dur():
 
 
 def supabase_veri_kaydet(kayit_id, veri_objesi, zorla=False):
-    if st.session_state.get("demo_modu", False):
-        return
     from src.yerel_db import yerel_db_aktif_mi, yerel_upsert_kayit
     from src.supabase_db import bulut_erisilebilir_mi, _yerel_aynaya_yaz
 
+    if st.session_state.get("demo_modu", False):
+        demo_kurum = _aktif_kurum_kodu()
+        demo_hedef_id = f"demo__{demo_kurum}__{kayit_id}"
+        ok, sonuc = yerel_upsert_kayit(demo_hedef_id, veri_objesi)
+        if not ok:
+            _veritabani_hatasi_dur(f"'{demo_hedef_id}' demo yerel DB'ye kaydedilemedi ({sonuc})")
+        return
+    
     hedef_id = _izole_kayit_id(kayit_id)
     yerel_zorunlu = yerel_db_aktif_mi()
     bulut_kesik = bool(SUPABASE_URL and SUPABASE_KEY and not yerel_zorunlu and not bulut_erisilebilir_mi())
@@ -661,9 +675,9 @@ def oturumu_baslat(kullanici_adi, kurum_id=None):
     if k_adi != "misafir":
         st.session_state.pop("ilk_kurulum_sifreleri", None)
     if cerez_kontrol is not None:
+        st.session_state["_bekleyen_cerez_token"] = token
         cerez_yaz(token)
     st.rerun()
-
 
 def sifre_degistir(kullanici, yeni_sifre, haric_token=None, zorunlu=False):
     kullanicilar = st.session_state.setdefault("kullanicilar", {})
@@ -1474,11 +1488,51 @@ if not st.session_state.oturum_aktif:
 
     aday_token = cerez_oku() if cerez_kontrol is not None else ""
 
-    if not aday_token and cerez_kontrol is not None:
-        if not st.session_state.get("_cerez_beklemesi_yapildi"):
-            st.session_state["_cerez_beklemesi_yapildi"] = True
-            time.sleep(0.5)
-            st.rerun()
+    _cerez_demo_kod = ""
+    if aday_token.startswith("DEMO_OTURUM:"):
+        _cerez_demo_kod = aday_token.split(":", 1)[1].strip().upper()
+        aday_token = ""
+
+    if not aday_token:
+        _qp_demo_kod = str(st.query_params.get("demo", "")).strip().upper() or _cerez_demo_kod        
+        if _qp_demo_kod.startswith("DEMO-"):
+            d_gecerli, _d_mesaj, d_kayit = demo_erisim_kodu_dogrula(_qp_demo_kod)
+            if d_gecerli:
+                _demo_kurum_id = _kurum_kodu_normalize(
+                    d_kayit.get("kurum_id") or "demo-kurum"
+                )
+                st.session_state.oturum_aktif = True
+                st.session_state.aktif_kullanici = "demo_yonetici"
+                st.session_state.aktif_kullanici_bilgi = {
+                    "rol": "admin",
+                    "kurum_id": _demo_kurum_id,
+                }
+                st.session_state["demo_modu"] = True
+                st.session_state["demo_kurum_adi"] = d_kayit.get("kurum_adi", "Demo Kurum")
+                st.session_state["aktif_kurum_id"] = _demo_kurum_id
+                st.session_state["aktif_kurum_adi"] = str(d_kayit.get("kurum_adi") or "Demo Kurum").strip()
+                st.session_state["aktif_kurum_il"] = str(d_kayit.get("il_ilce") or "ERZURUM / AZİZİYE").strip().upper()
+                st.session_state["aktif_kurum_kodu"] = _demo_kurum_id
+                st.session_state["secili_kurum_kodu"] = _demo_kurum_id
+                st.session_state["_oturum_kurum_id"] = _demo_kurum_id
+                st.session_state["kullanici_meta"] = {
+                    "kurum_id": _demo_kurum_id,
+                    "rol": "admin",
+                }
+                st.session_state.oturum_token = "demo-oturum-token"
+                st.session_state.oturum_bitis = time.time() + 7200
+                st.session_state["son_etkinlik"] = time.time()
+                demo_oturumunu_yukle(st.session_state, sifirla=True)
+                try:
+                    from src.yerel_db import yerel_ham_oku
+
+                    _d_durum, _d_receteler = yerel_ham_oku(f"demo_receteler_{_demo_kurum_id}")
+                    if _d_durum == "ok" and isinstance(_d_receteler, list) and _d_receteler:
+                        st.session_state["yemek_receteleri"] = _d_receteler
+                        st.session_state["_demo_recete_diskten_yuklendi"] = True
+                except Exception:
+                    pass
+                
 
     if aday_token:
         kayit = oturum_dogrula(aday_token)
@@ -2038,8 +2092,11 @@ if not st.session_state.oturum_aktif:
                         st.session_state.oturum_token = "demo-oturum-token"
                         st.session_state.oturum_bitis = time.time() + 7200
                         st.session_state["son_etkinlik"] = time.time()
+                        st.query_params["demo"] = _olasi_demo_kod
                         demo_oturumunu_yukle(st.session_state, sifirla=True)
-                        st.rerun()
+                        if cerez_kontrol is not None:
+                            cerez_yaz(f"DEMO_OTURUM:{_olasi_demo_kod}")
+                        st.rerun()                        
                     else:
                         st.error(d_mesaj)
                         st.stop()
@@ -2196,8 +2253,9 @@ if not st.session_state.oturum_aktif:
                     st.session_state.oturum_token = "demo-oturum-token"
                     st.session_state.oturum_bitis = time.time() + 7200
                     st.session_state["son_etkinlik"] = time.time()
+                    st.query_params["demo"] = str(demo_kod_inp or "").strip().upper()
                     demo_oturumunu_yukle(st.session_state, sifirla=True)
-                    st.rerun()
+                    st.rerun()                    
                 else:
                     st.error(d_mesaj)                    
 
@@ -2527,10 +2585,13 @@ if st.session_state.get("demo_modu", False):
     with _dm_sag:
         st.markdown("<div style='margin-top:6px;'></div>", unsafe_allow_html=True)
         if st.button("🔄 Demo Verilerini Sıfırla", key="demo_sifirla_ust_btn", use_container_width=True):
-            demo_oturumunu_yukle(st.session_state, sifirla=True)
-            st.rerun()
+            demo_oturumunu_yukle(st.session_state, sifirla=True, zorla_fabrika_ayari=True)
+            st.rerun()            
 
 def _ana_arayuzu_ciz():
+    _bekleyen_cerez = st.session_state.pop("_bekleyen_cerez_token", "")
+    if _bekleyen_cerez and cerez_kontrol is not None:
+        cerez_yaz(_bekleyen_cerez)
     kurumsal_logo_baslik_goster(st, _gorunen_kurum_adi, _gorunen_alt_baslik)
     _ust_sol_kol, _ust_sag_kol = st.columns([5.6, 1.15], gap="small")
     with _ust_sol_kol:

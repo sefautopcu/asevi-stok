@@ -434,6 +434,11 @@ def gunluk_yemek_uretim_sayfasi(
     st.session_state.setdefault("uretim_bolum_chipleri", {})
     st.session_state.setdefault("ozel_menu_bolumleri", [])
     st.session_state.setdefault("ozel_menu_degerleri", {})
+    if st.session_state.pop("_uretim_form_sifirla", False):
+        st.session_state["sepet"] = []
+        st.session_state["uretim_bolum_chipleri"] = {}
+        st.session_state["uretim_manuel_alerjenler"] = []
+        _uretim_taslagini_kaydet(st)
     _uretim_taslagini_yukle(st)
 
     arsiv_liste = st.session_state.get("yemek_uretim_arsivi", []) or []
@@ -1163,11 +1168,8 @@ def gunluk_yemek_uretim_sayfasi(
                 with sp_h2:
                     if st.session_state.sepet and not salt_okunur_modu:
                         if st.button("🔄 Sıfırla", use_container_width=True, key="btn_sepet_sifirla"):
-                            st.session_state.sepet = []
-                            st.session_state["uretim_bolum_chipleri"] = {}
-                            st.session_state["uretim_manuel_alerjenler"] = []
-                            _uretim_taslagini_kaydet(st)
-                            st.rerun()
+                            st.session_state["_uretim_form_sifirla"] = True
+                            st.rerun()                            
 
                 if st.session_state.sepet:
                     excel_sepet_liste = []
@@ -1500,13 +1502,10 @@ def gunluk_yemek_uretim_sayfasi(
                                 yemek_uretim_arsivini_kaydet(st.session_state.yemek_uretim_arsivi)
                                 verileri_kaydet(st.session_state.girisler)
                                 loglari_kaydet(st.session_state.kullanim_loglari)
-                                st.session_state.sepet = []
-                                st.session_state["uretim_bolum_chipleri"] = {}
-                                st.session_state["uretim_manuel_alerjenler"] = []
-                                _uretim_taslagini_kaydet(st)
+                                st.session_state["_uretim_form_sifirla"] = True
                                 st.success(
                                     f"🎉 Başarılı! {uretim_tarih_str} tarihli üretim arşive kaydedildi."
-                                )
+                                )                                
                                 st.balloons()
                                 time.sleep(1)
                                 st.rerun()

@@ -202,10 +202,11 @@ def _sql_kurum_uyumlu_mu() -> bool:
     return _aktif_kurum_kodu_veri() == "aziziye-asevi"
 
 
-def _sql_veya_json_kaydet(kayit_id, veri_objesi, sql_kaydet_fn, zorla_json=False) -> bool:
-    if not _sql_kurum_uyumlu_mu():
-        return _kurum_izole_kaydet(kayit_id, veri_objesi, zorla=True)
-
+def _sql_veya_json_kaydet(kayit_id, veri_objesi, sql_kaydet_fn):
+    if st.session_state.get("demo_modu", False):
+        from src.app_runtime import supabase_veri_kaydet
+        return supabase_veri_kaydet(kayit_id, veri_objesi, zorla=True)
+    
     url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
     if url and anahtar:
         try:

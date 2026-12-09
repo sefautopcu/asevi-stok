@@ -33,12 +33,23 @@ def bosta_kalma_suresi_sn():
         dk = 30
     return max(5, min(dk, 480)) * 60
 
-
 try:
     import extra_streamlit_components as stx
-    cerez_kontrol = stx.CookieManager(key="aziziye_cerez")
+    cerez_kontrol = True
 except Exception:
+    stx = None
     cerez_kontrol = None
+
+
+def _cerez_yoneticisi_al():
+    if stx is None:
+        return None
+    try:
+        if "_stx_cookie_manager" not in st.session_state:
+            st.session_state["_stx_cookie_manager"] = stx.CookieManager(key="aziziye_cerez")
+        return st.session_state["_stx_cookie_manager"]
+    except Exception:
+        return None
 
 
 def cerez_oku(anahtar=COOKIE_ADI):
@@ -49,35 +60,37 @@ def cerez_oku(anahtar=COOKIE_ADI):
                 return str(deger)
     except Exception:
         pass
-    if cerez_kontrol is None:
+    cm = _cerez_yoneticisi_al()
+    if cm is None:
         return ""
     try:
-        return str(cerez_kontrol.get(anahtar) or "")
+        return str(cm.get(anahtar) or "")
     except Exception:
         return ""
 
 
 def cerez_yaz(deger, anahtar=COOKIE_ADI, max_age=OTURUM_SURESI_SN):
-    if cerez_kontrol is None:
+    cm = _cerez_yoneticisi_al()
+    if cm is None:
         return
     try:
         bitis = datetime.datetime.now() + datetime.timedelta(seconds=max_age)
-        cerez_kontrol.set(anahtar, deger, expires_at=bitis, path="/")
+        cm.set(anahtar, deger, expires_at=bitis, path="/")
     except Exception:
         pass
 
 
 def cerez_sil(anahtar=COOKIE_ADI):
-    if cerez_kontrol is None:
+    cm = _cerez_yoneticisi_al()
+    if cm is None:
         return
     try:
-        cerez_kontrol.remove(anahtar)
+        cm.remove(anahtar)
     except Exception:
         try:
-            cerez_kontrol.delete(anahtar)
+            cm.delete(anahtar)
         except Exception:
             pass
-
 
 def istemci_ip_bilgisi():
     try:

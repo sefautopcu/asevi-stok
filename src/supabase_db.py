@@ -34,6 +34,11 @@ def _yerel_yedek_aktif_mi() -> bool:
     return val in ("1", "true", "evet", "yes", "on")
 
 
+def _demo_yerel_kayit_anahtari(kayit_id: str) -> str:
+    kurum = str(st.session_state.get("aktif_kurum_id") or "demo-kurum").strip().lower()
+    return f"demo__{kurum}__{kayit_id}"
+
+
 def _yerel_aynaya_yaz(kayit_id: str, veri_objesi) -> None:
     if st.session_state.get("demo_modu", False):
         return
@@ -158,7 +163,8 @@ def _supabase_ham_oku_versiyonlu(kayit_id):
 
 def _supabase_cas_yaz(kayit_id, beklenen_versiyon, yeni_veri):
     if st.session_state.get("demo_modu", False):
-        return True, (beklenen_versiyon or 0) + 1
+        yerel_upsert_kayit(_demo_yerel_kayit_anahtari(kayit_id), yeni_veri)
+        return True, (beklenen_versiyon or 0) + 1    
     if yerel_db_aktif_mi() or not bulut_erisilebilir_mi():
         return yerel_cas_yaz(kayit_id, beklenen_versiyon, yeni_veri)
     try:
@@ -200,7 +206,9 @@ def _supabase_cas_yaz(kayit_id, beklenen_versiyon, yeni_veri):
 
 def _yerel_veya_supa_upsert(kayit_id, veri_objesi):
     if st.session_state.get("demo_modu", False):
-        return True, [{"id": kayit_id, "veri": veri_objesi}]
+        demo_anahtar = _demo_yerel_kayit_anahtari(kayit_id)
+        yerel_upsert_kayit(demo_anahtar, veri_objesi)
+        return True, [{"id": demo_anahtar, "veri": veri_objesi}]    
     if yerel_db_aktif_mi() or not bulut_erisilebilir_mi():
         return yerel_upsert_kayit(kayit_id, veri_objesi)
     r = get_http_session().post(

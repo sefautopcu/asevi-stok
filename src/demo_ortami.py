@@ -301,14 +301,33 @@ def demo_ornek_verileri_olustur(referans_tarih: Optional[datetime.date] = None) 
         "denetim_izi": [],
     }
 
-
-def demo_oturumunu_yukle(session_state: Any, sifirla: bool = False) -> None:
-    """Session state üzerine örnek demo verilerini yükler (Supabase'e yazmadan)."""
+def demo_oturumunu_yukle(session_state: Any, sifirla: bool = False, zorla_fabrika_ayari: bool = False) -> None:
+    """
+    Demo verilerini yükler. Müşterinin bilgisayarına kaydedilmiş demo işlemleri varsa
+    F5 sonrasında bunları korur; yoksa örnek verileri oluşturup yerel diske yedekler.
+    """
     if session_state.get("_demo_verileri_yuklendi") and not sifirla:
         return
+
+    kurum = str(session_state.get("aktif_kurum_id") or "demo-kurum").strip().lower()
     paket = demo_ornek_verileri_olustur()
-    for anahtar, deger in paket.items():
-        session_state[anahtar] = deger
+
+    try:
+        from src.yerel_db import yerel_ham_oku, yerel_upsert_kayit
+
+        for anahtar, varsayilan_deger in paket.items():
+            demo_anahtar = f"demo__{kurum}__{anahtar}"
+            if not zorla_fabrika_ayari:
+                durum, kayitli_veri = yerel_ham_oku(demo_anahtar)
+                if durum == "ok" and kayitli_veri is not None:
+                    session_state[anahtar] = kayitli_veri
+                    continue
+            session_state[anahtar] = varsayilan_deger
+            yerel_upsert_kayit(demo_anahtar, varsayilan_deger)
+    except Exception:
+        for anahtar, deger in paket.items():
+            session_state[anahtar] = deger
+
     session_state["_demo_verileri_yuklendi"] = True
 
 
