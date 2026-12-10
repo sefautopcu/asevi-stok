@@ -242,7 +242,18 @@ def _arayuzlu_kurulum_yap() -> bool:
     return basarili[0]
 
 
+def _eski_pyc_temizle() -> None:
+    for kok, _, dosyalar in os.walk(KOK_DIZIN):
+        for ad in dosyalar:
+            if ad.endswith(".pyc"):
+                try:
+                    os.remove(os.path.join(kok, ad))
+                except OSError:
+                    pass
+
+
 def main() -> None:
+    _eski_pyc_temizle()
     ayar = _ayar_oku()
     port = int(ayar.get("port", 8501))
     kisayol_adi = str(ayar.get("kisayol_adi", "sefaasevi")).strip() or "sefaasevi"
