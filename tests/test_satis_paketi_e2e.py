@@ -26,11 +26,10 @@ def test_satis_paketi_zip_tam_icerik_ve_offline_lisans_dogrulamasi():
     with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
         dosyalar = set(zf.namelist())
         assert "Satis_Dosyasi/app.py" in dosyalar
-        assert "Satis_Dosyasi/Kurulum.bat" in dosyalar
-        vbs_dosyalari = [f for f in dosyalar if f.startswith("Satis_Dosyasi/") and f.lower().endswith(".vbs")]
-        assert len(vbs_dosyalari) >= 1
+        assert "Satis_Dosyasi/sefaasevi.exe" in dosyalar
+        assert "Satis_Dosyasi/baslatici_ayar.json" in dosyalar
         assert "Satis_Dosyasi/.streamlit/secrets.toml" in dosyalar
-        assert "Satis_Dosyasi/data/offline_lisans.lic" in dosyalar
+        assert "Satis_Dosyasi/data/offline_lisans.lic" in dosyalar        
 
         # Kaynak kod koruması: src altında ham .py yerine .pyc olmalı (__init__.py hariç)
         ham_py = [
@@ -57,8 +56,3 @@ def test_satis_paketi_zip_tam_icerik_ve_offline_lisans_dogrulamasi():
             assert sonuc[0] is True, sonuc
         elif isinstance(sonuc, dict):
             assert sonuc.get("gecerli") is True, sonuc
-
-        # Kurulum.bat masaüstü kısayolu komutu içeriyor mu?
-        bat_metni = zf.read("Satis_Dosyasi/Kurulum.bat").decode("utf-8")
-        assert "CreateShortcut" in bat_metni
-        assert ".vbs" in bat_metni

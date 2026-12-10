@@ -608,61 +608,22 @@ def _derlenmis_paket_zip_uret(
                     )
                     zf.write(kaynak_py, arc_py)
 
-        bat_adi = f"{baslatici_onek}_ArkaPlan.bat"
-        vbs_adi = f"{baslatici_onek}_Baslat.vbs"
-        py_kontrol_adi = "PYTHON_SURUM_KONTROL.bat"
-        unblock_satiri = (
-            'powershell -NoProfile -ExecutionPolicy Bypass -Command '
-            '"Get-ChildItem -Path \'%~dp0\' -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue" >nul 2>&1\r\n'
-        )
+        import json as _json_pkt
 
-        if guncel_python_sarti:
-            zf.writestr(
-                f"{ana_klasor}/{py_kontrol_adi}",
-                _python_surum_kontrol_bat_icerigi(beklenen_surum).encode("utf-8"),
-            )
-            on_kontrol_satiri = (
-                f'call "%~dp0{py_kontrol_adi}"\r\n'
-                "if %errorlevel% neq 0 exit /b 1\r\n"
-            )
-        else:
-            on_kontrol_satiri = ""
+        baslatici_exe_kaynak = os.path.join(proje_koku, "assets", "sefaasevi_baslatici.exe")
+        ayar_icerik = _json_pkt.dumps(
+            {
+                "port": int(port),
+                "kisayol_adi": baslatici_onek,
+                "beklenen_surum": beklenen_surum,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        zf.writestr(f"{ana_klasor}/baslatici_ayar.json", ayar_icerik.encode("utf-8"))
 
-        py_cagri_satiri = (
-            'if exist "%~dp0python_embed\\pythonw.exe" (\r\n'
-            f'    start "" /B "%~dp0python_embed\\pythonw.exe" -m streamlit run app.py --server.headless true --server.port {port} --browser.gatherUsageStats false\r\n'
-            ") else (\r\n"
-            f'    start "" /B pythonw -m streamlit run app.py --server.headless true --server.port {port} --browser.gatherUsageStats false\r\n'
-            ")\r\n"
-        )
-        kurulum_icerigi = (
-            "@echo off\r\n"
-            "chcp 65001 >nul\r\n"
-            'cd /d "%~dp0"\r\n'
-            + unblock_satiri
-            + on_kontrol_satiri
-            + _kurulum_bat_icerigi(
-                vbs_dosya_adi=vbs_adi,
-                kisayol_adi=baslatici_onek,
-            )
-        )
-        bat_icerik = (
-            "@echo off\r\n"
-            'cd /d "%~dp0"\r\n'
-            + unblock_satiri
-            + on_kontrol_satiri
-            + py_cagri_satiri
-            + "timeout /t 4 /nobreak >nul\r\n"
-            + f'start "" "http://localhost:{port}"\r\n'
-        )
-        vbs_icerik = (
-            'Set WshShell = CreateObject("WScript.Shell")\r\n'
-            'strPath = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)\r\n'
-            f'WshShell.Run Chr(34) & strPath & "\\{bat_adi}" & Chr(34), 0, False\r\n'
-        )
-        zf.writestr(f"{ana_klasor}/Kurulum.bat", kurulum_icerigi.encode("utf-8"))
-        zf.writestr(f"{ana_klasor}/{bat_adi}", bat_icerik.encode("ascii"))
-        zf.writestr(f"{ana_klasor}/{vbs_adi}", vbs_icerik.encode("ascii"))
+        if os.path.isfile(baslatici_exe_kaynak):
+            zf.write(baslatici_exe_kaynak, f"{ana_klasor}/{baslatici_onek}.exe")        
         zf.writestr(f"{ana_klasor}/data/.gitkeep", b"")
 
         if ek_dosyalar:
@@ -752,9 +713,9 @@ def _demo_paketi_zip_uret(
         f"Demo Kodu      : {demo_kodu or 'Giriş ekranında Demo Kodu ile Giriş butonunu kullanın'}\n"
         f"Adres          : http://localhost:8503\n\n"
         f"KURULUM ADIMLARI:\n"
-        f"1. İlk kurulumda 'Kurulum.bat' dosyasına çift tıklayın (gerekirse uyumlu Python sürümü kontrol edilir/kurulur).\n"
-        f"2. Kurulum bitince 'sefaasevi_Demo_Baslat.vbs' dosyasına çift tıklayın.\n"
-        f"3. Açılan giriş ekranında 'Demo Kodu ile Giriş' veya Kurum Kodu ({kurum_kodu}) ile giriş yapın.\n"
+        f"1. İndirdiğiniz ZIP dosyasını klasöre çıkartın.\n"
+        f"2. Klasör içindeki 'sefaasevi_Demo.exe' dosyasına çift tıklayın (gerekirse uyumlu kütüphaneler otomatik kurulur ve masaüstüne kısayol eklenir).\n"
+        f"3. Açılan giriş ekranında 'Demo Kodu ile Giriş' veya Kurum Kodu ({kurum_kodu}) ile giriş yapın.\n"        
     )
 
     ek_dosyalar: Dict[str, str | bytes] = {
@@ -853,47 +814,22 @@ def _admin_paketi_zip_uret(admin_secrets_metni: str) -> bytes:
                     )
                     zf.write(kaynak_dosya, arc_yol)
 
+        import json as _json_adm
+
         baslatici_onek = "sefaasevi_Admin"
-        bat_adi = f"{baslatici_onek}_ArkaPlan.bat"
-        vbs_adi = f"{baslatici_onek}_Baslat.vbs"
-        py_kontrol_adi = "PYTHON_SURUM_KONTROL.bat"
-        unblock_satiri = (
-            'powershell -NoProfile -ExecutionPolicy Bypass -Command '
-            '"Get-ChildItem -Path \'%~dp0\' -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue" >nul 2>&1\r\n'
+        baslatici_exe_kaynak = os.path.join(proje_koku, "assets", "sefaasevi_baslatici.exe")
+        ayar_icerik = _json_adm.dumps(
+            {
+                "port": 8502,
+                "kisayol_adi": baslatici_onek,
+                "beklenen_surum": beklenen_surum,
+            },
+            ensure_ascii=False,
+            indent=2,
         )
-        on_kontrol_satiri = (
-            f'call "%~dp0{py_kontrol_adi}"\r\n'
-            "if %errorlevel% neq 0 exit /b 1\r\n"
-        )
-        bat_icerik = (
-            "@echo off\r\n"
-            'cd /d "%~dp0"\r\n'
-            + unblock_satiri
-            + on_kontrol_satiri
-            + 'start "" /B pythonw -m streamlit run app.py --server.headless true --server.port 8502 --browser.gatherUsageStats false\r\n'
-            "timeout /t 4 /nobreak >nul\r\n"
-            'start "" "http://localhost:8502"\r\n'
-        )
-        vbs_icerik = (
-            'Set WshShell = CreateObject("WScript.Shell")\r\n'
-            'strPath = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)\r\n'
-            f'WshShell.Run Chr(34) & strPath & "\\{bat_adi}" & Chr(34), 0, False\r\n'
-        )
-        kurulum_icerigi = (
-            "@echo off\r\n"
-            "chcp 65001 >nul\r\n"
-            'cd /d "%~dp0"\r\n'
-            + unblock_satiri
-            + on_kontrol_satiri
-            + _kurulum_bat_icerigi(vbs_dosya_adi=vbs_adi, kisayol_adi=baslatici_onek)
-        )
-        zf.writestr(
-            f"{ana_klasor}/{py_kontrol_adi}",
-            _python_surum_kontrol_bat_icerigi(beklenen_surum).encode("utf-8"),
-        )
-        zf.writestr(f"{ana_klasor}/Kurulum.bat", kurulum_icerigi.encode("utf-8"))
-        zf.writestr(f"{ana_klasor}/{bat_adi}", bat_icerik.encode("ascii"))
-        zf.writestr(f"{ana_klasor}/{vbs_adi}", vbs_icerik.encode("ascii"))
+        zf.writestr(f"{ana_klasor}/baslatici_ayar.json", ayar_icerik.encode("utf-8"))
+        if os.path.isfile(baslatici_exe_kaynak):
+            zf.write(baslatici_exe_kaynak, f"{ana_klasor}/{baslatici_onek}.exe")        
         zf.writestr(f"{ana_klasor}/data/.gitkeep", b"")
     return buf.getvalue()
 
