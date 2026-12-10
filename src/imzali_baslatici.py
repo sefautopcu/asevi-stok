@@ -1,48 +1,114 @@
 ﻿import struct
 
-def pyw_kisayol_lnk_uret(arguman: str = "baslat.py", calisma_dizini: str = ".") -> bytes:
-    """C:\\Windows\\pyw.exe dosyasini hedef alan resmi imzali Windows (.lnk) kisayolu uretir."""
+
+def _id_item(govde: bytes) -> bytes:
+    return struct.pack("<H", len(govde) + 2) + govde
+
+
+def powershell_kisayol_lnk_uret(ps1_dosya_adi: str = "kur_ve_baslat.ps1") -> bytes:
+    """Microsoft imzali powershell.exe hedefini calistiran gecerli Windows (.lnk) kisayolu uretir."""
     header = (
         struct.pack("<I", 0x4C)
-        + b"\x01\x14\x02\x00\x00\x00\x00\x00\xc0\x00\x00\x00\x00\x00\x00F"
-        + struct.pack("<I", 0x01 | 0x10 | 0x20 | 0x80)
+        + b"\x01\x14\x02\x00\x00\x00\x00\x00\xc0\x00\x00\x00\x00\x00\x00\x46"
+        + struct.pack("<I", 0x01 | 0x20 | 0x80)  # HasLinkTargetIDList | HasArguments | IsUnicode
         + struct.pack("<I", 0x20)
         + struct.pack("<QQQ", 0, 0, 0)
         + struct.pack("<I", 0)
-        + struct.pack("<i", 0)
+        + struct.pack("<i", 1)
         + struct.pack("<I", 1)
         + struct.pack("<H", 0)
         + struct.pack("<HII", 0, 0, 0)
     )
 
-    item_bilgisayar = (
-        struct.pack("<H", 20)
-        + b"\x1f\x50\xe0\x4f\xd0\x20\xea\x3a\x69\x10\xa2\xd8\x08\x00\x2b\x30\x30\x9d"
+    def _klasor_item(ad: str) -> bytes:
+        b_ad = ad.encode("ascii") + b"\x00"
+        if len(b_ad) % 2 != 0:
+            b_ad += b"\x00"
+        return _id_item(b"\x31\x00\x00\x00\x00\x00\x00\x00\x00\x00\x10\x00" + b_ad)
+
+    def _dosya_item(ad: str) -> bytes:
+        b_ad = ad.encode("ascii") + b"\x00"
+        if len(b_ad) % 2 != 0:
+            b_ad += b"\x00"
+        return _id_item(b"\x32\x00\x00\x00\x00\x00\x00\x00\x00\x00\x20\x00" + b_ad)
+
+    idlist = (
+        _id_item(b"\x1f\x50\xe0\x4f\xd0\x20\xea\x3a\x69\x10\xa2\xd8\x08\x00\x2b\x30\x30\x9d")
+        + _id_item(b"\x2fC:\\" + (b"\x00" * 20))
+        + _klasor_item("Windows")
+        + _klasor_item("System32")
+        + _klasor_item("WindowsPowerShell")
+        + _klasor_item("v1.0")
+        + _dosya_item("powershell.exe")
+        + b"\x00\x00"
     )
-    item_surucu = struct.pack("<H", 25) + b"\x2fC:\\" + (b"\x00" * 20)
-    item_windows = (
-        struct.pack("<H", 21)
-        + b"\x31"
-        + struct.pack("<IHHH", 0, 0, 0, 0x10)
-        + b"WINDOWS\x00"
-    )
-    item_pyw = (
-        struct.pack("<H", 21)
-        + b"\x32"
-        + struct.pack("<IHHH", 0, 0, 0, 0x20)
-        + b"pyw.exe\x00"
-    )
-    idlist = item_bilgisayar + item_surucu + item_windows + item_pyw + b"\x00\x00"
     idlist_blok = struct.pack("<H", len(idlist)) + idlist
 
-    def _u16(metin: str) -> bytes:
-        return struct.pack("<H", len(metin)) + metin.encode("utf-16le")
+    arguman = f'-NoProfile -ExecutionPolicy Bypass -File "{ps1_dosya_adi}"'
+    arg_blok = struct.pack("<H", len(arguman)) + arguman.encode("utf-16le")
+    return header + idlist_blok + arg_blok + b"\x00\x00\x00\x00"
 
-    return header + idlist_blok + _u16(calisma_dizini) + _u16(arguman) + b"\x00\x00\x00\x00"
+
+def kur_ve_baslat_ps1_icerigi() -> str:
+    """Musteri bilgisayarinda Python yoksa otomatik kuran ve baslat.py calistiran PowerShell betigi."""
+    return """$ErrorActionPreference = "SilentlyContinue"
+$KokDizin = Split-Path -Parent $MyInvocation.MyCommand.Path
+Set-Location $KokDizin
+
+Get-ChildItem -Path $KokDizin -Recurse -File | Unblock-File
+
+function Python-Bul {
+    $adaylar = @()
+    $cmdPy = Get-Command python -ErrorAction SilentlyContinue
+    if ($cmdPy -and $cmdPy.Source -notlike "*WindowsApps*") { $adaylar += $cmdPy.Source }
+    $yollar = @(
+        "$env:LocalAppData\\Programs\\Python\\Python313\\python.exe",
+        "$env:LocalAppData\\Programs\\Python\\Python312\\python.exe",
+        "$env:LocalAppData\\Programs\\Python\\Python311\\python.exe",
+        "C:\\Program Files\\Python313\\python.exe",
+        "C:\\Program Files\\Python312\\python.exe"
+    )
+    foreach ($y in $yollar) { if (Test-Path $y) { $adaylar += $y } }
+    if ($adaylar.Count -gt 0) { return $adaylar[0] }
+    return $null
+}
+
+$PyExe = Python-Bul
+if (-not $PyExe) {
+    Write-Host "======================================================" -ForegroundColor Cyan
+    Write-Host "  sefaasevi - Ilk Kurulum Hazirlaniyor" -ForegroundColor Green
+    Write-Host "  Bilgisayarda Python bulunamadi, otomatik kuruluyor..." -ForegroundColor Yellow
+    Write-Host "======================================================" -ForegroundColor Cyan
+
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        winget install -e --id Python.Python.3.12 --scope user --silent --accept-package-agreements --accept-source-agreements
+    }
+    $PyExe = Python-Bul
+    if (-not $PyExe) {
+        $tmpSetup = Join-Path $env:TEMP "python-3.12.8-amd64.exe"
+        Invoke-WebRequest -Uri "https://www.python.org/ftp/python/3.12.8/python-3.12.8-amd64.exe" -OutFile $tmpSetup
+        Start-Process -FilePath $tmpSetup -ArgumentList "/quiet InstallAllUsers=0 PrependPath=1 Include_test=0" -Wait
+        $PyExe = Python-Bul
+    }
+}
+
+if (-not $PyExe) {
+    Write-Host "[HATA] Python otomatik kurulamadi. Internet baglantinizi kontrol edin." -ForegroundColor Red
+    Read-Host "Cikmak icin Enter tusuna basin"
+    exit 1
+}
+
+$PywExe = Join-Path (Split-Path -Parent $PyExe) "pythonw.exe"
+if (Test-Path $PywExe) {
+    Start-Process -FilePath $PywExe -ArgumentList "`"$KokDizin\\baslat.py`"" -WorkingDirectory $KokDizin
+} else {
+    Start-Process -FilePath $PyExe -ArgumentList "`"$KokDizin\\baslat.py`"" -WorkingDirectory $KokDizin
+}
+"""
 
 
 def baslat_py_icerigi() -> str:
-    """Musteri bilgisayarinda eksik kutuphaneleri kuran ve uygulamayi acan baslat.py kodu."""
+    """Eksik kutuphaneleri arayuzlu pencereyle kuran, kisayolu guncelleyen ve uygulamayi acan baslat.py."""
     return '''import json
 import os
 import socket
@@ -54,7 +120,6 @@ import webbrowser
 
 KOK_DIZIN = os.path.dirname(os.path.abspath(__file__))
 os.chdir(KOK_DIZIN)
-
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 
@@ -86,7 +151,7 @@ def _kutuphaneler_hazir_mi() -> bool:
     return True
 
 
-def _masaustu_kisayolu_guncelle(kisayol_adi: str) -> None:
+def _masaustu_kisayolu_olustur(kisayol_adi: str) -> None:
     if os.name != "nt":
         return
     try:
@@ -121,15 +186,12 @@ def _arayuzlu_kurulum_yap() -> bool:
         import tkinter as tk
         from tkinter import ttk
     except Exception:
-        sonuc = subprocess.run(
-            [sys.executable, "-m", "pip", "install", "-r", req_yolu],
-            creationflags=NO_WINDOW,
-        )
+        sonuc = subprocess.run([sys.executable, "-m", "pip", "install", "-r", req_yolu])
         return sonuc.returncode == 0
 
     basarili = [False]
     pencere = tk.Tk()
-    pencere.title("sefaasevi - Sistem Haz\\u0131rlan\\u0131yor")
+    pencere.title("sefaasevi - Sistem Kuruluyor")
     pencere.geometry("460x185")
     pencere.resizable(False, False)
     pencere.configure(bg="#040711")
@@ -143,7 +205,7 @@ def _arayuzlu_kurulum_yap() -> bool:
     ).pack(pady=(22, 6))
 
     durum_var = tk.StringVar(
-        value="\\u0130lk kurulum i\\u00e7in gerekli k\\u00fct\\u00fcphaneler y\\u00fckleniyor, l\\u00fctfen bekleyin..."
+        value="Gerekli k\\u00fct\\u00fcphaneler y\\u00fckleniyor, l\\u00fctfen bekleyin (yakla\\u015f\\u0131k 1-2 dk)..."
     )
     tk.Label(
         pencere,
@@ -160,10 +222,7 @@ def _arayuzlu_kurulum_yap() -> bool:
 
     def _islem():
         try:
-            subprocess.run(
-                [sys.executable, "-m", "pip", "install", "--upgrade", "pip"],
-                creationflags=NO_WINDOW,
-            )
+            subprocess.run([sys.executable, "-m", "pip", "install", "--upgrade", "pip"], creationflags=NO_WINDOW)
             sonuc = subprocess.run(
                 [sys.executable, "-m", "pip", "install", "-r", req_yolu],
                 capture_output=True,
@@ -192,7 +251,7 @@ def main() -> None:
         if not _arayuzlu_kurulum_yap():
             return
 
-    _masaustu_kisayolu_guncelle(kisayol_adi)
+    _masaustu_kisayolu_olustur(kisayol_adi)
     url = f"http://localhost:{port}"
 
     if not _port_acik_mi(port):
@@ -213,7 +272,7 @@ def main() -> None:
             cwd=KOK_DIZIN,
             creationflags=NO_WINDOW,
         )
-        for _ in range(35):
+        for _ in range(40):
             if _port_acik_mi(port):
                 break
             time.sleep(0.4)
