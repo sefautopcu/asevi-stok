@@ -1758,6 +1758,8 @@ def super_admin_lisans_paneli_goster() -> None:
     # SEKME 6: SATIŞ, DEMO & SÜPER ADMİN PAKETİ (.ZIP) ÜRETİCİ
     # ------------------------------------------------------------------
     with sekme6:
+    from src.kurulum_exe_uret import iscc_yolu_bul as _iscc_bul
+    _inno_aktif = bool(_iscc_bul())
         col_musteri, col_demo, col_admin = st.columns(3)
 
         with col_musteri:
@@ -1827,7 +1829,7 @@ def super_admin_lisans_paneli_goster() -> None:
                 paket_adi="Kurumsal",
                 pyd_derle=bool(s_pyd_secimi),
             )
-            if st.button("💿 Kurulum Sihirbazı (.exe) Hazırla", use_container_width=True, key="satis_exe_hazirla_btn"):
+            if _inno_aktif and st.button("💿 Kurulum Sihirbazı (.exe) Hazırla", use_container_width=True, key="satis_exe_hazirla_btn"):
                 with st.spinner("Inno Setup ile kurulum sihirbazı derleniyor..."):
                     _s_exe, _s_hata = _zip_baytindan_kurulum_exe_uret(_satis_zip_verisi, f"Satis_Dosyasi_{temiz_s_kod}.zip")
                     if _s_exe:
@@ -1952,8 +1954,7 @@ def super_admin_lisans_paneli_goster() -> None:
                 disabled=not bool(aktif_demo_kodu),
                 key="demo_pkt_indir_btn",
             )
-            if st.button(
-                "💿 Demo Kurulum Sihirbazı (.exe) Hazırla",
+            if _inno_aktif and st.button("💿 Demo Kurulum Sihirbazı (.exe) Hazırla",
                 use_container_width=True,
                 key="demo_exe_hazirla_btn",
             ):
@@ -2044,7 +2045,7 @@ def super_admin_lisans_paneli_goster() -> None:
                 use_container_width=True,
                 key="admin_pkt_indir_btn",
             )
-            if st.button("💿 Admin Kurulum Sihirbazı (.exe) Hazırla", use_container_width=True, key="admin_exe_hazirla_btn"):
+            if _inno_aktif and st.button("💿 Admin Kurulum Sihirbazı (.exe) Hazırla", use_container_width=True, key="admin_exe_hazirla_btn"):
                 with st.spinner("Admin kurulum sihirbazı derleniyor..."):
                     _a_zip = _admin_paketi_zip_uret(onizleme_admin_secrets)
                     _a_exe, _a_hata = _zip_baytindan_kurulum_exe_uret(_a_zip, "Admin_Dosyasi.zip")
