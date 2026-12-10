@@ -845,8 +845,8 @@ def _admin_paketi_zip_uret(admin_secrets_metni: str) -> bytes:
         zf.writestr(f"{ana_klasor}/data/.gitkeep", b"")
     return buf.getvalue()
 
-def _zip_baytindan_kurulum_exe_uret(zip_bytes: bytes, zip_dosya_adi: str) -> bytes | None:
-    """Üretilen paket ZIP baytlarını Inno Setup ile tek dosyalık Kurulum.exe baytlarına dönüştürür."""
+def _zip_baytindan_kurulum_exe_uret(zip_bytes: bytes, zip_dosya_adi: str) -> tuple[bytes | None, str]:
+    """Uretilen paket ZIP baytlarini Inno Setup ile tek dosyalik Kurulum.exe baytlarina donusturur."""
     try:
         from src.kurulum_exe_uret import zip_to_kurulum_exe
 
@@ -857,10 +857,11 @@ def _zip_baytindan_kurulum_exe_uret(zip_bytes: bytes, zip_dosya_adi: str) -> byt
             exe_yolu = zip_to_kurulum_exe(gecici_zip, cikti_klasoru=tmp_dir)
             if exe_yolu and os.path.isfile(exe_yolu):
                 with open(exe_yolu, "rb") as ef:
-                    return ef.read()
-    except Exception:
-        return None
-    return None
+                    return ef.read(), ""
+            return None, "Derleme tamamlandi ancak cikti .exe dosyasi olusmadi."
+    except Exception as exc:
+        return None, str(exc)
+
 
 def _tum_kullanicilari_topla() -> List[Dict[str, Any]]:
     """Sistemdeki tüm kurum ve yerel/bulut kullanıcı hesaplarını toplar."""
@@ -1828,7 +1829,7 @@ def super_admin_lisans_paneli_goster() -> None:
             )
             if st.button("💿 Kurulum Sihirbazı (.exe) Hazırla", use_container_width=True, key="satis_exe_hazirla_btn"):
                 with st.spinner("Inno Setup ile kurulum sihirbazı derleniyor..."):
-                    _s_exe = _zip_baytindan_kurulum_exe_uret(_satis_zip_verisi, f"Satis_Dosyasi_{temiz_s_kod}.zip")
+                    _s_exe, _s_hata = _zip_baytindan_kurulum_exe_uret(_satis_zip_verisi, f"Satis_Dosyasi_{temiz_s_kod}.zip")
                     if _s_exe:
                         st.session_state["hazir_satis_exe"] = _s_exe
                         st.session_state["hazir_satis_exe_ad"] = f"Satis_Dosyasi_{temiz_s_kod}_Kurulum.exe"
@@ -1989,17 +1990,17 @@ def super_admin_lisans_paneli_goster() -> None:
                         demo_kodu=aktif_demo_kodu,
                         kurum_il=d_kurum_il.strip(),
                     )
-                    _d_exe = _zip_baytindan_kurulum_exe_uret(_d_zip, f"Demo_Dosyasi_{temiz_d_kod}.zip")
+                    _d_exe, _d_hata = _zip_baytindan_kurulum_exe_uret(_d_zip, f"Demo_Dosyasi_{temiz_d_kod}.zip")
                     if _d_exe:
                         st.session_state["hazir_demo_exe"] = _d_exe
                         st.session_state["hazir_demo_exe_ad"] = f"Demo_Dosyasi_{temiz_d_kod}_Kurulum.exe"
                         st.success(f"? Demo Kodu (`{aktif_demo_kodu}`) ve Kurulum Sihirbaz? haz?r!")
                     else:
-                        st.error("Inno Setup (ISCC.exe) bulunamad? veya derleme ba?ar?s?z oldu.")
+                        st.error(f"Derleme hatas\u0131: {_d_hata if '_d_hata' in locals() else (_s_hata if '_s_hata' in locals() else _a_hata)}")
 
             if st.session_state.get("hazir_demo_exe"):
                 st.download_button(
-                    "?? Demo Kurulum Sihirbaz?n? (.exe) ?ndir",
+                    "⬇️ Demo Kurulum Sihirbazını (.exe) İndir",
                     data=st.session_state["hazir_demo_exe"],
                     file_name=st.session_state.get("hazir_demo_exe_ad", f"Demo_Dosyasi_{temiz_d_kod}_Kurulum.exe"),
                     mime="application/octet-stream",
@@ -2046,7 +2047,7 @@ def super_admin_lisans_paneli_goster() -> None:
             if st.button("💿 Admin Kurulum Sihirbazı (.exe) Hazırla", use_container_width=True, key="admin_exe_hazirla_btn"):
                 with st.spinner("Admin kurulum sihirbazı derleniyor..."):
                     _a_zip = _admin_paketi_zip_uret(onizleme_admin_secrets)
-                    _a_exe = _zip_baytindan_kurulum_exe_uret(_a_zip, "Admin_Dosyasi.zip")
+                    _a_exe, _a_hata = _zip_baytindan_kurulum_exe_uret(_a_zip, "Admin_Dosyasi.zip")
                     if _a_exe:
                         st.session_state["hazir_admin_exe"] = _a_exe
                     else:
