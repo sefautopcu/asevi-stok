@@ -845,6 +845,23 @@ def _admin_paketi_zip_uret(admin_secrets_metni: str) -> bytes:
         zf.writestr(f"{ana_klasor}/data/.gitkeep", b"")
     return buf.getvalue()
 
+def _zip_baytindan_kurulum_exe_uret(zip_bytes: bytes, zip_dosya_adi: str) -> bytes | None:
+    """Üretilen paket ZIP baytlarını Inno Setup ile tek dosyalık Kurulum.exe baytlarına dönüştürür."""
+    try:
+        from src.kurulum_exe_uret import zip_to_kurulum_exe
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            gecici_zip = os.path.join(tmp_dir, zip_dosya_adi)
+            with open(gecici_zip, "wb") as f:
+                f.write(zip_bytes)
+            exe_yolu = zip_to_kurulum_exe(gecici_zip, cikti_klasoru=tmp_dir)
+            if exe_yolu and os.path.isfile(exe_yolu):
+                with open(exe_yolu, "rb") as ef:
+                    return ef.read()
+    except Exception:
+        return None
+    return None
+
 def _tum_kullanicilari_topla() -> List[Dict[str, Any]]:
     """Sistemdeki tüm kurum ve yerel/bulut kullanıcı hesaplarını toplar."""
     sonuc: List[Dict[str, Any]] = []
@@ -1801,6 +1818,32 @@ def super_admin_lisans_paneli_goster() -> None:
                 use_container_width=True,
                 key="satis_pkt_indir_btn",
             )
+            _satis_zip_verisi = _satis_paketi_zip_uret(
+                secrets_toml_metni=onizleme_secrets,
+                kurum_id=temiz_s_kod,
+                bitis_tarihi=s_bitis.strftime("%Y-%m-%d"),
+                max_kullanici=15,
+                paket_adi="Kurumsal",
+                pyd_derle=bool(s_pyd_secimi),
+            )
+            if st.button("💿 Kurulum Sihirbazı (.exe) Hazırla", use_container_width=True, key="satis_exe_hazirla_btn"):
+                with st.spinner("Inno Setup ile kurulum sihirbazı derleniyor..."):
+                    _s_exe = _zip_baytindan_kurulum_exe_uret(_satis_zip_verisi, f"Satis_Dosyasi_{temiz_s_kod}.zip")
+                    if _s_exe:
+                        st.session_state["hazir_satis_exe"] = _s_exe
+                        st.session_state["hazir_satis_exe_ad"] = f"Satis_Dosyasi_{temiz_s_kod}_Kurulum.exe"
+                    else:
+                        st.error("Inno Setup (ISCC.exe) bulunamadı veya derleme başarısız oldu.")
+            if st.session_state.get("hazir_satis_exe"):
+                st.download_button(
+                    "⬇️ Müşteri Kurulum Sihirbazını (.exe) İndir",
+                    data=st.session_state["hazir_satis_exe"],
+                    file_name=st.session_state.get("hazir_satis_exe_ad", f"Satis_Dosyasi_{temiz_s_kod}_Kurulum.exe"),
+                    mime="application/octet-stream",
+                    type="primary",
+                    use_container_width=True,
+                    key="satis_exe_indir_btn",
+                )
 
         with col_demo:
             st.subheader("🎯 2. Demo Dosyası (.zip)")
@@ -1908,7 +1951,63 @@ def super_admin_lisans_paneli_goster() -> None:
                 disabled=not bool(aktif_demo_kodu),
                 key="demo_pkt_indir_btn",
             )
-            
+            if st.button(
+                "💿 Demo Kurulum Sihirbazı (.exe) Hazırla",
+                use_container_width=True,
+                key="demo_exe_hazirla_btn",
+            ):
+                with st.spinner("Demo tanımlanıyor ve kurulum sihirbazı derleniyor..."):
+                    if not aktif_demo_kodu:
+                        _, _, _yeni_kod = demo_erisim_kodu_tanimla(
+                            kurum_adi=d_kurum_adi.strip(),
+                            yetkili_eposta=d_eposta.strip(),
+                            gecerlilik_gun=int(d_gun),
+                            il_ilce=d_kurum_il.strip(),
+                        )
+                        demo_kurum_ve_lisans_hazirla(
+                            kurum_adi=d_kurum_adi.strip(),
+                            yetkili_eposta=d_eposta.strip(),
+                            gecerlilik_gun=int(d_gun),
+                            demo_kodu=str(_yeni_kod or ""),
+                        )
+                        aktif_demo_kodu = str(_yeni_kod or "")
+                        st.session_state["hazir_demo_kodu"] = aktif_demo_kodu
+                        st.session_state["hazir_demo_kurum"] = temiz_d_kod
+
+                    _guncel_demo_secrets = _demo_secrets_toml_olustur(
+                        kurum_id=temiz_d_kod,
+                        kurum_adi=d_kurum_adi.strip(),
+                        kurum_il=d_kurum_il.strip(),
+                        gecerlilik_gun=int(d_gun),
+                        demo_kodu=aktif_demo_kodu,
+                    )
+                    _d_zip = _demo_paketi_zip_uret(
+                        demo_secrets_metni=_guncel_demo_secrets,
+                        kurum_adi=d_kurum_adi.strip(),
+                        kurum_kodu=temiz_d_kod,
+                        gecerlilik_gun=int(d_gun),
+                        demo_kodu=aktif_demo_kodu,
+                        kurum_il=d_kurum_il.strip(),
+                    )
+                    _d_exe = _zip_baytindan_kurulum_exe_uret(_d_zip, f"Demo_Dosyasi_{temiz_d_kod}.zip")
+                    if _d_exe:
+                        st.session_state["hazir_demo_exe"] = _d_exe
+                        st.session_state["hazir_demo_exe_ad"] = f"Demo_Dosyasi_{temiz_d_kod}_Kurulum.exe"
+                        st.success(f"? Demo Kodu (`{aktif_demo_kodu}`) ve Kurulum Sihirbaz? haz?r!")
+                    else:
+                        st.error("Inno Setup (ISCC.exe) bulunamad? veya derleme ba?ar?s?z oldu.")
+
+            if st.session_state.get("hazir_demo_exe"):
+                st.download_button(
+                    "?? Demo Kurulum Sihirbaz?n? (.exe) ?ndir",
+                    data=st.session_state["hazir_demo_exe"],
+                    file_name=st.session_state.get("hazir_demo_exe_ad", f"Demo_Dosyasi_{temiz_d_kod}_Kurulum.exe"),
+                    mime="application/octet-stream",
+                    type="primary",
+                    use_container_width=True,
+                    key="demo_exe_indir_btn",
+                )
+
         with col_admin:
             st.subheader("🛡️ 3. Süper Admin Dosyası (.zip)")
             st.caption(
@@ -1944,3 +2043,21 @@ def super_admin_lisans_paneli_goster() -> None:
                 use_container_width=True,
                 key="admin_pkt_indir_btn",
             )
+            if st.button("💿 Admin Kurulum Sihirbazı (.exe) Hazırla", use_container_width=True, key="admin_exe_hazirla_btn"):
+                with st.spinner("Admin kurulum sihirbazı derleniyor..."):
+                    _a_zip = _admin_paketi_zip_uret(onizleme_admin_secrets)
+                    _a_exe = _zip_baytindan_kurulum_exe_uret(_a_zip, "Admin_Dosyasi.zip")
+                    if _a_exe:
+                        st.session_state["hazir_admin_exe"] = _a_exe
+                    else:
+                        st.error("Inno Setup (ISCC.exe) bulunamadı veya derleme başarısız oldu.")
+            if st.session_state.get("hazir_admin_exe"):
+                st.download_button(
+                    "⬇️ Admin Kurulum Sihirbazını (.exe) İndir",
+                    data=st.session_state["hazir_admin_exe"],
+                    file_name="Admin_Dosyasi_Kurulum.exe",
+                    mime="application/octet-stream",
+                    type="primary",
+                    use_container_width=True,
+                    key="admin_exe_indir_btn",
+                )

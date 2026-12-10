@@ -643,6 +643,43 @@ def yedek_geri_yukle(paket):
 
     return True, f"{len(yazilacak)} bölüm geri yüklendi."
 
+def _yerel_demo_oturum_dosyasi() -> str:
+    return os.path.join("data", ".demo_aktif_oturum.json")
+
+
+def _yerel_demo_oturum_kodu_yaz(kod: str) -> None:
+    temiz = str(kod or "").strip().upper()
+    if not temiz:
+        return
+    try:
+        os.makedirs("data", exist_ok=True)
+        with open(_yerel_demo_oturum_dosyasi(), "w", encoding="utf-8") as f:
+            json.dump({"demo_kodu": temiz, "zaman": time.time()}, f)
+    except Exception:
+        pass
+
+
+def _yerel_demo_oturum_kodu_oku() -> str:
+    try:
+        yol = _yerel_demo_oturum_dosyasi()
+        if os.path.isfile(yol):
+            with open(yol, "r", encoding="utf-8") as f:
+                veri = json.load(f)
+            return str(veri.get("demo_kodu", "")).strip().upper()
+    except Exception:
+        pass
+    return ""
+
+
+def _yerel_demo_oturum_kodu_sil() -> None:
+    try:
+        yol = _yerel_demo_oturum_dosyasi()
+        if os.path.isfile(yol):
+            os.remove(yol)
+    except Exception:
+        pass
+
+
 def oturumu_baslat(kullanici_adi, kurum_id=None):
     k_adi = str(kullanici_adi or "").strip()
     _etkin_kurum = _kurum_kodu_normalize(
@@ -1524,7 +1561,7 @@ if not st.session_state.oturum_aktif:
         _cerez_demo_kod = aday_token.split(":", 1)[1].strip().upper()
         aday_token = ""
 
-    _qp_demo_kod = str(st.query_params.get("demo", "")).strip().upper() or _cerez_demo_kod
+    _qp_demo_kod = str(st.query_params.get("demo", "")).strip().upper() or _cerez_demo_kod or _yerel_demo_oturum_kodu_oku()
     if (
         not aday_token
         and not _qp_demo_kod
@@ -2133,6 +2170,7 @@ if not st.session_state.oturum_aktif:
                         st.session_state.oturum_bitis = time.time() + 7200
                         st.session_state["son_etkinlik"] = time.time()
                         st.query_params["demo"] = _olasi_demo_kod
+                        _yerel_demo_oturum_kodu_yaz(_olasi_demo_kod)
                         demo_oturumunu_yukle(st.session_state, sifirla=True)
                         if cerez_kontrol is not None:
                             cerez_yaz(f"DEMO_OTURUM:{_olasi_demo_kod}")
@@ -2293,7 +2331,11 @@ if not st.session_state.oturum_aktif:
                     st.session_state.oturum_token = "demo-oturum-token"
                     st.session_state.oturum_bitis = time.time() + 7200
                     st.session_state["son_etkinlik"] = time.time()
-                    st.query_params["demo"] = str(demo_kod_inp or "").strip().upper()
+                    _girilen_dk = str(demo_kod_inp or "").strip().upper()
+                    st.query_params["demo"] = _girilen_dk
+                    _yerel_demo_oturum_kodu_yaz(_girilen_dk)
+                    if cerez_kontrol is not None:
+                        cerez_yaz(f"DEMO_OTURUM:{_girilen_dk}")
                     demo_oturumunu_yukle(st.session_state, sifirla=True)
                     st.rerun()
                 else:

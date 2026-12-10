@@ -1,29 +1,28 @@
 import io
+import json
 import zipfile
-
-from src.lisans_ui import _demo_paketi_zip_uret
+from src.lisans_ui import _demo_paketi_zip_uret, _demo_secrets_toml_olustur
 
 
 def test_demo_zip_installer_resolves_python_and_creates_desktop_shortcut():
+    secrets = _demo_secrets_toml_olustur(
+        kurum_id="test-demo",
+        kurum_adi="Test Demo Aşevi",
+        kurum_il="ERZURUM / AZİZİYE",
+        gecerlilik_gun=3,
+        demo_kodu="DEMO-TEST01",
+    )
     paket = _demo_paketi_zip_uret(
-        demo_secrets_metni='KURUM_ID = "test-demo"\n',
-        kurum_adi="Örnek Demo Kurumu",
+        demo_secrets_metni=secrets,
+        kurum_adi="Test Demo Aşevi",
         kurum_kodu="test-demo",
         gecerlilik_gun=3,
-        demo_kodu="DEMO-TEST123",
+        demo_kodu="DEMO-TEST01",
     )
-
     with zipfile.ZipFile(io.BytesIO(paket)) as arsiv:
-        kurulum = arsiv.read("Demo_Dosyasi/Kurulum.bat").decode("utf-8")
-        python_kontrol = arsiv.read("Demo_Dosyasi/PYTHON_SURUM_KONTROL.bat").decode("utf-8")
-        baslat = arsiv.read("Demo_Dosyasi/sefaasevi_Demo_ArkaPlan.bat").decode("ascii")
-
-    assert 'call "%~dp0PYTHON_SURUM_KONTROL.bat"' in kurulum
-    assert "CreateShortcut" in kurulum
-    assert "%PYTHON_EXE%" in kurulum
-    assert "Python%BEKLENEN_PY_DIR%\\python.exe" in python_kontrol
-    assert "Invoke-WebRequest" in python_kontrol
-    assert "Include_pip=1" in python_kontrol
-    assert "Python311" not in python_kontrol
-    assert 'start "" "https://www.python.org/downloads/"' not in python_kontrol
-    assert 'start "" /B "%PYTHONW_EXE%"' in baslat
+        isimler = set(arsiv.namelist())
+        assert "Demo_Dosyasi/sefaasevi_Demo.exe" in isimler
+        assert "Demo_Dosyasi/baslatici_ayar.json" in isimler
+        ayar = json.loads(arsiv.read("Demo_Dosyasi/baslatici_ayar.json").decode("utf-8"))
+        assert ayar["port"] == 8503
+        assert ayar["kisayol_adi"] == "sefaasevi_Demo"
