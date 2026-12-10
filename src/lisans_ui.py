@@ -1758,8 +1758,8 @@ def super_admin_lisans_paneli_goster() -> None:
     # SEKME 6: SATIŞ, DEMO & SÜPER ADMİN PAKETİ (.ZIP) ÜRETİCİ
     # ------------------------------------------------------------------
     with sekme6:
-    from src.kurulum_exe_uret import iscc_yolu_bul as _iscc_bul
-    _inno_aktif = bool(_iscc_bul())
+        from src.kurulum_exe_uret import iscc_yolu_bul as _iscc_bul
+        _inno_aktif = bool(_iscc_bul())
         col_musteri, col_demo, col_admin = st.columns(3)
 
         with col_musteri:
