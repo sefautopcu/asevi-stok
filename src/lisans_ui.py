@@ -622,7 +622,8 @@ def _derlenmis_paket_zip_uret(
 
         import json as _json_pkt
 
-        baslatici_exe_kaynak = os.path.join(proje_koku, "assets", "sefaasevi_baslatici.exe")
+        from src.imzali_baslatici import baslat_py_icerigi, pyw_kisayol_lnk_uret
+
         ayar_icerik = _json_pkt.dumps(
             {
                 "port": int(port),
@@ -633,9 +634,8 @@ def _derlenmis_paket_zip_uret(
             indent=2,
         )
         zf.writestr(f"{ana_klasor}/baslatici_ayar.json", ayar_icerik.encode("utf-8"))
-
-        if os.path.isfile(baslatici_exe_kaynak):
-            zf.write(baslatici_exe_kaynak, f"{ana_klasor}/{baslatici_onek}.exe")        
+        zf.writestr(f"{ana_klasor}/baslat.py", baslat_py_icerigi().encode("utf-8"))
+        zf.writestr(f"{ana_klasor}/{baslatici_onek}.lnk", pyw_kisayol_lnk_uret("baslat.py", "."))        
         zf.writestr(f"{ana_klasor}/data/.gitkeep", b"")
 
         if ek_dosyalar:
@@ -828,8 +828,9 @@ def _admin_paketi_zip_uret(admin_secrets_metni: str) -> bytes:
 
         import json as _json_adm
 
+        from src.imzali_baslatici import baslat_py_icerigi, pyw_kisayol_lnk_uret
+
         baslatici_onek = "sefaasevi_Admin"
-        baslatici_exe_kaynak = os.path.join(proje_koku, "assets", "sefaasevi_baslatici.exe")
         ayar_icerik = _json_adm.dumps(
             {
                 "port": 8502,
@@ -840,8 +841,8 @@ def _admin_paketi_zip_uret(admin_secrets_metni: str) -> bytes:
             indent=2,
         )
         zf.writestr(f"{ana_klasor}/baslatici_ayar.json", ayar_icerik.encode("utf-8"))
-        if os.path.isfile(baslatici_exe_kaynak):
-            zf.write(baslatici_exe_kaynak, f"{ana_klasor}/{baslatici_onek}.exe")        
+        zf.writestr(f"{ana_klasor}/baslat.py", baslat_py_icerigi().encode("utf-8"))
+        zf.writestr(f"{ana_klasor}/{baslatici_onek}.lnk", pyw_kisayol_lnk_uret("baslat.py", "."))        
         zf.writestr(f"{ana_klasor}/data/.gitkeep", b"")
     return buf.getvalue()
 

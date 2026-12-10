@@ -44,39 +44,35 @@ def zip_to_kurulum_exe(zip_yolu: str, cikti_klasoru: str | None = None) -> str:
         ]
         kaynak_klasor = alt_klasorler[0] if len(alt_klasorler) == 1 else tmp
 
-        exe_dosyalari = [
-            f for f in os.listdir(kaynak_klasor) if f.lower().endswith(".exe")
+        lnk_dosyalari = [
+            f for f in os.listdir(kaynak_klasor) if f.lower().endswith(".lnk")
         ]
-        baslatici_exe = exe_dosyalari[0] if exe_dosyalari else "sefaasevi.exe"
-        uygulama_adi = os.path.splitext(baslatici_exe)[0]
+        uygulama_adi = os.path.splitext(lnk_dosyalari[0])[0] if lnk_dosyalari else "sefaasevi"
         cikti_adi = os.path.splitext(os.path.basename(zip_yolu))[0] + "_Kurulum"
 
-        iss_metni = f"""[Setup]
-AppName={uygulama_adi}
-AppVersion=2.1.0
-DefaultDirName={{localappdata}}\\{uygulama_adi}
-DefaultGroupName={uygulama_adi}
-DisableProgramGroupPage=yes
-OutputDir={cikti_klasoru}
-OutputBaseFilename={cikti_adi}
-Compression=lzma2
-SolidCompression=yes
-PrivilegesRequired=lowest
-WizardStyle=modern
-
-[Languages]
-Name: "turkish"; MessagesFile: "compiler:Languages\\Turkish.isl"
-
-[Files]
-Source: "{kaynak_klasor}\\*"; DestDir: "{{app}}"; Flags: ignoreversion recursesubdirs createallsubdirs
-
-[Icons]
-Name: "{{userdesktop}}\\{uygulama_adi}"; Filename: "{{app}}\\{baslatici_exe}"; WorkingDir: "{{app}}"
-Name: "{{group}}\\{uygulama_adi}"; Filename: "{{app}}\\{baslatici_exe}"; WorkingDir: "{{app}}"
-
-[Run]
-Filename: "{{app}}\\{baslatici_exe}"; Description: "{uygulama_adi} uygulamasini simdi baslat"; Flags: nowait postinstall skipifsilent
-"""
+        iss_metni = (
+            "[Setup]\n"
+            f"AppName={uygulama_adi}\n"
+            "AppVersion=2.1.0\n"
+            f"DefaultDirName={{localappdata}}\\{uygulama_adi}\n"
+            f"DefaultGroupName={uygulama_adi}\n"
+            "DisableProgramGroupPage=yes\n"
+            f"OutputDir={cikti_klasoru}\n"
+            f"OutputBaseFilename={cikti_adi}\n"
+            "Compression=lzma2\n"
+            "SolidCompression=yes\n"
+            "PrivilegesRequired=lowest\n"
+            "WizardStyle=modern\n\n"
+            "[Languages]\n"
+            'Name: "turkish"; MessagesFile: "compiler:Languages\\Turkish.isl"\n\n'
+            "[Files]\n"
+            f'Source: "{kaynak_klasor}\\*"; DestDir: "{{app}}"; Flags: ignoreversion recursesubdirs createallsubdirs\n\n'
+            "[Icons]\n"
+            f'Name: "{{userdesktop}}\\{uygulama_adi}"; Filename: "{{win}}\\pyw.exe"; Parameters: """{{app}}\\baslat.py"""; WorkingDir: "{{app}}"\n'
+            f'Name: "{{group}}\\{uygulama_adi}"; Filename: "{{win}}\\pyw.exe"; Parameters: """{{app}}\\baslat.py"""; WorkingDir: "{{app}}"\n\n'
+            "[Run]\n"
+            f'Filename: "{{win}}\\pyw.exe"; Parameters: """{{app}}\\baslat.py"""; WorkingDir: "{{app}}"; Description: "{uygulama_adi} uygulamasini simdi baslat"; Flags: nowait postinstall skipifsilent\n'
+        )
         iss_yolu = os.path.join(tmp, "kurulum.iss")
         with open(iss_yolu, "w", encoding="utf-8-sig") as f:
             f.write(iss_metni)

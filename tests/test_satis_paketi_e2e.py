@@ -26,7 +26,7 @@ def test_satis_paketi_zip_tam_icerik_ve_offline_lisans_dogrulamasi():
     with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
         dosyalar = set(zf.namelist())
         assert "Satis_Dosyasi/app.py" in dosyalar
-        assert "Satis_Dosyasi/sefaasevi.exe" in dosyalar
+        assert "Satis_Dosyasi/sefaasevi.lnk" in dosyalar and "Satis_Dosyasi/baslat.py" in dosyalar
         assert "Satis_Dosyasi/baslatici_ayar.json" in dosyalar
         assert "Satis_Dosyasi/.streamlit/secrets.toml" in dosyalar
         assert "Satis_Dosyasi/data/offline_lisans.lic" in dosyalar        
