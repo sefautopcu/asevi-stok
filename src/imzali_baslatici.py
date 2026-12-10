@@ -246,10 +246,13 @@ def _eski_pyc_temizle() -> None:
     for kok, _, dosyalar in os.walk(KOK_DIZIN):
         for ad in dosyalar:
             if ad.endswith(".pyc"):
-                try:
-                    os.remove(os.path.join(kok, ad))
-                except OSError:
-                    pass
+                tam_pyc = os.path.join(kok, ad)
+                py_karsilik = tam_pyc[:-1]
+                if os.path.isfile(py_karsilik):
+                    try:
+                        os.remove(tam_pyc)
+                    except OSError:
+                        pass
 
 
 def main() -> None:
