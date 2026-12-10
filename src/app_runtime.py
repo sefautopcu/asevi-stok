@@ -1573,48 +1573,48 @@ if not st.session_state.oturum_aktif:
         time.sleep(0.5)
         st.rerun()
 
-    if not aday_token:
-        if _qp_demo_kod.startswith("DEMO-"):
-            d_gecerli, _d_mesaj, d_kayit = demo_erisim_kodu_dogrula(_qp_demo_kod)
-            if d_gecerli:
-                _demo_kurum_id = _kurum_kodu_normalize(
-                    d_kayit.get("kurum_id") or "demo-kurum"
-                )
-                st.session_state.oturum_aktif = True
-                st.session_state.aktif_kullanici = "demo_yonetici"
-                st.session_state.aktif_kullanici_bilgi = {
-                    "rol": "admin",
-                    "kurum_id": _demo_kurum_id,
-                }
-                st.session_state["demo_modu"] = True
-                st.session_state["demo_kurum_adi"] = d_kayit.get("kurum_adi", "Demo Kurum")
-                st.session_state["aktif_kurum_id"] = _demo_kurum_id
-                st.session_state["aktif_kurum_adi"] = str(d_kayit.get("kurum_adi") or "Demo Kurum").strip()
-                st.session_state["aktif_kurum_il"] = str(d_kayit.get("il_ilce") or "ERZURUM / AZİZİYE").strip().upper()
-                st.session_state["aktif_kurum_kodu"] = _demo_kurum_id
-                st.session_state["secili_kurum_kodu"] = _demo_kurum_id
-                st.session_state["_oturum_kurum_id"] = _demo_kurum_id
-                st.session_state["kullanici_meta"] = {
-                    "kurum_id": _demo_kurum_id,
-                    "rol": "admin",
-                }
-                st.session_state.oturum_token = "demo-oturum-token"
-                st.session_state.oturum_bitis = time.time() + 7200
-                st.session_state["son_etkinlik"] = time.time()
-                st.query_params["demo"] = _qp_demo_kod
-                if _demo_kurum_id != "aziziye-asevi":
-                    st.query_params["kurum"] = _demo_kurum_id
-                _yerel_demo_oturum_kodu_yaz(_qp_demo_kod)
-                demo_oturumunu_yukle(st.session_state, sifirla=True)
-                try:
-                    from src.yerel_db import yerel_ham_oku
+    if _qp_demo_kod.startswith("DEMO-"):
+        d_gecerli, _d_mesaj, d_kayit = demo_erisim_kodu_dogrula(_qp_demo_kod)
+        if d_gecerli:
+            _demo_kurum_id = _kurum_kodu_normalize(
+                d_kayit.get("kurum_id") or "demo-kurum"
+            )
+            st.session_state.oturum_aktif = True
+            st.session_state.aktif_kullanici = "demo_yonetici"
+            st.session_state.aktif_kullanici_bilgi = {
+                "rol": "admin",
+                "kurum_id": _demo_kurum_id,
+            }
+            st.session_state["demo_modu"] = True
+            st.session_state["demo_kurum_adi"] = d_kayit.get("kurum_adi", "Demo Kurum")
+            st.session_state["aktif_kurum_id"] = _demo_kurum_id
+            st.session_state["aktif_kurum_adi"] = str(d_kayit.get("kurum_adi") or "Demo Kurum").strip()
+            st.session_state["aktif_kurum_il"] = str(d_kayit.get("il_ilce") or "ERZURUM / AZİZİYE").strip().upper()
+            st.session_state["aktif_kurum_kodu"] = _demo_kurum_id
+            st.session_state["secili_kurum_kodu"] = _demo_kurum_id
+            st.session_state["_oturum_kurum_id"] = _demo_kurum_id
+            st.session_state["kullanici_meta"] = {
+                "kurum_id": _demo_kurum_id,
+                "rol": "admin",
+            }
+            st.session_state.oturum_token = "demo-oturum-token"
+            st.session_state.oturum_bitis = time.time() + 7200
+            st.session_state["son_etkinlik"] = time.time()
+            st.query_params["demo"] = _qp_demo_kod
+            if _demo_kurum_id != "aziziye-asevi":
+                st.query_params["kurum"] = _demo_kurum_id
+            _yerel_demo_oturum_kodu_yaz(_qp_demo_kod)
+            aday_token = ""
+            demo_oturumunu_yukle(st.session_state, sifirla=True)
+            try:
+                from src.yerel_db import yerel_ham_oku
 
-                    _d_durum, _d_receteler = yerel_ham_oku(f"demo_receteler_{_demo_kurum_id}")
-                    if _d_durum == "ok" and isinstance(_d_receteler, list) and _d_receteler:
-                        st.session_state["yemek_receteleri"] = _d_receteler
-                        st.session_state["_demo_recete_diskten_yuklendi"] = True
-                except Exception:
-                    pass
+                _d_durum, _d_receteler = yerel_ham_oku(f"demo_receteler_{_demo_kurum_id}")
+                if _d_durum == "ok" and isinstance(_d_receteler, list) and _d_receteler:
+                    st.session_state["yemek_receteleri"] = _d_receteler
+                    st.session_state["_demo_recete_diskten_yuklendi"] = True
+            except Exception:
+                pass
 
     if aday_token:
         kayit = oturum_dogrula(aday_token)
