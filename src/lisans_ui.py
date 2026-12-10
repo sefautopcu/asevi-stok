@@ -636,7 +636,7 @@ def _derlenmis_paket_zip_uret(
         zf.writestr(f"{ana_klasor}/baslatici_ayar.json", ayar_icerik.encode("utf-8"))
         zf.writestr(f"{ana_klasor}/baslat.py", baslat_py_icerigi().encode("utf-8"))
         zf.writestr(f"{ana_klasor}/kur_ve_baslat.ps1", kur_ve_baslat_ps1_icerigi().encode("utf-8"))
-            zf.writestr(f"{ana_klasor}/{baslatici_onek}.lnk", powershell_kisayol_lnk_uret("kur_ve_baslat.ps1"))        
+        zf.writestr(f"{ana_klasor}/{baslatici_onek}.lnk", powershell_kisayol_lnk_uret("kur_ve_baslat.ps1"))        
         zf.writestr(f"{ana_klasor}/data/.gitkeep", b"")
 
         if ek_dosyalar:
@@ -844,7 +844,7 @@ def _admin_paketi_zip_uret(admin_secrets_metni: str) -> bytes:
         zf.writestr(f"{ana_klasor}/baslatici_ayar.json", ayar_icerik.encode("utf-8"))
         zf.writestr(f"{ana_klasor}/baslat.py", baslat_py_icerigi().encode("utf-8"))
         zf.writestr(f"{ana_klasor}/kur_ve_baslat.ps1", kur_ve_baslat_ps1_icerigi().encode("utf-8"))
-            zf.writestr(f"{ana_klasor}/{baslatici_onek}.lnk", powershell_kisayol_lnk_uret("kur_ve_baslat.ps1"))        
+        zf.writestr(f"{ana_klasor}/{baslatici_onek}.lnk", powershell_kisayol_lnk_uret("kur_ve_baslat.ps1"))        
         zf.writestr(f"{ana_klasor}/data/.gitkeep", b"")
     return buf.getvalue()
 
