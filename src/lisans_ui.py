@@ -1818,7 +1818,7 @@ def super_admin_lisans_paneli_goster() -> None:
                 kurum_olustur_ve_kaydet(kurum_id=_satis_kurum_temiz, kurum_adi=s_kurum_adi.strip(), il_ilce=s_kurum_il.strip())
                 _mevcut_k = kurum_kullanicilari_getir(_satis_kurum_temiz) or {}
                 if "admin" not in _mevcut_k:
-                        _mevcut_k["admin"] = {"sifre": sifre_hashle(_ilk_sifre), "rol": "admin", "ad_soyad": f"{s_kurum_adi.strip()} Yöneticisi", "kurum_id": _satis_kurum_temiz, "sifre_degistirildi": True}
+                    _mevcut_k["admin"] = {"sifre": sifre_hashle(_ilk_sifre), "rol": "admin", "ad_soyad": f"{s_kurum_adi.strip()} Yöneticisi", "kurum_id": _satis_kurum_temiz, "sifre_degistirildi": True}
                     kurum_kullanicilari_kaydet(_mevcut_k, _satis_kurum_temiz)
                 st.session_state["satis_hazir_bilgi"] = {"kurum_id": _satis_kurum_temiz, "kullanici": "admin", "sifre": _ilk_sifre}
             if st.session_state.get("satis_hazir_bilgi", {}).get("kurum_id") == _satis_kurum_temiz:
