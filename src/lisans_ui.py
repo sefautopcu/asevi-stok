@@ -315,7 +315,7 @@ def _kurulum_bat_icerigi(
 
 def _uyumlu_pyc_derle(kaynak_py: str, hedef_pyc: str) -> None:
     """Aktif Python yorumlayıcısının geçerli magic number başlığı ile .pyc dosyası üretir."""
-    py_compile.compile(kaynak_py, cfile=hedef_pyc, doraise=True)
+    shutil.copy2(tam_yol, pyc_gecici)
     with open(hedef_pyc, "rb") as f:
         data = f.read()
     magic = importlib.util.MAGIC_NUMBER

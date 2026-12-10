@@ -6,11 +6,11 @@ def _id_item(govde: bytes) -> bytes:
 
 
 def powershell_kisayol_lnk_uret(ps1_dosya_adi: str = "kur_ve_baslat.ps1") -> bytes:
-    """Microsoft imzali powershell.exe hedefini calistiran gecerli Windows (.lnk) kisayolu uretir."""
+    """Microsoft imzali powershell.exe hedefini bulundugu klasorde calistiran gecerli Windows (.lnk) kisayolu."""
     header = (
         struct.pack("<I", 0x4C)
         + b"\x01\x14\x02\x00\x00\x00\x00\x00\xc0\x00\x00\x00\x00\x00\x00\x46"
-        + struct.pack("<I", 0x01 | 0x20 | 0x80)  # HasLinkTargetIDList | HasArguments | IsUnicode
+        + struct.pack("<I", 0x01 | 0x10 | 0x20 | 0x80)  # HasLinkTargetIDList | HasWorkingDir | HasArguments | IsUnicode
         + struct.pack("<I", 0x20)
         + struct.pack("<QQQ", 0, 0, 0)
         + struct.pack("<I", 0)
@@ -44,9 +44,11 @@ def powershell_kisayol_lnk_uret(ps1_dosya_adi: str = "kur_ve_baslat.ps1") -> byt
     )
     idlist_blok = struct.pack("<H", len(idlist)) + idlist
 
+    calisma_dizini = "."
+    wdir_blok = struct.pack("<H", len(calisma_dizini)) + calisma_dizini.encode("utf-16le")
     arguman = f'-NoProfile -ExecutionPolicy Bypass -File "{ps1_dosya_adi}"'
     arg_blok = struct.pack("<H", len(arguman)) + arguman.encode("utf-16le")
-    return header + idlist_blok + arg_blok + b"\x00\x00\x00\x00"
+    return header + idlist_blok + wdir_blok + arg_blok + b"\x00\x00\x00\x00"
 
 
 def kur_ve_baslat_ps1_icerigi() -> str:
