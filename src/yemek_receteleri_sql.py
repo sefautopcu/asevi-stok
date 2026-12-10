@@ -6,6 +6,7 @@ import re
 from typing import Any, Callable, Dict, List, Optional
 
 import requests
+import streamlit as st
 
 from src.supabase_db import SUPABASE_KEY, SUPABASE_URL, _supa_basliklar, get_http_session
 
@@ -264,7 +265,10 @@ def hesapla_kalori_ve_maliyet(
 
 
 def _rest_supabase_aktif_mi() -> bool:
-    return bool(SUPABASE_URL and SUPABASE_KEY)
+    return (
+        not st.session_state.get("demo_modu", False)
+        and bool(SUPABASE_URL and SUPABASE_KEY)
+    )
 
 def _yerel_sql_aktif_mi() -> bool:
     try:

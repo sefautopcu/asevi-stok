@@ -1169,7 +1169,7 @@ def gunluk_yemek_uretim_sayfasi(
                     if st.session_state.sepet and not salt_okunur_modu:
                         if st.button("🔄 Sıfırla", use_container_width=True, key="btn_sepet_sifirla"):
                             st.session_state["_uretim_form_sifirla"] = True
-                            st.rerun()                            
+                            st.rerun()
 
                 if st.session_state.sepet:
                     excel_sepet_liste = []
@@ -1505,7 +1505,7 @@ def gunluk_yemek_uretim_sayfasi(
                                 st.session_state["_uretim_form_sifirla"] = True
                                 st.success(
                                     f"🎉 Başarılı! {uretim_tarih_str} tarihli üretim arşive kaydedildi."
-                                )                                
+                                )
                                 st.balloons()
                                 time.sleep(1)
                                 st.rerun()

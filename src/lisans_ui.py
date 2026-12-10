@@ -277,20 +277,8 @@ def _kurulum_bat_icerigi(
         "echo   sefaasevi - Kurumsal Asevi Yonetim Sistemi Kurulumu\r\n"
         "echo ======================================================\r\n"
         "echo.\r\n"
-        'set "PY_EXE=python"\r\n'
-        'if exist "%~dp0python_embed\\python.exe" (\r\n'
-        '    set "PY_EXE=%~dp0python_embed\\python.exe"\r\n'
-        "    echo [BILGI] Dahili tasinabilir Python motoru algilandi.\r\n"
-        ") else (\r\n"
-        "    python --version >nul 2>&1\r\n"
-        "    if errorlevel 1 (\r\n"
-        "        echo [HATA] Bu bilgisayarda Python yuklu degil veya PATH'e eklenmemis!\r\n"
-        "        echo Lutfen Python 3.11+ kurulumunda 'Add Python to PATH' kutucugunu isaretleyin\r\n"
-        "        echo veya paket icine 'python_embed' klasorunu ekleyin.\r\n"
-        "        pause\r\n"
-        "        exit /b 1\r\n"
-        "    )\r\n"
-        ")\r\n"
+        'set "PY_EXE=%PYTHON_EXE%"\r\n'
+        'if not defined PY_EXE set "PY_EXE=python"\r\n'
         "echo [1/4] Paket yoneticisi kontrol ediliyor...\r\n"
         '"%PY_EXE%" -m pip --version >nul 2>&1 && "%PY_EXE%" -m pip install --upgrade pip >nul 2>&1\r\n'
         "echo.\r\n"
@@ -388,13 +376,18 @@ def _toplu_pyd_derle(py_dosya_yollari: List[str], cikti_klasoru: str) -> Dict[st
 
 
 def _python_surum_kontrol_bat_icerigi(beklenen_surum: str) -> str:
-    """Hedef bilgisayarda uyumlu/güncel Python sürümünü kontrol eden ve yoksa kurulumu tetikleyen .bat içeriği."""
+    """Find or install the packaged Python minor version and export its executable paths."""
+    import sys
+
+    tam_surum = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
     return (
         "@echo off\r\n"
         "chcp 65001 >nul\r\n"
         'cd /d "%~dp0"\r\n'
         f'set "BEKLENEN_PY={beklenen_surum}"\r\n'
-        'set "PYTHON_EXE="\r\n\r\n'
+        f'set "BEKLENEN_PY_DIR={beklenen_surum.replace(".", "")}"\r\n'
+        'set "PYTHON_EXE="\r\n'
+        'set "PYTHONW_EXE="\r\n\r\n'
         'if exist "%~dp0python_embed\\python.exe" (\r\n'
         '    "%~dp0python_embed\\python.exe" -c "import sys; sys.exit(0 if f\'{sys.version_info.major}.{sys.version_info.minor}\' == \'%BEKLENEN_PY%\' else 1)" >nul 2>&1\r\n'
         '    if not errorlevel 1 set "PYTHON_EXE=%~dp0python_embed\\python.exe"\r\n'
@@ -402,15 +395,14 @@ def _python_surum_kontrol_bat_icerigi(beklenen_surum: str) -> str:
         'if not defined PYTHON_EXE (\r\n'
         '    where py >nul 2>&1\r\n'
         "    if not errorlevel 1 (\r\n"
-        '        py -%BEKLENEN_PY% -c "import sys; sys.exit(0)" >nul 2>&1\r\n'
-        '        if not errorlevel 1 set "PYTHON_EXE=py -%BEKLENEN_PY%"\r\n'
+        '        for /f "delims=" %%P in (\'py -%BEKLENEN_PY% -c "import sys; print(sys.executable)" 2^>nul\') do set "PYTHON_EXE=%%P"\r\n'
         "    )\r\n"
         ")\r\n\r\n"
         'if not defined PYTHON_EXE (\r\n'
         '    where python >nul 2>&1\r\n'
         "    if not errorlevel 1 (\r\n"
         '        python -c "import sys; sys.exit(0 if f\'{sys.version_info.major}.{sys.version_info.minor}\' == \'%BEKLENEN_PY%\' else 1)" >nul 2>&1\r\n'
-        '        if not errorlevel 1 set "PYTHON_EXE=python"\r\n'
+        '        if not errorlevel 1 for /f "delims=" %%P in (\'python -c "import sys; print(sys.executable)" 2^>nul\') do set "PYTHON_EXE=%%P"\r\n'
         "    )\r\n"
         ")\r\n\r\n"
         'if not defined PYTHON_EXE (\r\n'
@@ -418,15 +410,35 @@ def _python_surum_kontrol_bat_icerigi(beklenen_surum: str) -> str:
         "    if not errorlevel 1 (\r\n"
         '        winget install --id Python.Python.%BEKLENEN_PY% --exact --silent --accept-package-agreements --accept-source-agreements >nul 2>&1\r\n'
         "    )\r\n"
-        '    if exist "%LocalAppData%\\Programs\\Python\\Python311\\python.exe" (\r\n'
-        '        "%LocalAppData%\\Programs\\Python\\Python311\\python.exe" -c "import sys; sys.exit(0 if f\'{sys.version_info.major}.{sys.version_info.minor}\' == \'%BEKLENEN_PY%\' else 1)" >nul 2>&1\r\n'
-        '        if not errorlevel 1 set "PYTHON_EXE=%LocalAppData%\\Programs\\Python\\Python311\\python.exe"\r\n'
+        '    if not defined PYTHON_EXE where py >nul 2>&1\r\n'
+        '    if not defined PYTHON_EXE if not errorlevel 1 for /f "delims=" %%P in (\'py -%BEKLENEN_PY% -c "import sys; print(sys.executable)" 2^>nul\') do set "PYTHON_EXE=%%P"\r\n'
+        '    for %%P in ("%LocalAppData%\\Programs\\Python\\Python%BEKLENEN_PY_DIR%\\python.exe" "%ProgramFiles%\\Python%BEKLENEN_PY_DIR%\\python.exe") do (\r\n'
+        '        if not defined PYTHON_EXE if exist "%%~P" (\r\n'
+        '            "%%~P" -c "import sys; sys.exit(0 if f\'{sys.version_info.major}.{sys.version_info.minor}\' == \'%BEKLENEN_PY%\' else 1)" >nul 2>&1\r\n'
+        '            if not errorlevel 1 set "PYTHON_EXE=%%~P"\r\n'
+        "        )\r\n"
         "    )\r\n"
         ")\r\n\r\n"
         'if not defined PYTHON_EXE (\r\n'
-        '    start "" "https://www.python.org/downloads/"\r\n'
+        f'    echo [BILGI] Python {beklenen_surum} bulunamadi; resmi kurulum paketi indiriliyor...\r\n'
+        '    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ErrorActionPreference=\'Stop\'; $url=\'https://www.python.org/ftp/python/'
+        f'{tam_surum}/python-{tam_surum}-amd64.exe\'; $installer=Join-Path $env:TEMP \'sefaasevi-python-{tam_surum}-amd64.exe\'; Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $installer; Start-Process -FilePath $installer -ArgumentList \'/quiet InstallAllUsers=0 PrependPath=0 Include_launcher=1 Include_pip=1\' -Wait; Remove-Item $installer -Force"\r\n'
+        '    if not defined PYTHON_EXE where py >nul 2>&1\r\n'
+        '    if not defined PYTHON_EXE if not errorlevel 1 for /f "delims=" %%P in (\'py -%BEKLENEN_PY% -c "import sys; print(sys.executable)" 2^>nul\') do set "PYTHON_EXE=%%P"\r\n'
+        '    for %%P in ("%LocalAppData%\\Programs\\Python\\Python%BEKLENEN_PY_DIR%\\python.exe" "%ProgramFiles%\\Python%BEKLENEN_PY_DIR%\\python.exe") do (\r\n'
+        '        if not defined PYTHON_EXE if exist "%%~P" (\r\n'
+        '            "%%~P" -c "import sys; sys.exit(0 if f\'{sys.version_info.major}.{sys.version_info.minor}\' == \'%BEKLENEN_PY%\' else 1)" >nul 2>&1\r\n'
+        '            if not errorlevel 1 set "PYTHON_EXE=%%~P"\r\n'
+        "        )\r\n"
+        '    )\r\n'
+        ")\r\n\r\n"
+        'if not defined PYTHON_EXE (\r\n'
+        '    echo [HATA] Python %BEKLENEN_PY% otomatik olarak kurulamadi.\r\n'
+        '    echo Internet baglantisini ve kurulum izinlerini kontrol edip Kurulum.bat dosyasini tekrar calistirin.\r\n'
         "    exit /b 1\r\n"
         ")\r\n"
+        'for %%I in ("%PYTHON_EXE%") do set "PYTHONW_EXE=%%~dpIpythonw.exe"\r\n'
+        'if not exist "%PYTHONW_EXE%" set "PYTHONW_EXE=%PYTHON_EXE%"\r\n'
         "exit /b 0\r\n"
     )
 
@@ -451,8 +463,8 @@ def _ortak_kurulum_ve_baslat_hazirla(
 
     if gomulu_python_tercih:
         py_calistir_satiri = (
-            'if exist "%~dp0python_embed\\pythonw.exe" (\r\n'
-            f'    start "" /B "%~dp0python_embed\\pythonw.exe" -m streamlit run app.py --server.headless true --server.port {port} --browser.gatherUsageStats false\r\n'
+            'if defined PYTHONW_EXE (\r\n'
+            f'    start "" /B "%PYTHONW_EXE%" -m streamlit run app.py --server.headless true --server.port {port} --browser.gatherUsageStats false\r\n'
             ") else (\r\n"
             f'    start "" /B pythonw -m streamlit run app.py --server.headless true --server.port {port} --browser.gatherUsageStats false\r\n'
             ")\r\n"
@@ -1650,7 +1662,10 @@ def super_admin_lisans_paneli_goster() -> None:
                         gecerlilik_gun=int(gecerlilik_gun),
                         demo_kodu=str(uretilen_kod or ""),
                     )
-                    st.success(f"✅ {msg} ({hazir_msg})")
+                    if hazir_ok:
+                        st.success(f"✅ {msg} ({hazir_msg})")
+                    else:
+                        st.error(f"{msg} Lisans kaydı hazırlanamadı: {hazir_msg}")
                     if uretilen_kod:
                         st.code(uretilen_kod, language="text")
                     if hazir_ok:
@@ -1662,7 +1677,6 @@ def super_admin_lisans_paneli_goster() -> None:
                         tetikleme_tipi=f"Demo Talebi Onaylandı ({uretilen_kod})",
                     )
                     st.session_state["saas_admin_son_mail_durum"] = (_oto_ok, _oto_msg)
-                    st.rerun()
                 else:
                     st.error(msg)
         else:
@@ -1699,7 +1713,10 @@ def super_admin_lisans_paneli_goster() -> None:
                         gecerlilik_gun=int(m_gun),
                         demo_kodu=str(m_kod or ""),
                     )
-                    st.success(f"✅ {m_msg} ({m_hazir_msg})")
+                    if m_hazir_ok:
+                        st.success(f"✅ {m_msg} ({m_hazir_msg})")
+                    else:
+                        st.error(f"{m_msg} Lisans kaydı hazırlanamadı: {m_hazir_msg}")
                     if m_kod:
                         st.code(m_kod, language="text")
                     if m_hazir_ok:
@@ -1711,7 +1728,6 @@ def super_admin_lisans_paneli_goster() -> None:
                         tetikleme_tipi=f"Yeni Demo Tanımlandı ({m_kod})",
                     )
                     st.session_state["saas_admin_son_mail_durum"] = (_oto_ok, _oto_msg)
-                    st.rerun()
                 else:
                     st.error(m_msg)
 
@@ -1828,28 +1844,36 @@ def super_admin_lisans_paneli_goster() -> None:
                 use_container_width=True,
                 key="demo_pkt_hazirla_btn",
             ):
+                st.session_state.pop("hazir_demo_kodu", None)
+                st.session_state.pop("hazir_demo_kurum", None)
                 d_ok, d_msg, d_uretilen_kod = demo_erisim_kodu_tanimla(
                     kurum_adi=d_kurum_adi.strip(),
                     yetkili_eposta=d_eposta.strip(),
                     gecerlilik_gun=int(d_gun),
                     il_ilce=d_kurum_il.strip(),
-                )                
-                demo_kurum_ve_lisans_hazirla(
-                    kurum_adi=d_kurum_adi.strip(),
-                    yetkili_eposta=d_eposta.strip(),
-                    gecerlilik_gun=int(d_gun),
-                    demo_kodu=str(d_uretilen_kod or ""),
                 )
-                st.session_state["hazir_demo_kodu"] = str(d_uretilen_kod or "")
-                st.session_state["hazir_demo_kurum"] = temiz_d_kod
-                st.success(f"✅ Demo tanımlandı! Erişim Kodu: `{d_uretilen_kod}`")
-                _oto_ok, _oto_msg = _super_admin_rapor_mail_gonder(
-                    kurumlar=kurumlar_getir(),
-                    lisanslar=lisanslar_getir(),
-                    paket_tanimlari=paket_tanimlari,
-                    tetikleme_tipi=f"Demo ZIP Paketi Tanımlandı ({d_uretilen_kod})",
-                )
-                st.session_state["saas_admin_son_mail_durum"] = (_oto_ok, _oto_msg)
+                if not d_ok:
+                    st.error(d_msg)
+                else:
+                    hazir_ok, hazir_msg, _hazir_kurum_id = demo_kurum_ve_lisans_hazirla(
+                        kurum_adi=d_kurum_adi.strip(),
+                        yetkili_eposta=d_eposta.strip(),
+                        gecerlilik_gun=int(d_gun),
+                        demo_kodu=str(d_uretilen_kod or ""),
+                    )
+                    if not hazir_ok:
+                        st.error(f"Demo kodu kaydedildi ancak lisans hazırlanamadı: {hazir_msg}")
+                    else:
+                        st.session_state["hazir_demo_kodu"] = str(d_uretilen_kod or "")
+                        st.session_state["hazir_demo_kurum"] = temiz_d_kod
+                        st.success(f"✅ {d_msg} Erişim Kodu: `{d_uretilen_kod}` ({hazir_msg})")
+                        _oto_ok, _oto_msg = _super_admin_rapor_mail_gonder(
+                            kurumlar=kurumlar_getir(),
+                            lisanslar=lisanslar_getir(),
+                            paket_tanimlari=paket_tanimlari,
+                            tetikleme_tipi=f"Demo ZIP Paketi Tanımlandı ({d_uretilen_kod})",
+                        )
+                        st.session_state["saas_admin_son_mail_durum"] = (_oto_ok, _oto_msg)
 
             aktif_demo_kodu = str(st.session_state.get("hazir_demo_kodu") or "")
             if aktif_demo_kodu:

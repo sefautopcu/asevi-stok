@@ -301,7 +301,17 @@ def demo_ornek_verileri_olustur(referans_tarih: Optional[datetime.date] = None) 
         "denetim_izi": [],
     }
 
-def demo_oturumunu_yukle(session_state: Any, sifirla: bool = False, zorla_fabrika_ayari: bool = False) -> None:
+_DEMO_KAYIT_ANAHTARLARI = {
+    "depolar": "depolar_listesi",
+    "demirbaslar": "demirbaslar_listesi",
+}
+
+
+def demo_oturumunu_yukle(
+    session_state: Any,
+    sifirla: bool = False,
+    zorla_fabrika_ayari: bool = False,
+) -> None:
     """
     Demo verilerini yükler. Müşterinin bilgisayarına kaydedilmiş demo işlemleri varsa
     F5 sonrasında bunları korur; yoksa örnek verileri oluşturup yerel diske yedekler.
@@ -311,23 +321,22 @@ def demo_oturumunu_yukle(session_state: Any, sifirla: bool = False, zorla_fabrik
 
     kurum = str(session_state.get("aktif_kurum_id") or "demo-kurum").strip().lower()
     paket = demo_ornek_verileri_olustur()
+    from src.yerel_db import yerel_ham_oku, yerel_upsert_kayit
 
-    try:
-        from src.yerel_db import yerel_ham_oku, yerel_upsert_kayit
-
-        for anahtar, varsayilan_deger in paket.items():
-            demo_anahtar = f"demo__{kurum}__{anahtar}"
-            if not zorla_fabrika_ayari:
-                durum, kayitli_veri = yerel_ham_oku(demo_anahtar)
-                if durum == "ok" and kayitli_veri is not None:
-                    session_state[anahtar] = kayitli_veri
-                    continue
-            session_state[anahtar] = varsayilan_deger
-            yerel_upsert_kayit(demo_anahtar, varsayilan_deger)
-    except Exception:
-        for anahtar, deger in paket.items():
-            session_state[anahtar] = deger
-
+    for anahtar, varsayilan_deger in paket.items():
+        kayit_anahtari = _DEMO_KAYIT_ANAHTARLARI.get(anahtar, anahtar)
+        demo_anahtar = f"demo__{kurum}__{kayit_anahtari}"
+        if not zorla_fabrika_ayari:
+            durum, kayitli_veri = yerel_ham_oku(demo_anahtar)
+            if durum == "hata":
+                raise RuntimeError(f"Demo verisi okunamadı: {demo_anahtar} ({kayitli_veri})")
+            if durum == "ok" and kayitli_veri is not None:
+                session_state[anahtar] = kayitli_veri
+                continue
+        session_state[anahtar] = varsayilan_deger
+        ok, sonuc = yerel_upsert_kayit(demo_anahtar, varsayilan_deger)
+        if not ok:
+            raise RuntimeError(f"Demo verisi kaydedilemedi: {demo_anahtar} ({sonuc})")
     session_state["_demo_verileri_yuklendi"] = True
 
 
@@ -721,6 +730,42 @@ def demo_erisim_kodu_dogrula(girilen_kod: str) -> Tuple[bool, str, Dict[str, Any
 
             kalan = (bitis_dt - bugun).days
             return True, f"Hoş geldiniz ({kayit.get('kurum_adi')}) · Kalan demo süresi: {kalan} gün", zengin_kayit
+
+    # Recover active demo licenses when the separate code registry is missing.
+    try:
+        from src.lisans_db import kurum_kaydi_getir, lisanslar_getir
+        from src.lisans_yonetimi import lisans_durumu_degerlendir
+
+        for lisans in lisanslar_getir():
+            if not isinstance(lisans, dict):
+                continue
+            if str(lisans.get("lisans_anahtari") or "").strip().upper() != temiz_kod:
+                continue
+            if str(lisans.get("periyot") or "").strip().lower() != "demo":
+                continue
+            durum = lisans_durumu_degerlendir(lisans, bugun=bugun)
+            if not durum.get("aktif"):
+                continue
+
+            kurum_id = str(lisans.get("kurum_id") or "").strip()
+            if not kurum_id:
+                continue
+            kurum = kurum_kaydi_getir(kurum_id) or {}
+            kurum_adi = str(kurum.get("kurum_adi") or kurum_id).strip()
+            bitis = str(lisans.get("bitis_tarihi") or "")[:10]
+            kalan = int(durum.get("kalan_gun") or 0)
+            return True, f"Hoş geldiniz ({kurum_adi}) · Kalan demo süresi: {kalan} gün", {
+                "kod": temiz_kod,
+                "kurum_adi": kurum_adi,
+                "kurum_id": kurum_id,
+                "il_ilce": str(
+                    kurum.get("il_ilce") or ayar_veri.get("il_ilce") or "ERZURUM / AZİZİYE"
+                ).strip().upper(),
+                "bitis": bitis,
+                "aktif": True,
+            }
+    except Exception:
+        pass
 
     # Yerel / paketlenmiş secrets.toml fallback kontrolü
     try:

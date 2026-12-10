@@ -164,7 +164,7 @@ def _supabase_ham_oku_versiyonlu(kayit_id):
 def _supabase_cas_yaz(kayit_id, beklenen_versiyon, yeni_veri):
     if st.session_state.get("demo_modu", False):
         yerel_upsert_kayit(_demo_yerel_kayit_anahtari(kayit_id), yeni_veri)
-        return True, (beklenen_versiyon or 0) + 1    
+        return True, (beklenen_versiyon or 0) + 1
     if yerel_db_aktif_mi() or not bulut_erisilebilir_mi():
         return yerel_cas_yaz(kayit_id, beklenen_versiyon, yeni_veri)
     try:
@@ -208,7 +208,7 @@ def _yerel_veya_supa_upsert(kayit_id, veri_objesi):
     if st.session_state.get("demo_modu", False):
         demo_anahtar = _demo_yerel_kayit_anahtari(kayit_id)
         yerel_upsert_kayit(demo_anahtar, veri_objesi)
-        return True, [{"id": demo_anahtar, "veri": veri_objesi}]    
+        return True, [{"id": demo_anahtar, "veri": veri_objesi}]
     if yerel_db_aktif_mi() or not bulut_erisilebilir_mi():
         return yerel_upsert_kayit(kayit_id, veri_objesi)
     r = get_http_session().post(

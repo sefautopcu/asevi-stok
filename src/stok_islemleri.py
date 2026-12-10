@@ -21,7 +21,7 @@ def _fifo_dus(kayitlar, miktar, maliyeti_hesapla):
             dusulen_kayitlar.append({"id": kayit["id"], "miktar": dusulen})
             if maliyeti_hesapla:
                 birim_fiyat = float(kayit.get("birim_fiyat") or kayit.get("fiyat") or 0.0)
-                harcanan_tutar += dusulen * birim_fiyat                
+                harcanan_tutar += dusulen * birim_fiyat
     return harcanan_tutar, dusulen_kayitlar
 
 

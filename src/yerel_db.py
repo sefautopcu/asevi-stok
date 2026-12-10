@@ -13,6 +13,8 @@ _LOCK = threading.Lock()
 def yerel_db_aktif_mi() -> bool:
     try:
         import streamlit as st
+        if st.session_state.get("demo_modu", False):
+            return True
         val = st.secrets.get("YEREL_VERITABANI_AKTIF", False)
         if isinstance(val, bool):
             return val

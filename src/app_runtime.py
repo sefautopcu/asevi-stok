@@ -49,6 +49,7 @@ from src.rapor_mail import zamanlanmis_rapor_maili_gonder
 from src.tema_ui import _tema_tercihini_yukle, tema_baglamini_hazirla, tema_stillerini_uygula
 from src.aktif_oturumlar_ui import aktif_oturumlar_sekmesini_goster
 from src.demo_ortami import (
+    _yerel_demo_ayar_oku_ve_dogrula,
     demo_erisim_kodu_dogrula,
     demo_oturumunu_yukle,
     demo_talebi_olustur,
@@ -357,6 +358,13 @@ KAYIT_ESLEME = {
     "personel_izinleri": "personel_izinleri",
     "resmi_tatiller": "resmi_tatiller",
     "yemek_uretim_arsivi": "yemek_uretim_arsivi",
+    "tedarikciler": "tedarikciler",
+    "yemek_receteleri": "yemek_receteleri",
+    "arac_seferleri": "arac_seferleri",
+    "rota_teslimat": "rota_teslimat",
+    "haftalik_menu": "haftalik_menu",
+    "denetim_izi": "denetim_izi",
+    "sabah_brifingi_uyarilari": "sabah_brifingi_uyarilari",
     "depolar_listesi": "depolar",
     "demirbaslar_listesi": "demirbaslar",
     "kritik_seviyeler": "kritik_seviyeler",
@@ -423,7 +431,7 @@ def supabase_veri_oku(kayit_id, varsayilan_deger, kritik=True, kurum_id=None):
         kid = _kurum_kodu_normalize(kurum_id)
         hedef_id = kayit_id if kid == "aziziye-asevi" else f"{kid}__{kayit_id}"
     else:
-        hedef_id = _izole_kayit_id(kayit_id)      
+        hedef_id = _izole_kayit_id(kayit_id)
 
     yerel_zorunlu = yerel_db_aktif_mi()
     bulut_kesik = bool(SUPABASE_URL and SUPABASE_KEY and not yerel_zorunlu and not bulut_erisilebilir_mi())
@@ -485,7 +493,7 @@ def supabase_veri_kaydet(kayit_id, veri_objesi, zorla=False):
         if not ok:
             _veritabani_hatasi_dur(f"'{demo_hedef_id}' demo yerel DB'ye kaydedilemedi ({sonuc})")
         return
-    
+
     hedef_id = _izole_kayit_id(kayit_id)
     yerel_zorunlu = yerel_db_aktif_mi()
     bulut_kesik = bool(SUPABASE_URL and SUPABASE_KEY and not yerel_zorunlu and not bulut_erisilebilir_mi())
@@ -539,12 +547,21 @@ def supabase_veri_kaydet(kayit_id, veri_objesi, zorla=False):
 
 def yedek_paketi_olustur():
     from src.yerel_db import yerel_db_aktif_mi, yerel_ham_oku
-    if not yerel_db_aktif_mi() and (not SUPABASE_URL or not SUPABASE_KEY):
+    yerel_zorunlu = bool(st.session_state.get("demo_modu", False)) or yerel_db_aktif_mi()
+    if not yerel_zorunlu and (not SUPABASE_URL or not SUPABASE_KEY):
         return None
     veri = {}
     for anahtar in YEDEK_ANAHTARLARI:
-        hedef_anahtar = _izole_kayit_id(anahtar)
-        durum, icerik = yerel_ham_oku(hedef_anahtar) if yerel_db_aktif_mi() else _supabase_ham_oku(hedef_anahtar)
+        if st.session_state.get("demo_modu", False):
+            kurum = _aktif_kurum_kodu()
+            hedef_anahtar = (
+                f"demo_receteler_{kurum}"
+                if anahtar == "yemek_receteleri"
+                else f"demo__{kurum}__{anahtar}"
+            )
+        else:
+            hedef_anahtar = _izole_kayit_id(anahtar)
+        durum, icerik = yerel_ham_oku(hedef_anahtar) if yerel_zorunlu else _supabase_ham_oku(hedef_anahtar)
         if durum == "hata":
             return None
         if durum == "ok":
@@ -567,7 +584,12 @@ def otomatik_yedek_al(neden):
     paket["_meta"]["neden"] = str(neden)[:200]
     from src.yerel_db import yerel_db_aktif_mi, yerel_kaydet, yerel_yedek_klasoru_al
     if yerel_db_aktif_mi():
-        yerel_kaydet("otomatik_yedek", paket)
+        kayit_id = (
+            f"demo__{_aktif_kurum_kodu()}__otomatik_yedek"
+            if st.session_state.get("demo_modu", False)
+            else "otomatik_yedek"
+        )
+        yerel_kaydet(kayit_id, paket)
         try:
             import os, json
             klasor = yerel_yedek_klasoru_al()
@@ -602,7 +624,16 @@ def yedek_geri_yukle(paket):
 
     for k, v in yazilacak.items():
         if yerel_aktif:
-            yerel_kaydet(_izole_kayit_id(k), v)
+            if st.session_state.get("demo_modu", False):
+                kurum = _aktif_kurum_kodu()
+                kayit_id = (
+                    f"demo_receteler_{kurum}"
+                    if k == "yemek_receteleri"
+                    else f"demo__{kurum}__{k}"
+                )
+            else:
+                kayit_id = _izole_kayit_id(k)
+            yerel_kaydet(kayit_id, v)
         else:
             supabase_veri_kaydet(k, v, zorla=True)
 
@@ -1493,8 +1524,18 @@ if not st.session_state.oturum_aktif:
         _cerez_demo_kod = aday_token.split(":", 1)[1].strip().upper()
         aday_token = ""
 
+    _qp_demo_kod = str(st.query_params.get("demo", "")).strip().upper() or _cerez_demo_kod
+    if (
+        not aday_token
+        and not _qp_demo_kod
+        and cerez_kontrol is not None
+        and not st.session_state.get("_cerez_beklemesi_yapildi")
+    ):
+        st.session_state["_cerez_beklemesi_yapildi"] = True
+        time.sleep(0.5)
+        st.rerun()
+
     if not aday_token:
-        _qp_demo_kod = str(st.query_params.get("demo", "")).strip().upper() or _cerez_demo_kod        
         if _qp_demo_kod.startswith("DEMO-"):
             d_gecerli, _d_mesaj, d_kayit = demo_erisim_kodu_dogrula(_qp_demo_kod)
             if d_gecerli:
@@ -1532,7 +1573,6 @@ if not st.session_state.oturum_aktif:
                         st.session_state["_demo_recete_diskten_yuklendi"] = True
                 except Exception:
                     pass
-                
 
     if aday_token:
         kayit = oturum_dogrula(aday_token)
@@ -2096,7 +2136,7 @@ if not st.session_state.oturum_aktif:
                         demo_oturumunu_yukle(st.session_state, sifirla=True)
                         if cerez_kontrol is not None:
                             cerez_yaz(f"DEMO_OTURUM:{_olasi_demo_kod}")
-                        st.rerun()                        
+                        st.rerun()
                     else:
                         st.error(d_mesaj)
                         st.stop()
@@ -2255,9 +2295,9 @@ if not st.session_state.oturum_aktif:
                     st.session_state["son_etkinlik"] = time.time()
                     st.query_params["demo"] = str(demo_kod_inp or "").strip().upper()
                     demo_oturumunu_yukle(st.session_state, sifirla=True)
-                    st.rerun()                    
+                    st.rerun()
                 else:
-                    st.error(d_mesaj)                    
+                    st.error(d_mesaj)
 
         if aktif_alt_panel == "teklif_talebi":
             st.markdown(
@@ -2308,7 +2348,6 @@ if not st.session_state.oturum_aktif:
 # =========================================================================
 # KURUM KİMLİĞİ, ROL VE ÜST BAR
 # =========================================================================
-from src.demo_ortami import _yerel_demo_ayar_oku_ve_dogrula
 _demo_imza_ok, _demo_imza_hata, _demo_ayar_verisi = _yerel_demo_ayar_oku_ve_dogrula()
 if not _demo_imza_ok:
     st.error(_demo_imza_hata)
@@ -2580,13 +2619,13 @@ if st.session_state.get("demo_modu", False):
     with _dm_sol:
         st.info(
             "🎯 **CANLI DEMO MODU AKTİF** — Şu an örnek verilerle dolu etkileşimli tanıtım ortamındasınız. "
-            "Tüm modülleri serbestçe deneyebilirsiniz; yaptığınız değişiklikler gerçek veritabanına kaydedilmez."
+            "Tüm modülleri serbestçe deneyebilirsiniz; değişiklikler bu bilgisayardaki yerel SQLite veritabanında tutulur ve Supabase'e gönderilmez."
         )
     with _dm_sag:
         st.markdown("<div style='margin-top:6px;'></div>", unsafe_allow_html=True)
         if st.button("🔄 Demo Verilerini Sıfırla", key="demo_sifirla_ust_btn", use_container_width=True):
             demo_oturumunu_yukle(st.session_state, sifirla=True, zorla_fabrika_ayari=True)
-            st.rerun()            
+            st.rerun()
 
 def _ana_arayuzu_ciz():
     _bekleyen_cerez = st.session_state.pop("_bekleyen_cerez_token", "")
