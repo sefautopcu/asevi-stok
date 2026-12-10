@@ -812,6 +812,7 @@ def oturumu_kapat():
     st.session_state.pop("kullanici_meta", None)
     st.session_state.pop("demo_modu", None)
     st.session_state.pop("demo_kurum_adi", None)
+    _yerel_demo_oturum_kodu_sil()
     st.query_params.clear()
 
 
@@ -1600,6 +1601,10 @@ if not st.session_state.oturum_aktif:
                 st.session_state.oturum_token = "demo-oturum-token"
                 st.session_state.oturum_bitis = time.time() + 7200
                 st.session_state["son_etkinlik"] = time.time()
+                st.query_params["demo"] = _qp_demo_kod
+                if _demo_kurum_id != "aziziye-asevi":
+                    st.query_params["kurum"] = _demo_kurum_id
+                _yerel_demo_oturum_kodu_yaz(_qp_demo_kod)
                 demo_oturumunu_yukle(st.session_state, sifirla=True)
                 try:
                     from src.yerel_db import yerel_ham_oku
