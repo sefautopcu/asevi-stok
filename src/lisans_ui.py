@@ -1760,6 +1760,8 @@ def super_admin_lisans_paneli_goster() -> None:
     with sekme6:
         from src.kurulum_exe_uret import iscc_yolu_bul as _iscc_bul
         _inno_aktif = bool(_iscc_bul())
+    if not _inno_aktif:
+        st.info("ℹ️ Tek dosyalık kurulum sihirbazı (.exe) üretimi yalnızca Inno Setup yüklü yerel Windows bilgisayarınızda (localhost:8501) aktiftir; bulut panelinden .zip paketlerini indirebilirsiniz.")
         col_musteri, col_demo, col_admin = st.columns(3)
 
         with col_musteri:
