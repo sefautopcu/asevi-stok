@@ -261,11 +261,14 @@ def _yetki_bayraklarini_hesapla() -> dict:
     is_admin_rol = oturum_acik and aktif_k != "misafir" and (
         rol_norm == "admin" or aktif_k == "admin"
     )
+    _secrets_kurum = _kurum_kodu_normalize(secret_deger("KURUM_ID", "aziziye-asevi"))
     saas_super_admin = (
         oturum_acik
         and aktif_k == "admin"
         and kurum_norm == "aziziye-asevi"
+        and _secrets_kurum == "aziziye-asevi"
         and rol_norm == "admin"
+        and not bool(st.session_state.get("demo_modu", False))
     )
     kurum_admin_modu = is_admin_rol
     yonetici_modu = is_admin_rol or saas_super_admin
