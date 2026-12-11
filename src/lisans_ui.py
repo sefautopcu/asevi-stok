@@ -1868,7 +1868,7 @@ def super_admin_lisans_paneli_goster() -> None:
 
             st.download_button(
                 "⬇️ Müşteri Satış Dosyasını (.zip) İndir",
-                data=_satis_paketi_zip_uret(
+                data=_satis_zip_src_sifrele(_satis_paketi_zip_uret(, _satis_kurum_temiz)
                     secrets_toml_metni=onizleme_secrets,
                     kurum_id=temiz_s_kod,
                     bitis_tarihi=s_bitis.strftime("%Y-%m-%d"),

@@ -295,12 +295,15 @@ def _yerel_secrets_lisans_dogrula(kurum_id: str):
         s_bitis = _anahtar_bul(veri, {"lisans_bitis", "lisans_bitis_tarihi", "bitis_tarihi"})
         hedef_k = str(kurum_id or "").strip().lower()
 
-        if s_kurum and s_kurum == hedef_k and s_bitis:
-            bitis_dt = datetime.date.fromisoformat(s_bitis[:10])
-            kalan = (bitis_dt - datetime.date.today()).days
-            if kalan >= 0:
-                return True, f"Aktif Kurumsal Lisans (Biti\u015f: {s_bitis[:10]}, Kalan: {kalan} g\u00fcn)"
-            return False, f"Lisans s\u00fcresi {s_bitis[:10]} tarihinde dolmu\u015ftur."
+        if s_kurum and s_kurum == hedef_k and hedef_k != "aziziye-asevi":
+            if s_bitis:
+                temiz_tarih = s_bitis[:10].replace("/", "-").replace(".", "-")
+                bitis_dt = datetime.date.fromisoformat(temiz_tarih)
+                kalan = (bitis_dt - datetime.date.today()).days
+                if kalan >= 0:
+                    return True, f"Aktif Kurumsal Lisans (Biti\u015f: {temiz_tarih}, Kalan: {kalan} g\u00fcn)"
+                return False, f"Lisans s\u00fcresi {temiz_tarih} tarihinde dolmu\u015ftur."
+            return True, "Aktif Kurumsal Lisans (Yerel Kurum Do\u011fruland\u0131)"
     except Exception:
         pass
     return None, ""
