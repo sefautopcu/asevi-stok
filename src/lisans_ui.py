@@ -1274,16 +1274,15 @@ def super_admin_lisans_paneli_goster() -> None:
     m3.metric("15 Gün İçinde Bitecek", yaklasan_bitis_sayisi)
     m4.metric("Yıllık Tahmini Hacim", _tl_bicimlendir(toplam_yillik_hacim))
 
-    sekme1, sekme2, sekme3, sekme4, sekme5, sekme6 = st.tabs(
-        [
+    sekme1, sekme2, sekme3, sekme4, sekme5, sekme6, sekme7 = st.tabs([
             "➕ Yeni Kurum & Lisans Üret",
             "📋 Lisanslar & Süre Yönetimi",
             "🏢 Kurum Rehberi",
             "💳 Paket & Fiyat Ayarları",
             "📩 Demo Talepleri & Kodları",
             "📦 Satış, Demo & Admin Dosyası Üretici",
-        ]
-    )
+        "🚀 Sürüm & Güncelleme",
+    ])
 
     # ------------------------------------------------------------------
     # SEKME 1: YENİ KURUM VE LİSANS ANAHTARI ÜRETİMİ
