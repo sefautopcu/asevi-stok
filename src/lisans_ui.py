@@ -22,7 +22,7 @@ def _satis_zip_src_sifrele(zip_bayt: bytes, kurum_id: str) -> bytes:
                     tam = os.path.join(kok, d)
                     bagil = os.path.relpath(tam, gecici).replace("\\", "/")
                     zf_yaz.write(tam, bagil)
-        return _satis_zip_src_sifrele(yeni_buf.getvalue(), kurum_id)
+        return yeni_buf.getvalue()
 
 
 def _kaynak_kod_paketle_bayt(ham_bayt: bytes, dosya_adi: str) -> bytes:
