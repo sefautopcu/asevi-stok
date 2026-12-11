@@ -386,3 +386,25 @@ def saas_surum_yonetimi_sekmesi_goster(st: Any, kurumlar: List[Dict[str, Any]]) 
             st.success(f"\u2705 {msg}")
         else:
             st.error(msg)
+
+
+def kaynak_kodlari_pyc_koru(kok_dizin: Optional[str] = None) -> int:
+    """src/ klasorundeki acik .py dosyalarini .pyc ikili dosyalarina derler ve .py kaynaklarini siler."""
+    import py_compile
+    kok = _proje_koku_bul(kok_dizin)
+    src_dizin = os.path.join(kok, "src")
+    if not os.path.isdir(src_dizin):
+        return 0
+    derlenen = 0
+    for kok_yol, _, dosyalar in os.walk(src_dizin):
+        for d in dosyalar:
+            if d.endswith(".py") and d != "__init__.py":
+                py_yol = os.path.join(kok_yol, d)
+                pyc_yol = py_yol + "c"
+                try:
+                    py_compile.compile(py_yol, cfile=pyc_yol, doraise=True)
+                    os.remove(py_yol)
+                    derlenen += 1
+                except Exception:
+                    pass
+    return derlenen

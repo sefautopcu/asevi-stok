@@ -940,3 +940,20 @@ def lisans_guncelle(
         return False, f"Güncelleme başarısız (HTTP {resp.status_code}): {resp.text[:160]}"
     except Exception as exc:
         return False, f"Bağlantı hatası: {exc}"
+
+
+def _yerel_secrets_lisans_dogrula(kurum_id: str):
+    try:
+        import datetime
+        from src.cekirdek import secret_deger
+        s_kurum = str(secret_deger("KURUM_ID", "") or "").strip().lower()
+        s_bitis = str(secret_deger("LISANS_BITIS", "") or "").strip()
+        if s_kurum and s_kurum == str(kurum_id or "").strip().lower() and s_bitis:
+            bitis_dt = datetime.date.fromisoformat(s_bitis[:10])
+            kalan = (bitis_dt - datetime.date.today()).days
+            if kalan >= 0:
+                return True, f"Aktif Kurumsal Lisans (Bitiş: {s_bitis[:10]}, Kalan: {kalan} gün)"
+            return False, f"Lisans süresi {s_bitis[:10]} tarihinde dolmuştur."
+    except Exception:
+        pass
+    return None, ""
