@@ -942,13 +942,14 @@ def lisans_guncelle(
         return False, f"Bağlantı hatası: {exc}"
 
 
+
 def _yerel_secrets_lisans_dogrula(kurum_id: str):
     try:
         import datetime
         from src.cekirdek import secret_deger
         s_kurum = str(secret_deger("KURUM_ID", "") or "").strip().lower()
-        s_bitis = str(secret_deger("LISANS_BITIS", "") or "").strip()
-        if s_kurum and s_kurum == str(kurum_id or "").strip().lower() and s_bitis:
+        s_bitis = str(secret_deger("LISANS_BITIS", "") or secret_deger("LISANS_BITIS_TARIHI", "") or secret_deger("BITIS_TARIHI", "") or "").strip()
+        if s_kurum and s_kurum == str(kurum_id or '').strip().lower() and s_bitis:
             bitis_dt = datetime.date.fromisoformat(s_bitis[:10])
             kalan = (bitis_dt - datetime.date.today()).days
             if kalan >= 0:
@@ -957,3 +958,4 @@ def _yerel_secrets_lisans_dogrula(kurum_id: str):
     except Exception:
         pass
     return None, ""
+
