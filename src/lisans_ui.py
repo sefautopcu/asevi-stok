@@ -712,7 +712,7 @@ def _satis_paketi_zip_uret(
         )
         ek_dosyalar[lic_yol] = lic_kod
 
-    return _satis_zip_src_sifrele(_derlenmis_paket_zip_uret(, kurum_id)
+    return _satis_zip_src_sifrele(_derlenmis_paket_zip_uret(
         secrets_toml_metni=secrets_toml_metni,
         ana_klasor="Satis_Dosyasi",
         port=8501,
@@ -720,7 +720,7 @@ def _satis_paketi_zip_uret(
         ek_dosyalar=ek_dosyalar or None,
         pyd_derle=pyd_derle,
         guncel_python_sarti=True,
-    )
+    ), kurum_id)
 
 
 def _demo_ayar_imzasi_hesapla(veri_sozluk: Dict[str, Any]) -> str:
