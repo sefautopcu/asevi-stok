@@ -512,21 +512,36 @@ def _modulleri_coz():
     return _MODUL_ONBELLEK
 
 
-class _SefaAseviYukleyici(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+class _SefaAseviYukleyici(importlib.abc.MetaPathFinder, importlib.abc.InspectLoader):
     def find_spec(self, fullname, path, target=None):
         if fullname == "src" or not fullname.startswith("src."):
             return None
         if fullname in _modulleri_coz():
-            return importlib.util.spec_from_loader(fullname, self)
+            spec = importlib.util.spec_from_loader(fullname, self, origin=_BIN_YOL)
+            spec.has_location = True
+            return spec
         return None
+
+    def is_package(self, fullname):
+        return fullname == "src"
+
+    def get_source(self, fullname):
+        return _modulleri_coz().get(fullname)
+
+    def get_code(self, fullname):
+        kaynak = self.get_source(fullname)
+        if kaynak is None:
+            return None
+        return compile(kaynak, f"<sefaasevi:{fullname}>", "exec")
 
     def create_module(self, spec):
         return None
 
     def exec_module(self, module):
-        kaynak = _modulleri_coz().get(module.__name__, "")
-        module.__file__ = _BIN_YOL
-        exec(compile(kaynak, f"<sefaasevi:{module.__name__}>", "exec"), module.__dict__)
+        kod = self.get_code(module.__name__)
+        if kod is not None:
+            module.__file__ = _BIN_YOL
+            exec(kod, module.__dict__)
 
 
 if not any(isinstance(x, _SefaAseviYukleyici) for x in sys.meta_path):
