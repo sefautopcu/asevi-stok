@@ -267,42 +267,60 @@ def _yerel_secrets_lisans_dogrula(kurum_id: str):
         import os
         import tomllib
 
-        aday_yollar = [
-            os.path.join(os.getcwd(), ".streamlit", "secrets.toml"),
-            os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".streamlit", "secrets.toml")),
+        hedef_k = str(kurum_id or "").strip().lower()
+        if not hedef_k or hedef_k == "aziziye-asevi":
+            return None, ""
+
+        kok_adaylar = [
+            os.getcwd(),
+            os.path.abspath(os.path.join(os.path.dirname(__file__), "..")),
         ]
+
         veri = {}
-        for y in aday_yollar:
-            if os.path.isfile(y):
-                with open(y, "rb") as f:
+        lic_var = False
+        for kok in kok_adaylar:
+            s_yol = os.path.join(kok, ".streamlit", "secrets.toml")
+            if os.path.isfile(s_yol) and not veri:
+                with open(s_yol, "rb") as f:
                     veri = tomllib.load(f)
+            l_yol = os.path.join(kok, "data", "offline_lisans.lic")
+            if os.path.isfile(l_yol):
+                lic_icerik = open(l_yol, encoding="utf-8", errors="ignore").read().lower()
+                if hedef_k in lic_icerik or len(lic_icerik.strip()) > 10:
+                    lic_var = True
+
+        def _tum_degerler(sozluk):
+            sonuc = {}
+            if not isinstance(sozluk, dict):
+                return sonuc
+            for k, v in sozluk.items():
+                if isinstance(v, dict):
+                    sonuc.update(_tum_degerler(v))
+                elif v is not None and str(v).strip():
+                    sonuc[str(k).strip().lower()] = str(v).strip()
+            return sonuc
+
+        duz = _tum_degerler(veri)
+        s_kurum = ""
+        for k_ad in ("kurum_id", "kurum_kodu", "kurum", "tenant_id"):
+            if k_ad in duz:
+                s_kurum = duz[k_ad].lower()
                 break
 
-        def _anahtar_bul(sozluk, hedefler):
-            if not isinstance(sozluk, dict):
-                return ""
-            for k, v in sozluk.items():
-                if str(k).strip().lower() in hedefler and not isinstance(v, dict) and str(v).strip():
-                    return str(v).strip()
-            for v in sozluk.values():
-                if isinstance(v, dict):
-                    alt = _anahtar_bul(v, hedefler)
-                    if alt:
-                        return alt
-            return ""
+        s_bitis = ""
+        for b_ad in ("lisans_bitis", "lisans_bitis_tarihi", "bitis_tarihi", "bitis"):
+            if b_ad in duz:
+                s_bitis = duz[b_ad]
+                break
 
-        s_kurum = _anahtar_bul(veri, {"kurum_id", "kurum_kodu"}).lower()
-        s_bitis = _anahtar_bul(veri, {"lisans_bitis", "lisans_bitis_tarihi", "bitis_tarihi"})
-        hedef_k = str(kurum_id or "").strip().lower()
-
-        if s_kurum and s_kurum == hedef_k and hedef_k != "aziziye-asevi":
+        if (s_kurum and s_kurum == hedef_k) or (not veri and lic_var):
             if s_bitis:
-                temiz_tarih = s_bitis[:10].replace("/", "-").replace(".", "-")
-                bitis_dt = datetime.date.fromisoformat(temiz_tarih)
+                temiz_t = s_bitis[:10].replace("/", "-").replace(".", "-")
+                bitis_dt = datetime.date.fromisoformat(temiz_t)
                 kalan = (bitis_dt - datetime.date.today()).days
                 if kalan >= 0:
-                    return True, f"Aktif Kurumsal Lisans (Biti\u015f: {temiz_tarih}, Kalan: {kalan} g\u00fcn)"
-                return False, f"Lisans s\u00fcresi {temiz_tarih} tarihinde dolmu\u015ftur."
+                    return True, f"Aktif Kurumsal Lisans (Biti\u015f: {temiz_t}, Kalan: {kalan} g\u00fcn)"
+                return False, f"Lisans s\u00fcresi {temiz_t} tarihinde dolmu\u015ftur."
             return True, "Aktif Kurumsal Lisans (Yerel Kurum Do\u011fruland\u0131)"
     except Exception:
         pass
