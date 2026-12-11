@@ -1822,7 +1822,7 @@ def super_admin_lisans_paneli_goster() -> None:
                 st.session_state["satis_hazir_bilgi"] = {"kurum_id": _satis_kurum_temiz, "kullanici": "admin", "sifre": _ilk_sifre}
             if st.session_state.get("satis_hazir_bilgi", {}).get("kurum_id") == _satis_kurum_temiz:
                 _sb = st.session_state["satis_hazir_bilgi"]
-                st.success(f"? M??teri Giri? Bilgileri Haz?r ? Kurum Kodu: `{_sb['kurum_id']}` | Kullan?c?: `admin` | ?ifre: `{_sb['sifre']}`")
+                st.success(f"? Müşteri Giriş Bilgileri Hazır ? Kurum Kodu: `{_sb['kurum_id']}` | Kullanıcı: `admin` | Şifre: `{_sb['sifre']}`")
 
             st.download_button(
                 "⬇️ Müşteri Satış Dosyasını (.zip) İndir",
