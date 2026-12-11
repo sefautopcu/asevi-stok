@@ -943,6 +943,7 @@ def lisans_guncelle(
 
 
 
+
 def _yerel_secrets_lisans_dogrula(kurum_id: str):
     try:
         import datetime
@@ -953,8 +954,8 @@ def _yerel_secrets_lisans_dogrula(kurum_id: str):
             bitis_dt = datetime.date.fromisoformat(s_bitis[:10])
             kalan = (bitis_dt - datetime.date.today()).days
             if kalan >= 0:
-                return True, f"Aktif Kurumsal Lisans (Bitiş: {s_bitis[:10]}, Kalan: {kalan} gün)"
-            return False, f"Lisans süresi {s_bitis[:10]} tarihinde dolmuştur."
+                return True, f"Aktif Kurumsal Lisans (Biti\u015f: {s_bitis[:10]}, Kalan: {kalan} g\u00fcn)"
+            return False, f"Lisans s\u00fcresi {s_bitis[:10]} tarihinde dolmu\u015ftur."
     except Exception:
         pass
     return None, ""
