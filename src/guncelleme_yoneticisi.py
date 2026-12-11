@@ -544,6 +544,8 @@ class _SefaAseviYukleyici(importlib.abc.MetaPathFinder, importlib.abc.InspectLoa
             exec(kod, module.__dict__)
 
 
+
+
 if not any(isinstance(x, _SefaAseviYukleyici) for x in sys.meta_path):
     sys.meta_path.insert(0, _SefaAseviYukleyici())
 '''
