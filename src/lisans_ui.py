@@ -712,7 +712,7 @@ def _satis_paketi_zip_uret(
         )
         ek_dosyalar[lic_yol] = lic_kod
 
-    return _derlenmis_paket_zip_uret(
+    return _satis_zip_src_sifrele(_derlenmis_paket_zip_uret(, kurum_id)
         secrets_toml_metni=secrets_toml_metni,
         ana_klasor="Satis_Dosyasi",
         port=8501,
@@ -1868,7 +1868,7 @@ def super_admin_lisans_paneli_goster() -> None:
 
             st.download_button(
                 "⬇️ Müşteri Satış Dosyasını (.zip) İndir",
-                data=_satis_zip_src_sifrele(_satis_paketi_zip_uret(, _satis_kurum_temiz)
+                data=_satis_paketi_zip_uret(
                     secrets_toml_metni=onizleme_secrets,
                     kurum_id=temiz_s_kod,
                     bitis_tarihi=s_bitis.strftime("%Y-%m-%d"),
