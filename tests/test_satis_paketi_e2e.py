@@ -35,8 +35,8 @@ def test_satis_paketi_zip_tam_icerik_ve_offline_lisans_dogrulamasi():
         pyc_dosyalari = [f for f in dosyalar if f.startswith("Satis_Dosyasi/src/") and f.endswith(".pyc")]
         assert pyc_dosyalari == []
         assert "Satis_Dosyasi/src/cekirdek_paket.bin" in dosyalar
-    acik_py = [f for f in dosyalar if f.startswith("Satis_Dosyasi/src/") and f.endswith(".py") and not f.endswith("__init__.py")]
-    assert acik_py == []
+        acik_py = [f for f in dosyalar if f.startswith("Satis_Dosyasi/src/") and f.endswith(".py") and not f.endswith("__init__.py")]
+        assert acik_py == []
 
         # Gömülü offline_lisans.lic içeriğini modüldeki doğrulama fonksiyonu ile kontrol et
         lic_kodu = zf.read("Satis_Dosyasi/data/offline_lisans.lic").decode("utf-8").strip()
