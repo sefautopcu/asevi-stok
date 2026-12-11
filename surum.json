@@ -1,0 +1,8 @@
+{
+  "surum": "2.1.0",
+  "baslik": "Kararlı Kurumsal Sürüm",
+  "notlar": "Temel stok, üretim, dağıtım ve lisans yönetimi modülleri.",
+  "zorunlu": false,
+  "indirme_url": "https://github.com/sefautopcu/asevi-stok/archive/refs/heads/main.zip",
+  "yayin_tarihi": "2026-12-11"
+}

@@ -267,6 +267,18 @@ def main() -> None:
         if not _arayuzlu_kurulum_yap():
             return
 
+    try:
+        from src.guncelleme_yoneticisi import korumali_guncelleme_uygula, uzak_surum_kontrol_et
+        _g_durum = uzak_surum_kontrol_et(kok_dizin=KOK_DIZIN, zaman_asimi=2.5)
+        if _g_durum.get("guncelleme_var") and _g_durum.get("zorunlu"):
+            korumali_guncelleme_uygula(
+                indirme_url=_g_durum.get("indirme_url", ""),
+                yeni_surum_veri=_g_durum,
+                kok_dizin=KOK_DIZIN,
+            )
+    except Exception:
+        pass
+
     _masaustu_kisayolu_olustur(kisayol_adi)
     url = f"http://localhost:{port}"
 

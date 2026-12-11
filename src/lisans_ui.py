@@ -2083,3 +2083,7 @@ def super_admin_lisans_paneli_goster() -> None:
                     use_container_width=True,
                     key="admin_exe_indir_btn",
                 )
+
+    with sekme7:
+        from src.guncelleme_yoneticisi import saas_surum_yonetimi_sekmesi_goster
+        saas_surum_yonetimi_sekmesi_goster(st, kurumlar)

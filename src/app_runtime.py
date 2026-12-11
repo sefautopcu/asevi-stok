@@ -2678,6 +2678,11 @@ if st.session_state.get("demo_modu", False):
             st.rerun()
 
 def _ana_arayuzu_ciz():
+    try:
+        from src.guncelleme_yoneticisi import musteri_guncelleme_bildirimi_goster
+        musteri_guncelleme_bildirimi_goster(st, _aktif_kurum_kodu())
+    except Exception:
+        pass
     _bekleyen_cerez = st.session_state.pop("_bekleyen_cerez_token", "")
     if _bekleyen_cerez and cerez_kontrol is not None:
         cerez_yaz(_bekleyen_cerez)
