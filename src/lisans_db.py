@@ -945,19 +945,3 @@ def lisans_guncelle(
 
 
 
-def _yerel_secrets_lisans_dogrula(kurum_id: str):
-    try:
-        import datetime
-        from src.cekirdek import secret_deger
-        s_kurum = str(secret_deger("KURUM_ID", "") or "").strip().lower()
-        s_bitis = str(secret_deger("LISANS_BITIS", "") or secret_deger("LISANS_BITIS_TARIHI", "") or secret_deger("BITIS_TARIHI", "") or "").strip()
-        if s_kurum and s_kurum == str(kurum_id or '').strip().lower() and s_bitis:
-            bitis_dt = datetime.date.fromisoformat(s_bitis[:10])
-            kalan = (bitis_dt - datetime.date.today()).days
-            if kalan >= 0:
-                return True, f"Aktif Kurumsal Lisans (Biti\u015f: {s_bitis[:10]}, Kalan: {kalan} g\u00fcn)"
-            return False, f"Lisans s\u00fcresi {s_bitis[:10]} tarihinde dolmu\u015ftur."
-    except Exception:
-        pass
-    return None, ""
-

@@ -158,14 +158,14 @@ def bitis_tarihi_hesapla(
 
 
 def lisans_durumu_degerlendir(
-    from src.lisans_db import _yerel_secrets_lisans_dogrula
-    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(lisans_kaydi)
-    if _y_ok is not None:
-        return {"gecerli": _y_ok, "aktif": _y_ok, "mesaj": _y_msg, "kurum_id": lisans_kaydi}
     lisans_kaydi: Optional[Dict[str, Any]],
     bugun: Optional[datetime.date] = None,
     paket_tanimlari: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
+    from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
+    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(lisans_kaydi)
+    if _y_ok is not None:
+        return {"gecerli": _y_ok, "aktif": _y_ok, "mesaj": _y_msg, "kurum_id": lisans_kaydi}
     """
     Veritabanından gelen lisans kaydını inceler ve uygulamanın kullanacağı
     erişim kararını, kalan gün sayısını ve uyarı seviyesini döndürür.
@@ -259,3 +259,25 @@ def modul_erisimi_var_mi(lisans_durumu: Dict[str, Any], modul_kodu: str) -> bool
     if not lisans_durumu or not lisans_durumu.get("aktif"):
         return False
     return str(modul_kodu).strip() in lisans_durumu.get("moduller", [])
+
+
+def _yerel_secrets_lisans_dogrula(kurum_id: str):
+    try:
+        import datetime
+        from src.cekirdek import secret_deger
+        s_kurum = str(secret_deger("KURUM_ID", "") or "").strip().lower()
+        s_bitis = str(
+            secret_deger("LISANS_BITIS", "")
+            or secret_deger("LISANS_BITIS_TARIHI", "")
+            or secret_deger("BITIS_TARIHI", "")
+            or ""
+        ).strip()
+        if s_kurum and s_kurum == str(kurum_id or "").strip().lower() and s_bitis:
+            bitis_dt = datetime.date.fromisoformat(s_bitis[:10])
+            kalan = (bitis_dt - datetime.date.today()).days
+            if kalan >= 0:
+                return True, f"Aktif Kurumsal Lisans (Biti\u015f: {s_bitis[:10]}, Kalan: {kalan} g\u00fcn)"
+            return False, f"Lisans s\u00fcresi {s_bitis[:10]} tarihinde dolmu\u015ftur."
+    except Exception:
+        pass
+    return None, ""

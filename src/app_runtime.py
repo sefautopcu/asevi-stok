@@ -1462,10 +1462,6 @@ def _uretim_kayitlari_ayni_islem_mi(arsiv_kayit, log_kayit):
 
 
 def test_verilerini_temizle(sayfa, secimler):
-    from src.lisans_db import _yerel_secrets_lisans_dogrula
-    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(sayfa)
-    if _y_ok is not None:
-        return _y_ok, _y_msg
     _dinamik_fn = globals().get("dinamik_test_verisi_koleksiyonlarini_al")
     sayfa_koleksiyonlari = (
         _dinamik_fn() if callable(_dinamik_fn) else test_verisi_sayfa_koleksiyonlari()
