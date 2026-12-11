@@ -1812,12 +1812,12 @@ def super_admin_lisans_paneli_goster() -> None:
             _satis_kurum_temiz = kurum_kodu_temizle(s_kurum_kodu or s_kurum_adi)
             if st.button("🔐 Müşteri Kurumunu & Admin Şifresini Hazırla", key="satis_kurum_admin_hazirla_btn", use_container_width=True):
                 from src.lisans_db import demo_kurum_ve_lisans_hazirla
-                from src.kullanici_yonetimi import kurum_kullanicilari_getir, kurum_kullanicilari_kaydet, sifre_hashle
+                from src.kullanici_yonetimi import kurum_kullanicilarini_getir, kurum_kullanicilari_kaydet, sifre_hashle_yeni
                 _ilk_sifre = f"Asevi{abs(hash(_satis_kurum_temiz)) % 9000 + 1000}!"
                 demo_kurum_ve_lisans_hazirla(kurum_id=_satis_kurum_temiz, kurum_adi=s_kurum_adi.strip(), bitis_tarihi=s_bitis, paket_tipi="Kurumsal")
-                _mevcut_k = kurum_kullanicilari_getir(_satis_kurum_temiz) or {}
+                _mevcut_k = kurum_kullanicilarini_getir(_satis_kurum_temiz) or {}
                 if "admin" not in _mevcut_k:
-                    _mevcut_k["admin"] = {"sifre": sifre_hashle(_ilk_sifre), "rol": "admin", "ad_soyad": f"{s_kurum_adi.strip()} Yöneticisi", "kurum_id": _satis_kurum_temiz, "sifre_degistirildi": True}
+                    _mevcut_k["admin"] = {"sifre": sifre_hashle_yeni(_ilk_sifre), "rol": "admin", "ad_soyad": f"{s_kurum_adi.strip()} Yöneticisi", "kurum_id": _satis_kurum_temiz, "sifre_degistirildi": True}
                     kurum_kullanicilari_kaydet(_mevcut_k, _satis_kurum_temiz)
                 st.session_state["satis_hazir_bilgi"] = {"kurum_id": _satis_kurum_temiz, "kullanici": "admin", "sifre": _ilk_sifre}
             if st.session_state.get("satis_hazir_bilgi", {}).get("kurum_id") == _satis_kurum_temiz:
