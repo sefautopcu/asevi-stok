@@ -234,6 +234,8 @@ def korumali_guncelleme_uygula(
                 if os.path.isfile(k_surum):
                     with open(k_surum, "r", encoding="utf-8") as f:
                         guncel_meta = json.load(f)
+            if os.path.isfile(os.path.join(kok, "src", "cekirdek_paket.bin")) or any(f.endswith(".py") and f != "__init__.py" for f in os.listdir(hedef_src)) is False:
+                pass
             if guncel_meta.get("surum"):
                 yerel_surum_bilgisi_yaz(guncel_meta, kok)
 
@@ -408,3 +410,127 @@ def kaynak_kodlari_pyc_koru(kok_dizin: Optional[str] = None) -> int:
                 except Exception:
                     pass
     return derlenen
+
+
+def _kurum_anahtari_uret(kurum_id: str) -> bytes:
+    import hashlib
+    tuz = f"sefaasevi-koruma-2026::{str(kurum_id or '').strip().lower()}".encode("utf-8")
+    return hashlib.sha256(tuz).digest()
+
+
+def _bayt_sifrele_xor(veri: bytes, anahtar: bytes) -> bytes:
+    import hashlib
+    uzunluk = len(veri)
+    akis = bytearray()
+    sayac = 0
+    while len(akis) < uzunluk:
+        akis.extend(hashlib.sha256(anahtar + sayac.to_bytes(4, "big")).digest())
+        sayac += 1
+    return bytes(a ^ b for a, b in zip(veri, akis[:uzunluk]))
+
+
+def src_sifreli_pakete_donustur(src_dizin: str, kurum_id: str) -> None:
+    """src/ icindeki tum .py dosyalarini siler, yerine kurum_id'ye kilitli sifreli cekirdek_paket.bin koyar."""
+    import json
+    import zlib
+
+    moduller = {}
+    for kok, _, dosyalar in os.walk(src_dizin):
+        for d in dosyalar:
+            if d.endswith(".py") and d != "__init__.py":
+                tam_yol = os.path.join(kok, d)
+                bagil = os.path.relpath(tam_yol, src_dizin).replace("\\", "/")
+                modul_adi = "src." + bagil[:-3].replace("/", ".")
+                with open(tam_yol, "r", encoding="utf-8") as f:
+                    moduller[modul_adi] = f.read()
+                os.remove(tam_yol)
+
+    if not moduller:
+        return
+
+    ham_json = json.dumps(moduller, ensure_ascii=False).encode("utf-8")
+    sikisik = zlib.compress(ham_json, level=9)
+    sifreli = _bayt_sifrele_xor(sikisik, _kurum_anahtari_uret(kurum_id))
+
+    with open(os.path.join(src_dizin, "cekirdek_paket.bin"), "wb") as f:
+        f.write(sifreli)
+
+    yukleyici_init = '''import hashlib
+import importlib.abc
+import importlib.util
+import json
+import os
+import sys
+import tomllib
+import zlib
+
+_PAKET_DIZIN = os.path.dirname(os.path.abspath(__file__))
+_BIN_YOL = os.path.join(_PAKET_DIZIN, "cekirdek_paket.bin")
+_MODUL_ONBELLEK = None
+
+
+def _aktif_kurum_bul() -> str:
+    for aday in (
+        os.path.join(os.getcwd(), ".streamlit", "secrets.toml"),
+        os.path.abspath(os.path.join(_PAKET_DIZIN, "..", ".streamlit", "secrets.toml")),
+    ):
+        if os.path.isfile(aday):
+            try:
+                with open(aday, "rb") as f:
+                    v = tomllib.load(f)
+                for k, val in v.items():
+                    if str(k).lower() in ("kurum_id", "kurum_kodu") and isinstance(val, str) and val.strip():
+                        return val.strip().lower()
+                for val in v.values():
+                    if isinstance(val, dict):
+                        for k2, val2 in val.items():
+                            if str(k2).lower() in ("kurum_id", "kurum_kodu") and isinstance(val2, str) and val2.strip():
+                                return val2.strip().lower()
+            except Exception:
+                pass
+    return ""
+
+
+def _modulleri_coz():
+    global _MODUL_ONBELLEK
+    if _MODUL_ONBELLEK is not None:
+        return _MODUL_ONBELLEK
+    if not os.path.isfile(_BIN_YOL):
+        _MODUL_ONBELLEK = {}
+        return _MODUL_ONBELLEK
+    kurum = _aktif_kurum_bul()
+    anahtar = hashlib.sha256(f"sefaasevi-koruma-2026::{kurum}".encode("utf-8")).digest()
+    with open(_BIN_YOL, "rb") as f:
+        sifreli = f.read()
+    akis = bytearray()
+    sayac = 0
+    while len(akis) < len(sifreli):
+        akis.extend(hashlib.sha256(anahtar + sayac.to_bytes(4, "big")).digest())
+        sayac += 1
+    cozulmus = bytes(a ^ b for a, b in zip(sifreli, akis[:len(sifreli)]))
+    _MODUL_ONBELLEK = json.loads(zlib.decompress(cozulmus).decode("utf-8"))
+    return _MODUL_ONBELLEK
+
+
+class _SefaAseviYukleyici(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+    def find_spec(self, fullname, path, target=None):
+        if fullname == "src" or not fullname.startswith("src."):
+            return None
+        if fullname in _modulleri_coz():
+            return importlib.util.spec_from_loader(fullname, self)
+        return None
+
+    def create_module(self, spec):
+        return None
+
+    def exec_module(self, module):
+        kaynak = _modulleri_coz().get(module.__name__, "")
+        module.__file__ = _BIN_YOL
+        exec(compile(kaynak, f"<sefaasevi:{module.__name__}>", "exec"), module.__dict__)
+
+
+if not any(isinstance(x, _SefaAseviYukleyici) for x in sys.meta_path):
+    sys.meta_path.insert(0, _SefaAseviYukleyici())
+'''
+    with open(os.path.join(src_dizin, "__init__.py"), "w", encoding="utf-8") as f:
+        f.write(yukleyici_init)

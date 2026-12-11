@@ -1,4 +1,30 @@
 
+def _satis_zip_src_sifrele(zip_bayt: bytes, kurum_id: str) -> bytes:
+    import io
+    import os
+    import tempfile
+    import zipfile
+    from src.guncelleme_yoneticisi import src_sifreli_pakete_donustur
+
+    with tempfile.TemporaryDirectory() as gecici:
+        with zipfile.ZipFile(io.BytesIO(zip_bayt), "r") as zf_oku:
+            zf_oku.extractall(gecici)
+
+        for kok, klasorler, _ in os.walk(gecici):
+            if "src" in klasorler:
+                src_sifreli_pakete_donustur(os.path.join(kok, "src"), kurum_id)
+                break
+
+        yeni_buf = io.BytesIO()
+        with zipfile.ZipFile(yeni_buf, "w", compression=zipfile.ZIP_DEFLATED) as zf_yaz:
+            for kok, _, dosyalar in os.walk(gecici):
+                for d in dosyalar:
+                    tam = os.path.join(kok, d)
+                    bagil = os.path.relpath(tam, gecici).replace("\\", "/")
+                    zf_yaz.write(tam, bagil)
+        return _satis_zip_src_sifrele(yeni_buf.getvalue(), kurum_id)
+
+
 def _kaynak_kod_paketle_bayt(ham_bayt: bytes, dosya_adi: str) -> bytes:
     """Satis ZIP icinde kaynak kodlari okunamaz sikistirilmis ikili yukleyiciye donusturur."""
     if not dosya_adi.endswith(".py") or dosya_adi.endswith("__init__.py"):

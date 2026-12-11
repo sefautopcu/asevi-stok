@@ -264,15 +264,38 @@ def modul_erisimi_var_mi(lisans_durumu: Dict[str, Any], modul_kodu: str) -> bool
 def _yerel_secrets_lisans_dogrula(kurum_id: str):
     try:
         import datetime
-        from src.cekirdek import secret_deger
-        s_kurum = str(secret_deger("KURUM_ID", "") or "").strip().lower()
-        s_bitis = str(
-            secret_deger("LISANS_BITIS", "")
-            or secret_deger("LISANS_BITIS_TARIHI", "")
-            or secret_deger("BITIS_TARIHI", "")
-            or ""
-        ).strip()
-        if s_kurum and s_kurum == str(kurum_id or "").strip().lower() and s_bitis:
+        import os
+        import tomllib
+
+        aday_yollar = [
+            os.path.join(os.getcwd(), ".streamlit", "secrets.toml"),
+            os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".streamlit", "secrets.toml")),
+        ]
+        veri = {}
+        for y in aday_yollar:
+            if os.path.isfile(y):
+                with open(y, "rb") as f:
+                    veri = tomllib.load(f)
+                break
+
+        def _anahtar_bul(sozluk, hedefler):
+            if not isinstance(sozluk, dict):
+                return ""
+            for k, v in sozluk.items():
+                if str(k).strip().lower() in hedefler and not isinstance(v, dict) and str(v).strip():
+                    return str(v).strip()
+            for v in sozluk.values():
+                if isinstance(v, dict):
+                    alt = _anahtar_bul(v, hedefler)
+                    if alt:
+                        return alt
+            return ""
+
+        s_kurum = _anahtar_bul(veri, {"kurum_id", "kurum_kodu"}).lower()
+        s_bitis = _anahtar_bul(veri, {"lisans_bitis", "lisans_bitis_tarihi", "bitis_tarihi"})
+        hedef_k = str(kurum_id or "").strip().lower()
+
+        if s_kurum and s_kurum == hedef_k and s_bitis:
             bitis_dt = datetime.date.fromisoformat(s_bitis[:10])
             kalan = (bitis_dt - datetime.date.today()).days
             if kalan >= 0:
