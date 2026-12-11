@@ -1,4 +1,4 @@
-﻿import struct
+import struct
 
 
 def _id_item(govde: bytes) -> bytes:

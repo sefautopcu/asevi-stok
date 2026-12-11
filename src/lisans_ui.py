@@ -1,3 +1,18 @@
+
+def _kaynak_kod_paketle_bayt(ham_bayt: bytes, dosya_adi: str) -> bytes:
+    """Satis ZIP icinde kaynak kodlari okunamaz sikistirilmis ikili yukleyiciye donusturur."""
+    if not dosya_adi.endswith(".py") or dosya_adi.endswith("__init__.py"):
+        return ham_bayt
+    import base64
+    import zlib
+    sikisik = base64.b64encode(zlib.compress(ham_bayt, level=9))
+    stub = (
+        b"# sefaasevi korumali modul\n"
+        b"import base64, zlib\n"
+        b"exec(compile(zlib.decompress(base64.b64decode(" + repr(sikisik).encode("ascii") + b")), __file__, 'exec'))\n"
+    )
+    return stub
+
 # src/lisans_ui.py
 import datetime
 import hashlib

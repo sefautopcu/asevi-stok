@@ -158,6 +158,10 @@ def bitis_tarihi_hesapla(
 
 
 def lisans_durumu_degerlendir(
+    from src.lisans_db import _yerel_secrets_lisans_dogrula
+    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(lisans_kaydi)
+    if _y_ok is not None:
+        return {"gecerli": _y_ok, "aktif": _y_ok, "mesaj": _y_msg, "kurum_id": lisans_kaydi}
     lisans_kaydi: Optional[Dict[str, Any]],
     bugun: Optional[datetime.date] = None,
     paket_tanimlari: Optional[Dict[str, Any]] = None,

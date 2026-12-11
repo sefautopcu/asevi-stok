@@ -944,6 +944,7 @@ def lisans_guncelle(
 
 
 
+
 def _yerel_secrets_lisans_dogrula(kurum_id: str):
     try:
         import datetime
