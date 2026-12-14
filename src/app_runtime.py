@@ -158,6 +158,10 @@ except Exception:
 SAYFA_ANAHTARI_YEMEK_RECETELERI = "yemek_receteleri"
 
 
+APP_VERSION = "v2.1.0"
+APP_VERSION = "v2.1.0"
+LAST_UPDATE = "Aralık 2026"
+from html import escape as html_escape
 def _yerel_paket_sayfa_izni(anahtar: str, kurum_id: str = "") -> bool | None:
     try:
         ad = str(anahtar or "").strip()
@@ -2067,8 +2071,6 @@ if not st.session_state.oturum_aktif:
             unsafe_allow_html=True,
         )
         st.markdown(
-            APP_VERSION = "v2.1.0"
-            APP_VERSION = "v2.1.0"
             f"<div class='login-version'>{APP_VERSION} · {LAST_UPDATE}</div>",
             unsafe_allow_html=True,
         )
