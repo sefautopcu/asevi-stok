@@ -1,12 +1,21 @@
 
 def _yerel_kurumsal_sayfa_izni(sayfa_adi: str, kurum_id: str = "") -> bool | None:
     try:
-        if "saas" in str(sayfa_adi or "").lower():
+        ad_norm = str(sayfa_adi or "").strip()
+        if not ad_norm:
+            return None
+        if "saas" in ad_norm.lower():
             return False
-        from src.lisans_yonetimi import _yerel_paket_bilgisi_al
+        from src.lisans_yonetimi import _yerel_paket_bilgisi_al, _yerel_izinli_sayfalar_al
         pkt = _yerel_paket_bilgisi_al(kurum_id)
         if pkt and "kurumsal" in pkt.lower():
             return True
+        izinliler = _yerel_izinli_sayfalar_al(kurum_id)
+        if izinliler:
+            ad_l = ad_norm.lower()
+            for iz in izinliler:
+                if iz.lower() == ad_l or iz.lower() in ad_l or ad_l in iz.lower():
+                    return True
     except Exception:
         pass
     return None

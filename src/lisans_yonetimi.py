@@ -412,28 +412,64 @@ def _yerel_paket_bilgisi_al(kurum_id: str) -> str:
         return "Kurumsal"
 
 
+TUM_SISTEM_SAYFALARI = {'aktif_kullanici': 'sistem', 'yemek_receteleri': 'Yemek Receteleri', 'personel': 'Personel', 'kullanici_meta': 'Kullanici Meta', 'ihtiyac_sahipleri': 'Ihtiyac Sahipleri', 'dagitim_loglari': 'Dagitim Loglari', 'personeller': 'Personeller', 'personel_izinleri': 'Personel Izinleri', 'yemek_uretim_arsivi': 'Yemek Uretim Arsivi', 'depolar': 'Depolar', 'demirbaslar': 'Demirbaslar', 'tedarikciler': 'Tedarikciler', 'arac_seferleri': 'Arac Seferleri', 'haftalik_menu': 'Haftalik Menu', 'rota_teslimat': 'Rota Teslimat', 'denetim_izi': 'Denetim Izi', 'sabah_brifingi_uyarilari': 'Sabah Brifingi Uyarilari', 'arayuz_sayfa_ayarlari': 'Arayuz Sayfa Ayarlari', 'kullanicilar': 'Kullanicilar', 'aktif_kullanici_bilgi': 'Aktif Kullanici Bilgi', 'depolar_listesi': 'Depolar Listesi', 'demirbaslar_listesi': 'Demirbaslar Listesi', 'kullanici_yetkileri': 'Kullanici Yetkileri', 'otomatik_yedek': 'Otomatik Yedek', 'kullanici': 'Kullanici', 'fire': 'Fire', 'yemek_kullanim': 'Yemek Kullanim', 'kullanilmayan_depo': 'Kullanilmayan Depo', 'depo': 'Depo', 'stok': 'Stok', 'yemek_arsivi': 'Yemek Arsivi', 'yemek_adi': 'Yemek Adi', 'dagitimlar': 'Dagitimlar', 'menu': 'Menu', 'personel_ad': 'Personel Ad', 'tedarikcileri_kaydet': 'Tedarikcileri Kaydet', 'yemek_uretim_arsivini_kaydet': 'Yemek Uretim Arsivini Kaydet', 'ihtiyac_sahiplerini_kaydet': 'Ihtiyac Sahiplerini Kaydet', 'dagitim_loglarini_kaydet': 'Dagitim Loglarini Kaydet', 'personelleri_kaydet': 'Personelleri Kaydet', 'personel_izinlerini_kaydet': 'Personel Izinlerini Kaydet', 'etiket_uretim_gecmisi': 'Etiket Uretim Gecmisi', 'arac_seferlerini_kaydet': 'Arac Seferlerini Kaydet', 'yemek_receteleri_listesini_kaydet': 'Yemek Receteleri Listesini Kaydet', 'haftalik_menu_kaydet': 'Haftalik Menu Kaydet', 'rota_teslimat_kaydet': 'Rota Teslimat Kaydet', 'denetim_izi_kaydet': 'Denetim Izi Kaydet', 'sabah_brifingi_kaydet': 'Sabah Brifingi Kaydet', 'uretim_id': 'Uretim Id', 'personel_silme_mesaji': 'Personel Silme Mesaji', 'dagitim_silme_mesaji': 'Dagitim Silme Mesaji', 'aktif_menu': 'Aktif Menu', 'maks_kullanici': 'Maks Kullanici', 'chk_demo_kvkk': 'Chk Demo Kvkk', 'yasakli_menuler': 'Yasakli Menuler', 'ayar_kurum_kimlik': 'Ayar Kurum Kimlik', 'yeni_kurum_kullanici_formu': 'Yeni Kurum Kullanici Formu', 'depo_sorumlusu': 'Depo Sorumlusu', 'rapor_gorevlisi': 'Rapor Gorevlisi'}
+
+
+def _yerel_izinli_sayfalar_al(kurum_id: str = "") -> list:
+    import os
+    import tomllib
+    hedef_k = str(kurum_id or "").strip().lower()
+    if hedef_k == "aziziye-asevi":
+        return list(TUM_SISTEM_SAYFALARI.keys())
+
+    tum_anahtarlar = [k for k in TUM_SISTEM_SAYFALARI.keys() if "saas" not in k.lower()]
+    for kok in (
+        os.getcwd(),
+        os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")),
+    ):
+        s_yol = os.path.join(kok, ".streamlit", "secrets.toml")
+        if os.path.isfile(s_yol):
+            try:
+                with open(s_yol, "rb") as f:
+                    veri = tomllib.load(f)
+                stack = [veri]
+                duz = {}
+                while stack:
+                    cur = stack.pop()
+                    if isinstance(cur, dict):
+                        for k, v in cur.items():
+                            if isinstance(v, dict):
+                                stack.append(v)
+                            elif v is not None:
+                                duz[str(k).strip().lower()] = v
+                if "izinli_sayfalar" in duz:
+                    ham = duz["izinli_sayfalar"]
+                    if isinstance(ham, list):
+                        sec = [str(x).strip() for x in ham if str(x).strip() and "saas" not in str(x).lower()]
+                        if sec:
+                            return list(dict.fromkeys(sec))
+                    elif isinstance(ham, str) and ham.strip():
+                        sec = [x.strip() for x in ham.split(",") if x.strip() and "saas" not in x.lower()]
+                        if sec:
+                            return list(dict.fromkeys(sec))
+                pkt = str(duz.get("paket_adi") or duz.get("paket") or "").lower()
+                if "kurumsal" in pkt:
+                    return tum_anahtarlar
+            except Exception:
+                pass
+    return tum_anahtarlar
+
+
 def _yerel_paket_modulleri_getir(paket_adi: str) -> list:
     p_norm = (paket_adi or "Kurumsal").strip().lower()
-    harita = {}
-    tum_rt = ['yemek_receteleri', 'personel', 'kullanici_meta', 'ihtiyac_sahipleri', 'dagitim_loglari', 'personeller', 'personel_izinleri', 'yemek_uretim_arsivi', 'depolar', 'demirbaslar', 'tedarikciler', 'arac_seferleri', 'haftalik_menu', 'rota_teslimat', 'denetim_izi', 'arayuz_sayfa_ayarlari', '_otomatik_rapor_kontrol_edildi', 'kullanicilar', 'aktif_kullanici', 'aktif_kullanici_bilgi', 'depolar_listesi', 'demirbaslar_listesi', 'kullanici_yetkileri', 'kullanici', '_sifre_degisimi_tamamlandi_kullanici', 'Rota & Teslimat Takibi', 'fire', 'tedarikci iadesi', 'yemek_kullanim', 'kullanilmayan_depo', 'depo', 'stok', 'fatura_no', 'faturalar', 'yemek_arsivi', 'yemek_adi', 'dagitimlar', 'menu', 'personel_ad', 'tedarikcileri_kaydet', 'yemek_uretim_arsivini_kaydet', 'ihtiyac_sahiplerini_kaydet', 'dagitim_loglarini_kaydet', 'personelleri_kaydet', 'personel_izinlerini_kaydet', 'etiket_uretim_gecmisi', 'arac_seferlerini_kaydet', 'yemek_receteleri_listesini_kaydet', 'haftalik_menu_kaydet', 'rota_teslimat_kaydet', 'denetim_izi_kaydet', 'uretim_id', '_demo_recete_diskten_yuklendi', 'personel_silme_mesaji', ']\n    for sayfa in _arayuz_sayfa_ayarlari[', 'aktif_menu', '_aktif_kurum_maks_kullanici', 'maks_kullanici', 'yasakli_menuler', 'Rapor', 'ayar_kurum_kimlik', 'yeni_kurum_kullanici_formu', 'depo_sorumlusu', 'rapor_gorevlisi']
-
-    baslangic_list = []
-    profesyonel_list = []
-    kurumsal_list = []
-    for k, v in harita.items():
-        kl = k.lower()
-        if "ba?lang??" in kl or "baslangic" in kl:
-            baslangic_list = list(v)
-        elif "profesyonel" in kl:
-            profesyonel_list = list(v)
-        elif "kurumsal" in kl:
-            kurumsal_list = list(v)
-
+    tum_anahtarlar = [k for k in TUM_SISTEM_SAYFALARI.keys() if "saas" not in k.lower()]
+    ozel = _yerel_izinli_sayfalar_al("")
+    if "kurumsal" in p_norm:
+        return list(dict.fromkeys(tum_anahtarlar + ozel))
+    if ozel and len(ozel) < len(tum_anahtarlar):
+        return ozel
     if "ba?lang??" in p_norm or "baslangic" in p_norm:
-        secilen = baslangic_list or kurumsal_list
-    elif "profesyonel" in p_norm:
-        secilen = profesyonel_list or kurumsal_list
-    else:
-        secilen = list(dict.fromkeys(kurumsal_list + profesyonel_list + baslangic_list + tum_rt))
-
-    return [m for m in secilen if "saas" not in str(m).lower()]
+        return [k for k in tum_anahtarlar if any(w in k for w in ("genel", "stok", "depo", "yemek", "recete", "rapor"))]
+    if "profesyonel" in p_norm:
+        return [k for k in tum_anahtarlar if not any(w in k for w in ("denetim", "kpi", "yedek", "kvkk"))]
+    return tum_anahtarlar
