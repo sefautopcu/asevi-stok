@@ -1,3 +1,16 @@
+
+def _yerel_kurumsal_sayfa_izni(sayfa_adi: str, kurum_id: str = "") -> bool | None:
+    try:
+        if "saas" in str(sayfa_adi or "").lower():
+            return False
+        from src.lisans_yonetimi import _yerel_paket_bilgisi_al
+        pkt = _yerel_paket_bilgisi_al(kurum_id)
+        if pkt and "kurumsal" in pkt.lower():
+            return True
+    except Exception:
+        pass
+    return None
+
 import sys as _sys
 import types as _types
 

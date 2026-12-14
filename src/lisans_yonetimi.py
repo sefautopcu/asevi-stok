@@ -413,31 +413,27 @@ def _yerel_paket_bilgisi_al(kurum_id: str) -> str:
 
 
 def _yerel_paket_modulleri_getir(paket_adi: str) -> list:
-    import glob
-    import re
     p_norm = (paket_adi or "Kurumsal").strip().lower()
-    paket_harita = {}
-    tum_anahtarlar = []
+    harita = {}
+    tum_rt = ['yemek_receteleri', 'personel', 'kullanici_meta', 'ihtiyac_sahipleri', 'dagitim_loglari', 'personeller', 'personel_izinleri', 'yemek_uretim_arsivi', 'depolar', 'demirbaslar', 'tedarikciler', 'arac_seferleri', 'haftalik_menu', 'rota_teslimat', 'denetim_izi', 'arayuz_sayfa_ayarlari', '_otomatik_rapor_kontrol_edildi', 'kullanicilar', 'aktif_kullanici', 'aktif_kullanici_bilgi', 'depolar_listesi', 'demirbaslar_listesi', 'kullanici_yetkileri', 'kullanici', '_sifre_degisimi_tamamlandi_kullanici', 'Rota & Teslimat Takibi', 'fire', 'tedarikci iadesi', 'yemek_kullanim', 'kullanilmayan_depo', 'depo', 'stok', 'fatura_no', 'faturalar', 'yemek_arsivi', 'yemek_adi', 'dagitimlar', 'menu', 'personel_ad', 'tedarikcileri_kaydet', 'yemek_uretim_arsivini_kaydet', 'ihtiyac_sahiplerini_kaydet', 'dagitim_loglarini_kaydet', 'personelleri_kaydet', 'personel_izinlerini_kaydet', 'etiket_uretim_gecmisi', 'arac_seferlerini_kaydet', 'yemek_receteleri_listesini_kaydet', 'haftalik_menu_kaydet', 'rota_teslimat_kaydet', 'denetim_izi_kaydet', 'uretim_id', '_demo_recete_diskten_yuklendi', 'personel_silme_mesaji', ']\n    for sayfa in _arayuz_sayfa_ayarlari[', 'aktif_menu', '_aktif_kurum_maks_kullanici', 'maks_kullanici', 'yasakli_menuler', 'Rapor', 'ayar_kurum_kimlik', 'yeni_kurum_kullanici_formu', 'depo_sorumlusu', 'rapor_gorevlisi']
 
-    for yol in sorted(glob.glob("src/*.py")):
-        icerik = open(yol, encoding="utf-8").read()
-        for p_isim in ("Ba?lang??", "Profesyonel", "Kurumsal"):
-            desen = r"""["']""" + re.escape(p_isim) + r"""(?:\s+Paket)?["']\s*:\s*\[([^\]]+)\]"""
-            m = re.search(desen, icerik, re.S)
-            if m:
-                liste = re.findall(r"""["']([a-zA-Z0-9_]+)["']""", m.group(1))
-                if len(liste) > len(paket_harita.get(p_isim.lower(), [])):
-                    paket_harita[p_isim.lower()] = liste
-        for m2 in re.findall(r"""["']([a-z][a-z0-9_]{2,35})["']""", icerik):
-            if any(k in m2 for k in ("stok", "depo", "yemek", "recete", "menu", "fire", "qr", "rota", "sefer", "personel", "rapor", "analiz", "demirbas", "tedarikci", "gida", "ihtiyac", "denetim", "kpi", "ayar", "kullanici", "genel")):
-                if "saas" not in m2 and m2 not in tum_anahtarlar:
-                    tum_anahtarlar.append(m2)
+    baslangic_list = []
+    profesyonel_list = []
+    kurumsal_list = []
+    for k, v in harita.items():
+        kl = k.lower()
+        if "ba?lang??" in kl or "baslangic" in kl:
+            baslangic_list = list(v)
+        elif "profesyonel" in kl:
+            profesyonel_list = list(v)
+        elif "kurumsal" in kl:
+            kurumsal_list = list(v)
 
-    if "kurumsal" in p_norm:
-        birlesik = list(dict.fromkeys(paket_harita.get("kurumsal", []) + tum_anahtarlar))
-        return [m for m in birlesik if "saas" not in m.lower()]
-    if "profesyonel" in p_norm:
-        return [m for m in paket_harita.get("profesyonel", []) if "saas" not in m.lower()]
     if "ba?lang??" in p_norm or "baslangic" in p_norm:
-        return [m for m in paket_harita.get("ba?lang??", []) if "saas" not in m.lower()]
-    return [m for m in tum_anahtarlar if "saas" not in m.lower()]
+        secilen = baslangic_list or kurumsal_list
+    elif "profesyonel" in p_norm:
+        secilen = profesyonel_list or kurumsal_list
+    else:
+        secilen = list(dict.fromkeys(kurumsal_list + profesyonel_list + baslangic_list + tum_rt))
+
+    return [m for m in secilen if "saas" not in str(m).lower()]
