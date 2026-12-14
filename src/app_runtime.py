@@ -113,6 +113,26 @@ from src.veri_yonetimi import sabah_brifingi_uyarisi_olustur
 from src.aktif_oturumlar_ui import aktif_oturumlar_sekmesini_goster
 
 import streamlit as st
+try:
+    st.set_page_config(page_title="Aziziye A?evi ? Stok & Mutfak Y?netim Sistemi", page_icon="??", layout="wide", initial_sidebar_state="expanded")
+except Exception:
+    pass
+try:
+    from src.auth_session import cerez_oku
+except Exception:
+    pass
+try:
+    from src.auth_session import cerez_yaz
+except Exception:
+    pass
+try:
+    from src.auth_session import cerez_sil
+except Exception:
+    pass
+try:
+    cerez_kontrol = None
+except Exception:
+    cerez_kontrol = None
 import io
 import requests
 import pandas as pd
@@ -162,6 +182,19 @@ APP_VERSION = "v2.1.0"
 APP_VERSION = "v2.1.0"
 LAST_UPDATE = "Aralık 2026"
 from html import escape as html_escape
+PatternFill = None
+Font = None
+Border = None
+openpyxl = None
+Alignment = None
+components = None
+Side = None
+_oge = None
+zoneinfo = None
+html = None
+opts = None
+urun_ad = None
+birim_ad = None
 def _yerel_paket_sayfa_izni(anahtar: str, kurum_id: str = "") -> bool | None:
     try:
         ad = str(anahtar or "").strip()
