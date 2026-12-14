@@ -160,6 +160,7 @@ FERNET_KEY = "{f_key}"
 MASTER_KEY = "{m_key}"
 
 # Lisans ve Süre Doğrulama (Tarihe müdahale edilirse imza uyuşmaz ve sistem kilitlenir)
+PAKET_ADI = "Kurumsal"
 KURUM_ID = "{temiz_kurum}"
 KURUM_ADI = "{ad_temiz}"
 KURUM_IL = "{il_temiz}"
