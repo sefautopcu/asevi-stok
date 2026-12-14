@@ -1,4 +1,6 @@
 import datetime
+import hashlib
+import hmac
 import io
 import json
 import os
@@ -91,6 +93,41 @@ def _guncelleme_feed_bilgileri_al() -> Tuple[str, str]:
         url = os.getenv("GUNCELLEME_FEED_SUPABASE_URL", "").strip().rstrip("/")
         anahtar = os.getenv("GUNCELLEME_FEED_SUPABASE_ANON_KEY", "").strip()
     return url, anahtar
+
+
+def _guncelleme_imzali_mi(veri: Dict[str, Any]) -> bool:
+    from src.imza_ed25519 import ayar_degerini_al, imza_dogrula
+
+    acik_anahtar = ayar_degerini_al("SEFAASEVI_UPDATE_DOGRULAMA_ACIK_ANAHTAR")
+    if not acik_anahtar:
+        return False
+    ozet = str(veri.get("paket_sha256") or "").strip().lower()
+    if len(ozet) != 64 or any(ch not in "0123456789abcdef" for ch in ozet):
+        return False
+    imzalanan_alanlar = (
+        "surum",
+        "baslik",
+        "notlar",
+        "zorunlu",
+        "hedef_kurumlar",
+        "indirme_url",
+        "paket_sha256",
+        "yayin_tarihi",
+    )
+    imzasiz = {anahtar: veri[anahtar] for anahtar in imzalanan_alanlar if anahtar in veri}
+    if len(imzasiz) != len(imzalanan_alanlar):
+        return False
+    kanonik = json.dumps(
+        imzasiz,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return imza_dogrula(
+        kanonik,
+        str(veri.get("imza") or ""),
+        acik_anahtar=acik_anahtar,
+    )
 
 
 def _kurum_id_coz(kurum_id: str, kok_dizin: Optional[str] = None) -> str:
@@ -209,6 +246,17 @@ def uzak_surum_kontrol_et(
             "uzak_surum": mevcut_s,
             "cevrimdisi": True,
         }
+    if not _guncelleme_imzali_mi(uzak_veri):
+        return {
+            "guncelleme_var": False,
+            "mevcut_surum": mevcut_s,
+            "uzak_surum": mevcut_s,
+            "cevrimdisi": True,
+            "guvenlik_hatasi": (
+                "Güncelleme bildirimi imzası doğrulanamadı veya doğrulama açık anahtarı "
+                "yapılandırılmamış."
+            ),
+        }
 
     hedef_kurumlar = uzak_veri.get("hedef_kurumlar") or []
     temiz_kurum = _kurum_id_coz(kurum_id, kok_dizin)
@@ -224,12 +272,16 @@ def uzak_surum_kontrol_et(
     return {
         "guncelleme_var": yeni_surum_var_mi(mevcut_s, uzak_s),
         "mevcut_surum": mevcut_s,
+        "surum": uzak_s,
         "uzak_surum": uzak_s,
         "baslik": str(uzak_veri.get("baslik") or f"S\u00fcr\u00fcm {uzak_s}"),
         "notlar": str(uzak_veri.get("notlar") or ""),
         "zorunlu": bool(uzak_veri.get("zorunlu", False)),
+        "hedef_kurumlar": list(hedef_kurumlar),
         "indirme_url": str(uzak_veri.get("indirme_url") or VARSAYILAN_ZIP_URL).strip(),
         "yayin_tarihi": str(uzak_veri.get("yayin_tarihi") or ""),
+        "paket_sha256": str(uzak_veri.get("paket_sha256") or ""),
+        "imza": str(uzak_veri.get("imza") or ""),
         "cevrimdisi": False,
     }
 
@@ -266,11 +318,6 @@ def korumali_guncelleme_uygula(
 ) -> Tuple[bool, str]:
     kok = _proje_koku_bul(kok_dizin)
     try:
-        yedek_yol = guncelleme_oncesi_yedek_al(kok)
-    except Exception as exc:
-        return False, f"G\u00fcvenlik yede\u011fi al\u0131namad\u0131\u011f\u0131 i\u00e7in g\u00fcncelleme durduruldu: {exc}"
-
-    try:
         if zip_baytlari is None:
             req = urllib.request.Request(
                 indirme_url or VARSAYILAN_ZIP_URL,
@@ -278,6 +325,18 @@ def korumali_guncelleme_uygula(
             )
             with urllib.request.urlopen(req, timeout=25) as resp:
                 zip_baytlari = resp.read()
+
+        if not yeni_surum_veri or not _guncelleme_imzali_mi(yeni_surum_veri):
+            return False, "Güncelleme paketi imzası doğrulanamadı; dosyalar değiştirilmedi."
+        beklenen_ozet = str(yeni_surum_veri.get("paket_sha256") or "").strip().lower()
+        gercek_ozet = hashlib.sha256(zip_baytlari).hexdigest()
+        if not hmac.compare_digest(beklenen_ozet, gercek_ozet):
+            return False, "Güncelleme paketinin SHA-256 özeti eşleşmiyor; dosyalar değiştirilmedi."
+
+        try:
+            yedek_yol = guncelleme_oncesi_yedek_al(kok)
+        except Exception as exc:
+            return False, f"G\u00fcvenlik yede\u011fi al\u0131namad\u0131\u011f\u0131 i\u00e7in g\u00fcncelleme durduruldu: {exc}"
 
         with tempfile.TemporaryDirectory() as gecici_dizin:
             with zipfile.ZipFile(io.BytesIO(zip_baytlari), "r") as zf:
@@ -370,6 +429,7 @@ def surum_yayinla(
     zorunlu: bool = False,
     hedef_kurumlar: Optional[List[str]] = None,
     indirme_url: str = VARSAYILAN_ZIP_URL,
+    paket_sha256: str = "",
     kok_dizin: Optional[str] = None,
 ) -> Tuple[bool, str]:
     temiz_s = str(yeni_surum or "").strip().lstrip("vV")
@@ -378,6 +438,9 @@ def surum_yayinla(
     paket_url = str(indirme_url or VARSAYILAN_ZIP_URL).strip()
     if not paket_url.startswith("https://"):
         return False, "G\u00fcncelleme paketi i\u00e7in HTTPS adresi girilmelidir."
+    paket_ozeti = str(paket_sha256 or "").strip().lower()
+    if len(paket_ozeti) != 64 or any(ch not in "0123456789abcdef" for ch in paket_ozeti):
+        return False, "Yayınlanacak ZIP dosyasının 64 karakterli SHA-256 özeti gereklidir."
 
     kayit_veri = {
         "surum": temiz_s,
@@ -386,10 +449,25 @@ def surum_yayinla(
         "zorunlu": bool(zorunlu),
         "hedef_kurumlar": [str(k).strip().lower() for k in (hedef_kurumlar or []) if str(k).strip()],
         "indirme_url": paket_url,
+        "paket_sha256": paket_ozeti,
         "yayin_tarihi": datetime.date.today().strftime("%Y-%m-%d"),
     }
 
     try:
+        from src.imza_ed25519 import imza_uret
+
+        imzasiz_kanonik = json.dumps(
+            kayit_veri,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        kayit_veri["imza"] = imza_uret(
+            imzasiz_kanonik,
+            ayar_adi="SEFAASEVI_UPDATE_IMZALAMA_OZEL_ANAHTAR",
+        )
+        if not _guncelleme_imzali_mi(kayit_veri):
+            return False, "Sürüm yayınlanamadı: güncelleme imza anahtarları eksik veya eşleşmiyor."
         from src.lisans_db import _supabase_bilgileri_al
         import requests
 
@@ -433,7 +511,8 @@ def surum_yayinla(
         return False, f"S\u00fcr\u00fcm yay\u0131nlanamad\u0131: {exc}"
 
     return True, (
-        f"v{temiz_s} s\u00fcr\u00fcm bilgisi Supabase'e yay\u0131nland\u0131. ZIP paketi ayr\u0131ca {paket_url} adresinde bulunmal\u0131d\u0131r. "
+        f"v{temiz_s} s\u00fcr\u00fcm bilgisi Supabase'e imzal\u0131 olarak yay\u0131nland\u0131. "
+        f"ZIP paketi {paket_url} adresinde SHA-256 ile ayn\u0131 olmal\u0131d\u0131r. "
         "Yeni da\u011f\u0131t\u0131m paketleri g\u00fcncelleme ak\u0131\u015f\u0131na eri\u015fmek i\u00e7in "
         "GUNCELLEME_FEED_SUPABASE_URL ve GUNCELLEME_FEED_SUPABASE_ANON_KEY de\u011ferleriyle \u00fcretilmelidir; "
         "eski paketlerde surum.json dosyas\u0131n\u0131n yay\u0131nlanan depodaki s\u00fcr\u00fcm\u00fc de g\u00fcncellenmelidir."
@@ -489,6 +568,11 @@ def saas_surum_yonetimi_sekmesi_goster(st: Any, kurumlar: List[Dict[str, Any]]) 
     with c2:
         indirme_url = st.text_input("G\u00fcncelleme Paketi URL (GitHub ZIP)", value=VARSAYILAN_ZIP_URL, key="saas_surum_url_inp")
         zorunlu = st.checkbox("Zorunlu G\u00fcncelleme (M\u00fc\u015fteri a\u00e7\u0131l\u0131\u015f\u0131nda otomatik uygulans\u0131n)", value=False, key="saas_surum_zorunlu_chk")
+    paket_sha256 = st.text_input(
+        "Yay\u0131nlanan ZIP SHA-256 \u00f6zeti *",
+        key="saas_surum_sha256_inp",
+        help="PowerShell: Get-FileHash .\\guncelleme.zip -Algorithm SHA256",
+    )
 
     kurum_secenekleri = [
         str(k.get("kurum_id") or "").strip().lower()
@@ -515,6 +599,7 @@ def saas_surum_yonetimi_sekmesi_goster(st: Any, kurumlar: List[Dict[str, Any]]) 
             zorunlu=zorunlu,
             hedef_kurumlar=hedef_kurumlar,
             indirme_url=indirme_url,
+            paket_sha256=paket_sha256,
         )
         if ok:
             st.success(f"\u2705 {msg}")

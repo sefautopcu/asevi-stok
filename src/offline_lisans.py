@@ -57,9 +57,17 @@ def offline_lisans_anahtari_uret(
     ham_json = json.dumps(yuk, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     b64_yuk = base64.urlsafe_b64encode(ham_json).decode("ascii").rstrip("=")
 
-    secret = _lisans_gizli_anahtarini_al(gizli_anahtar)
-    imza = hmac.new(secret, b64_yuk.encode("ascii"), hashlib.sha256).hexdigest()[:20].upper()
-    return f"SEFA-{b64_yuk}.{imza}"
+    if gizli_anahtar:
+        secret = _lisans_gizli_anahtarini_al(gizli_anahtar)
+        imza = hmac.new(secret, b64_yuk.encode("ascii"), hashlib.sha256).hexdigest()[:20].upper()
+        return f"SEFA-{b64_yuk}.{imza}"
+    from src.imza_ed25519 import imza_uret
+
+    imza = imza_uret(
+        b64_yuk.encode("ascii"),
+        ayar_adi="SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR",
+    )
+    return f"SEFA2-{b64_yuk}.{imza}"
 
 
 def offline_lisans_anahtari_dogrula(
@@ -72,16 +80,33 @@ def offline_lisans_anahtari_dogrula(
     Offline lisans anahtarının kriptografik imzasını, kurum eşleşmesini ve bitiş tarihini doğrular.
     """
     kod = str(lisans_anahtari or "").strip()
-    if not kod.startswith("SEFA-") or "." not in kod:
+    yeni_imza = kod.startswith("SEFA2-")
+    if not (yeni_imza or kod.startswith("SEFA-")) or "." not in kod:
         return {"gecerli": False, "mesaj": "Geçersiz lisans anahtarı formatı.", "kalan_gun": 0}
 
-    govde = kod[5:]
+    govde = kod[6:] if yeni_imza else kod[5:]
     b64_yuk, verilen_imza = govde.rsplit(".", 1)
 
-    secret = _lisans_gizli_anahtarini_al(gizli_anahtar)
-    beklenen_imza = hmac.new(secret, b64_yuk.encode("ascii"), hashlib.sha256).hexdigest()[:20].upper()
-    if not hmac.compare_digest(verilen_imza.upper(), beklenen_imza):
-        return {"gecerli": False, "mesaj": "Lisans anahtarı imzası doğrulanamadı (değiştirilmiş veya sahte anahtar).", "kalan_gun": 0}
+    if yeni_imza:
+        from src.imza_ed25519 import imza_dogrula
+
+        if not imza_dogrula(
+            b64_yuk.encode("ascii"),
+            verilen_imza,
+            ayar_adi="SEFAASEVI_LISANS_DOGRULAMA_ACIK_ANAHTAR",
+        ):
+            return {"gecerli": False, "mesaj": "Lisans anahtarı imzası doğrulanamadı (değiştirilmiş veya sahte anahtar).", "kalan_gun": 0}
+    else:
+        secret = _lisans_gizli_anahtarini_al(gizli_anahtar)
+        if not secret:
+            return {
+                "gecerli": False,
+                "mesaj": "Eski HMAC lisansı için doğrulama anahtarı yapılandırılmamış.",
+                "kalan_gun": 0,
+            }
+        beklenen_imza = hmac.new(secret, b64_yuk.encode("ascii"), hashlib.sha256).hexdigest()[:20].upper()
+        if not hmac.compare_digest(verilen_imza.upper(), beklenen_imza):
+            return {"gecerli": False, "mesaj": "Lisans anahtarı imzası doğrulanamadı (değiştirilmiş veya sahte anahtar).", "kalan_gun": 0}
 
     try:
         eksik_pad = (4 - len(b64_yuk) % 4) % 4
@@ -127,6 +152,7 @@ def offline_lisans_anahtari_dogrula(
             if isinstance(yuk.get("m"), list)
             else None
         ),
+        "imza_turu": "ed25519" if yeni_imza else "legacy_hmac",
     }
 
 

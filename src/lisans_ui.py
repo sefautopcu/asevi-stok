@@ -46,12 +46,11 @@ def _kaynak_kod_paketle_bayt(ham_bayt: bytes, dosya_adi: str) -> bytes:
 
 # src/lisans_ui.py
 import datetime
-import hashlib
-import hmac
 import io
 import json
 import os
 import py_compile
+import re
 import secrets as random_secrets
 import tempfile
 import zipfile
@@ -71,7 +70,6 @@ from src.lisans_db import (
 )
 from src.lisans_yonetimi import (
     PAKET_TANIMLARI,
-    VARSAYILAN_IMZA_ANAHTARI,
     kurum_kodu_temizle,
     lisans_durumu_degerlendir,
 )
@@ -101,6 +99,31 @@ def _paket_secenek_listesi(paket_tanimlari: Dict[str, Dict[str, Any]]) -> List[s
     return oncelik + kalan
 
 
+def _dagitim_imza_ayarlarini_dogrula() -> None:
+    from src.imza_ed25519 import ayar_degerini_al, imza_dogrula, imza_uret
+
+    lisans_ozel = ayar_degerini_al("SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR")
+    lisans_acik = ayar_degerini_al("SEFAASEVI_LISANS_DOGRULAMA_ACIK_ANAHTAR")
+    guncelleme_acik = ayar_degerini_al("SEFAASEVI_UPDATE_DOGRULAMA_ACIK_ANAHTAR")
+    eksikler = []
+    if not lisans_ozel:
+        eksikler.append("SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR")
+    if not guncelleme_acik:
+        eksikler.append("SEFAASEVI_UPDATE_DOGRULAMA_ACIK_ANAHTAR")
+    if eksikler:
+        raise RuntimeError(
+            "Güvenli dağıtım için yönetici ortamında şu anahtarları yapılandırın: "
+            + ", ".join(eksikler)
+        )
+
+    if lisans_acik and not imza_dogrula(
+        b"sefaasevi-lisans-anahtar-eslesme",
+        imza_uret(b"sefaasevi-lisans-anahtar-eslesme", ozel_anahtar=lisans_ozel),
+        acik_anahtar=lisans_acik,
+    ):
+        raise RuntimeError("Lisans imzalama ve doğrulama anahtarları eşleşmiyor.")
+
+
 def _yeni_fernet_anahtari_uret() -> str:
     try:
         from cryptography.fernet import Fernet
@@ -116,24 +139,25 @@ def _secrets_lisans_imzasi_hesapla(
     paket_kodu: str = "",
     paket_modulleri: List[str] | None = None,
 ) -> str:
-    gizli = str(
-        st.secrets.get("LISANS_IMZA_ANAHTARI", VARSAYILAN_IMZA_ANAHTARI)
-        or VARSAYILAN_IMZA_ANAHTARI
-    ).strip()
     temiz_kurum = kurum_kodu_temizle(kurum_id)
     tarih_parca = str(bitis_tarihi_str or "").strip()[:10]
-    return (
-        hmac.new(
-            gizli.encode("utf-8"),
-            (
-                f"{temiz_kurum}|{tarih_parca}"
-                if not paket_kodu or paket_modulleri is None
-                else f"{temiz_kurum}|{tarih_parca}|{paket_kodu}|{','.join(sorted(set(paket_modulleri)))}"
-            ).encode("utf-8"),
-            hashlib.sha256,
+    mesaj = (
+        f"{temiz_kurum}|{tarih_parca}"
+        if not paket_kodu or paket_modulleri is None
+        else f"{temiz_kurum}|{tarih_parca}|{paket_kodu}|{','.join(sorted(set(paket_modulleri)))}"
+    )
+    from src.imza_ed25519 import ayar_degerini_al
+
+    ozel_anahtar = ayar_degerini_al("SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR")
+    if not ozel_anahtar:
+        raise RuntimeError(
+            "Yeni lisans üretmek için SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR yapılandırılmalıdır."
         )
-        .hexdigest()
-        .upper()[:16]
+    from src.imza_ed25519 import imza_uret
+
+    return imza_uret(
+        mesaj.encode("utf-8"),
+        ozel_anahtar=ozel_anahtar,
     )
 
 
@@ -167,6 +191,29 @@ def _musteri_secrets_toml_olustur(
     destek_tel = str(st.secrets.get("DESTEK_TELEFON", "05384003011")).strip()
     guncelleme_feed_url = str(st.secrets.get("GUNCELLEME_FEED_SUPABASE_URL", "") or "").strip()
     guncelleme_feed_anahtar = str(st.secrets.get("GUNCELLEME_FEED_SUPABASE_ANON_KEY", "") or "").strip()
+    from src.imza_ed25519 import ayar_degerini_al, acik_anahtari_ozelden_uret
+
+    lisans_dogrulama_anahtari = ayar_degerini_al(
+        "SEFAASEVI_LISANS_DOGRULAMA_ACIK_ANAHTAR"
+    )
+    lisans_imzalama_anahtari = ayar_degerini_al(
+        "SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR"
+    )
+    if not lisans_dogrulama_anahtari and lisans_imzalama_anahtari:
+        lisans_dogrulama_anahtari = acik_anahtari_ozelden_uret(
+            lisans_imzalama_anahtari
+        )
+    update_dogrulama_anahtari = ayar_degerini_al(
+        "SEFAASEVI_UPDATE_DOGRULAMA_ACIK_ANAHTAR"
+    )
+    update_imzalama_anahtari = ayar_degerini_al(
+        "SEFAASEVI_UPDATE_IMZALAMA_OZEL_ANAHTAR"
+    )
+    if not update_dogrulama_anahtari and update_imzalama_anahtari:
+        update_dogrulama_anahtari = acik_anahtari_ozelden_uret(
+            update_imzalama_anahtari
+        )
+    kurum_veri_dizini = f"C:/sefaasevi_yerel/{temiz_kurum}"
 
     paket_modul_satiri = (
         f"\nPAKET_MODULLERI = [{', '.join(json.dumps(m, ensure_ascii=False) for m in paket_modulleri)}]"
@@ -179,8 +226,8 @@ def _musteri_secrets_toml_olustur(
 # ==============================================================================
 
 YEREL_VERITABANI_AKTIF = true
-YEREL_DB_YOLU = "C:/sefaasevi_yerel/sefaasevi.sqlite"
-YEREL_YEDEK_KLASORU = "C:/sefaasevi_yerel/yedekler"
+YEREL_DB_YOLU = {json.dumps(kurum_veri_dizini + "/sefaasevi.sqlite", ensure_ascii=False)}
+YEREL_YEDEK_KLASORU = {json.dumps(kurum_veri_dizini + "/yedekler", ensure_ascii=False)}
 
 SUPABASE_URL = ""
 SUPABASE_KEY = ""
@@ -196,6 +243,8 @@ KURUM_ADI = {json.dumps(ad_temiz, ensure_ascii=False)}
 KURUM_IL = {json.dumps(il_temiz, ensure_ascii=False)}
 KURUM_LISANS_BITIS = {json.dumps(tarih_str, ensure_ascii=False)}
 KURUM_LISANS_IMZA = {json.dumps(imza_kodu, ensure_ascii=False)}{paket_kodu_satiri}{paket_modul_satiri}
+SEFAASEVI_LISANS_DOGRULAMA_ACIK_ANAHTAR = {json.dumps(lisans_dogrulama_anahtari, ensure_ascii=False)}
+SEFAASEVI_UPDATE_DOGRULAMA_ACIK_ANAHTAR = {json.dumps(update_dogrulama_anahtari, ensure_ascii=False)}
 
 URUN_ADI = "{urun_adi}"
 APP_URL = "http://localhost:8501"
@@ -232,6 +281,28 @@ def _demo_secrets_toml_olustur(
     ).strftime("%Y-%m-%d")
     imza_kodu = _secrets_lisans_imzasi_hesapla(temiz_kurum, bitis_tarihi_str)
     f_key = _yeni_fernet_anahtari_uret()
+    from src.imza_ed25519 import ayar_degerini_al, acik_anahtari_ozelden_uret
+
+    lisans_dogrulama_anahtari = ayar_degerini_al(
+        "SEFAASEVI_LISANS_DOGRULAMA_ACIK_ANAHTAR"
+    )
+    lisans_imzalama_anahtari = ayar_degerini_al(
+        "SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR"
+    )
+    if not lisans_dogrulama_anahtari and lisans_imzalama_anahtari:
+        lisans_dogrulama_anahtari = acik_anahtari_ozelden_uret(
+            lisans_imzalama_anahtari
+        )
+    update_dogrulama_anahtari = ayar_degerini_al(
+        "SEFAASEVI_UPDATE_DOGRULAMA_ACIK_ANAHTAR"
+    )
+    update_imzalama_anahtari = ayar_degerini_al(
+        "SEFAASEVI_UPDATE_IMZALAMA_OZEL_ANAHTAR"
+    )
+    if not update_dogrulama_anahtari and update_imzalama_anahtari:
+        update_dogrulama_anahtari = acik_anahtari_ozelden_uret(
+            update_imzalama_anahtari
+        )
     urun_adi = str(
         st.secrets.get("URUN_ADI", "sefaasevi — Kurumsal Aşevi, Stok & Mutfak Yönetim Sistemi")
     ).strip()
@@ -243,8 +314,8 @@ def _demo_secrets_toml_olustur(
 # ==============================================================================
 
 YEREL_VERITABANI_AKTIF = true
-YEREL_DB_YOLU = "C:/sefaasevi_demo_yerel/sefaasevi_demo.sqlite"
-YEREL_YEDEK_KLASORU = "C:/sefaasevi_demo_yerel/yedekler"
+YEREL_DB_YOLU = {json.dumps(f"C:/sefaasevi_demo_yerel/{temiz_kurum}/sefaasevi_demo.sqlite")}
+YEREL_YEDEK_KLASORU = {json.dumps(f"C:/sefaasevi_demo_yerel/{temiz_kurum}/yedekler")}
 
 SUPABASE_URL = ""
 SUPABASE_KEY = ""
@@ -259,6 +330,8 @@ KURUM_IL = "{il_temiz}"
 KURUM_LISANS_BITIS = "{bitis_tarihi_str}"
 KURUM_LISANS_IMZA = "{imza_kodu}"
 DEMO_ERISIM_KODU = "{demo_kodu}"
+SEFAASEVI_LISANS_DOGRULAMA_ACIK_ANAHTAR = {json.dumps(lisans_dogrulama_anahtari, ensure_ascii=False)}
+SEFAASEVI_UPDATE_DOGRULAMA_ACIK_ANAHTAR = {json.dumps(update_dogrulama_anahtari, ensure_ascii=False)}
 
 URUN_ADI = "{urun_adi}"
 APP_URL = "http://localhost:8503"
@@ -282,26 +355,16 @@ def _admin_secrets_toml_olustur(
     mail_sifre: str = "",
 ) -> str:
     """Süper Admin (aziziye-asevi / admin) klasörü için sabit secrets.toml içeriği üretir."""
-    f_key = str(
-        st.secrets.get("FERNET_KEY") or _yeni_fernet_anahtari_uret()
-    ).strip()
-    imza_anahtari = str(
-        st.secrets.get("LISANS_IMZA_ANAHTARI", VARSAYILAN_IMZA_ANAHTARI)
-        or VARSAYILAN_IMZA_ANAHTARI
-    ).strip()
+    f_key = _yeni_fernet_anahtari_uret()
     urun_adi = str(
         st.secrets.get("URUN_ADI", "sefaasevi — Kurumsal Aşevi, Stok & Mutfak Yönetim Sistemi")
     ).strip()
     destek_eposta = str(st.secrets.get("DESTEK_EPOSTA", "sefaunaltopcu@gmail.com")).strip()
     destek_tel = str(st.secrets.get("DESTEK_TELEFON", "05384003011")).strip()
-    m_sender = str(st.secrets.get("MAIL_SENDER", "aziziyeasevi@gmail.com")).strip()
     m_recipient = str(st.secrets.get("MAIL_RECIPIENT", "sefaunaltopcu@gmail.com")).strip()
-    smtp_user = str(st.secrets.get("SMTP_USER", "sefaunaltopcu@gmail.com")).strip()
-    sifre_val = mail_sifre.strip() or str(st.secrets.get("MAIL_PASSWORD", "")).strip()
 
     admin_master_key = (
         master_key.strip()
-        or str(st.secrets.get("MASTER_KEY") or "").strip()
         or random_secrets.token_urlsafe(32)
     )
     return f"""# ==============================================================================
@@ -318,27 +381,30 @@ SUPABASE_KEY = ""
 FERNET_KEY = {json.dumps(f_key, ensure_ascii=False)}
 MASTER_KEY = {json.dumps(admin_master_key, ensure_ascii=False)}
 
-# Süper Admin Kimliği ve Lisans İmza Anahtarı
+# Süper Admin Kimliği
 KURUM_ID = "aziziye-asevi"
 KURUM_ADI = "AZİZİYE AŞEVİ (SÜPER ADMİN)"
 KURUM_IL = "ERZURUM / AZİZİYE"
-LISANS_IMZA_ANAHTARI = "{imza_anahtari}"
 
 URUN_ADI = "{urun_adi}"
 APP_URL = "http://localhost:8502"
 DESTEK_EPOSTA = "{destek_eposta}"
 DESTEK_TELEFON = "{destek_tel}"
 
-MAIL_SENDER = "{m_sender}"
-MAIL_PASSWORD = {json.dumps(sifre_val, ensure_ascii=False)}
+MAIL_SENDER = ""
+MAIL_PASSWORD = ""
 MAIL_RECIPIENT = {json.dumps(m_recipient, ensure_ascii=False)}
 MAIL_SERVER = "smtp.gmail.com"
 MAIL_PORT = "587"
 
 SMTP_HOST = "smtp.gmail.com"
 SMTP_PORT = 587
-SMTP_USER = {json.dumps(smtp_user, ensure_ascii=False)}
-SMTP_PASS = {json.dumps(sifre_val, ensure_ascii=False)}
+SMTP_USER = ""
+SMTP_PASS = ""
+SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR = ""
+SEFAASEVI_LISANS_DOGRULAMA_ACIK_ANAHTAR = ""
+SEFAASEVI_UPDATE_IMZALAMA_OZEL_ANAHTAR = ""
+SEFAASEVI_UPDATE_DOGRULAMA_ACIK_ANAHTAR = ""
 """
 
 
@@ -723,6 +789,7 @@ def _satis_paketi_zip_uret(
     pyd_derle: bool = False,
 ) -> bytes:
     """Müşteri Satış Dosyası ZIP arşivi ve içine gömülü offline_lisans.lic üretir."""
+    _dagitim_imza_ayarlarini_dogrula()
     ek_dosyalar: Dict[str, str | bytes] = {}
     if kurum_id and bitis_tarihi:
         from src.offline_lisans import satis_paketi_lisans_dosyasi_hazirla
@@ -748,20 +815,15 @@ def _satis_paketi_zip_uret(
 
 
 def _demo_ayar_imzasi_hesapla(veri_sozluk: Dict[str, Any]) -> str:
-    """demo_ayar.json içeriğinin değiştirilip değiştirilmediğini denetlemek için HMAC-SHA256 imza üretir."""
-    import json
+    """demo_ayar.json içeriğini yayıncıya özel Ed25519 anahtarıyla imzalar."""
+    from src.imza_ed25519 import ayar_degerini_al, imza_uret
 
-    gizli = str(
-        st.secrets.get("LISANS_IMZA_ANAHTARI", VARSAYILAN_IMZA_ANAHTARI)
-        or VARSAYILAN_IMZA_ANAHTARI
-    ).strip()
     imzasiz = {k: v for k, v in veri_sozluk.items() if k != "imza"}
     kanonik = json.dumps(imzasiz, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hmac.new(
-        gizli.encode("utf-8"),
+    return imza_uret(
         kanonik.encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest().upper()
+        ayar_adi="SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR",
+    )
 
 
 def _demo_paketi_zip_uret(
@@ -774,6 +836,7 @@ def _demo_paketi_zip_uret(
     pyd_derle: bool = False,
 ) -> bytes:
     """Süreli Demo Paketi (Demo_Dosyasi) ZIP arşivi ve imzalı demo doğrulama dosyalarını üretir."""
+    _dagitim_imza_ayarlarini_dogrula()
     import json
 
     gun_sayisi = max(1, int(gecerlilik_gun))
@@ -873,7 +936,28 @@ def _admin_paketi_zip_uret(admin_secrets_metni: str) -> bytes:
         cfg_yol = os.path.join(proje_koku, ".streamlit", "config.toml")
         if os.path.isfile(cfg_yol):
             zf.write(cfg_yol, f"{ana_klasor}/.streamlit/config.toml")
-        zf.writestr(f"{ana_klasor}/.streamlit/secrets.toml", admin_secrets_metni.encode("utf-8"))
+        guvenli_secrets = re.sub(
+            r"(?im)^(\s*(?:LISANS_IMZA_ANAHTARI|SEFAASEVI_LISANS_SECRET|"
+            r"SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR|"
+            r"SEFAASEVI_UPDATE_IMZALAMA_OZEL_ANAHTAR|MAIL_PASSWORD|SMTP_PASS|SUPABASE_KEY|"
+            r"SUPABASE_SERVICE_ROLE_KEY|SUPABASE_ANON_KEY)\s*=\s*).*$",
+            r'\1""',
+            admin_secrets_metni,
+        )
+        zf.writestr(f"{ana_klasor}/.streamlit/secrets.toml", guvenli_secrets.encode("utf-8"))
+        zf.writestr(
+            f"{ana_klasor}/ADMIN_GUVENLIK_KURULUMU.txt",
+            (
+                "Bu kurulum arşivi özel lisans imzalama anahtarı, Supabase anahtarı ve SMTP parolası içermez.\n"
+                "Gerekliyse bu değerleri yalnızca güvenilir yönetici cihazında, arşiv açıldıktan sonra "
+                ".streamlit/secrets.toml içine ekleyin. Arşivi veya yapılandırma dosyasını müşterilerle paylaşmayın.\n"
+                "Yeni satış/demo dağıtımları için Ed25519 lisans özel anahtarı ve güncelleme doğrulama açık anahtarı "
+                "yapılandırılmalıdır. Güncelleme yayınlamak için ayrıca eşleşen güncelleme imzalama özel anahtarı gerekir. "
+                "Özel anahtarları ZIP dosyalarına veya müşteri cihazlarına koymayın.\n"
+                "Müşteri verisi varsayılan olarak yerel cihazda tutulur; Supabase bağlantısını ancak RLS "
+                "politikalarını yapılandırıp test ettikten sonra açın.\n"
+            ).encode("utf-8"),
+        )
 
         for alt_klasor in ("src", "tests"):
             klasor_yolu = os.path.join(proje_koku, alt_klasor)
@@ -1457,32 +1541,40 @@ def super_admin_lisans_paneli_goster() -> None:
                                 f"⚠️ E-posta gönderilemedi: {uretilen.get('_mail_mesaji', 'Bilinmeyen hata')}"
                             )
 
-                        hazir_secrets = _musteri_secrets_toml_olustur(
-                            kurum_id=temiz_kod,
-                            kurum_adi=yeni_kurum_adi.strip(),
-                            kurum_il=yeni_kurum_il.strip(),
-                            bitis_tarihi_str=str(uretilen.get("bitis_tarihi", "")),
-                            paket_kodu=secilen_paket,
-                            paket_adi=str(paket_tanimlari[secilen_paket]["gorunen_ad"]),
-                            paket_modulleri=list(paket_tanimlari[secilen_paket]["moduller"]),
-                        )
-                        st.markdown("#### 📄 Bu Kuruma Özel `secrets.toml` Dosyası")
-                        st.code(hazir_secrets, language="toml")
-                        _p_bilgi_zip = paket_tanimlari.get(secilen_paket) or {}
-                        st.download_button(
-                            "📦 Bu Kurum İçin Hazır Satış Dosyası (.zip) İndir",
-                            data=_satis_paketi_zip_uret(
+                        try:
+                            hazir_secrets = _musteri_secrets_toml_olustur(
+                                kurum_id=temiz_kod,
+                                kurum_adi=yeni_kurum_adi.strip(),
+                                kurum_il=yeni_kurum_il.strip(),
+                                bitis_tarihi_str=str(uretilen.get("bitis_tarihi", "")),
+                                paket_kodu=secilen_paket,
+                                paket_adi=str(paket_tanimlari[secilen_paket]["gorunen_ad"]),
+                                paket_modulleri=list(paket_tanimlari[secilen_paket]["moduller"]),
+                            )
+                            _p_bilgi_zip = paket_tanimlari.get(secilen_paket) or {}
+                            satis_zip = _satis_paketi_zip_uret(
                                 secrets_toml_metni=hazir_secrets,
                                 kurum_id=temiz_kod,
                                 bitis_tarihi=str(uretilen.get("bitis_tarihi", "")),
                                 max_kullanici=int(_p_bilgi_zip.get("maks_kullanici", 15)),
                                 paket_adi=secilen_paket,
                                 paket_modulleri=list(_p_bilgi_zip.get("moduller", [])),
-                            ),
-                            file_name=f"Satis_Dosyasi_{temiz_kod}.zip",
-                            mime="application/zip",
-                            key=f"dl_satis_zip_{temiz_kod}",
-                        )
+                            )
+                        except (RuntimeError, ValueError) as exc:
+                            st.error(
+                                "Lisans kaydı oluşturuldu ancak güvenli müşteri ZIP'i üretilemedi. "
+                                f"İmzalama yapılandırmasını tamamlayın: {exc}"
+                            )
+                        else:
+                            st.markdown("#### 📄 Bu Kuruma Özel `secrets.toml` Dosyası")
+                            st.code(hazir_secrets, language="toml")
+                            st.download_button(
+                                "📦 Bu Kurum İçin Hazır Satış Dosyası (.zip) İndir",
+                                data=satis_zip,
+                                file_name=f"Satis_Dosyasi_{temiz_kod}.zip",
+                                mime="application/zip",
+                                key=f"dl_satis_zip_{temiz_kod}",
+                            )
                     else:
                         st.error(l_mesaj)
 
@@ -1871,17 +1963,22 @@ def super_admin_lisans_paneli_goster() -> None:
             s_paket_bilgi = paket_tanimlari[s_paket]
 
             temiz_s_kod = kurum_kodu_temizle(s_kurum_kodu or s_kurum_adi)
-            onizleme_secrets = _musteri_secrets_toml_olustur(
-                kurum_id=temiz_s_kod,
-                kurum_adi=s_kurum_adi.strip(),
-                kurum_il=s_kurum_il.strip(),
-                bitis_tarihi_str=s_bitis.strftime("%Y-%m-%d"),
-                paket_kodu=s_paket,
-                paket_adi=str(s_paket_bilgi["gorunen_ad"]),
-                paket_modulleri=list(s_paket_bilgi["moduller"]),
-            )
-            with st.expander("📄 Müşteri `secrets.toml` Önizle", expanded=False):
-                st.code(onizleme_secrets, language="toml")
+            try:
+                onizleme_secrets = _musteri_secrets_toml_olustur(
+                    kurum_id=temiz_s_kod,
+                    kurum_adi=s_kurum_adi.strip(),
+                    kurum_il=s_kurum_il.strip(),
+                    bitis_tarihi_str=s_bitis.strftime("%Y-%m-%d"),
+                    paket_kodu=s_paket,
+                    paket_adi=str(s_paket_bilgi["gorunen_ad"]),
+                    paket_modulleri=list(s_paket_bilgi["moduller"]),
+                )
+            except (RuntimeError, ValueError) as exc:
+                onizleme_secrets = None
+                st.warning(f"Güvenli müşteri paketi için imzalama anahtarı gerekli: {exc}")
+            if onizleme_secrets:
+                with st.expander("📄 Müşteri `secrets.toml` Önizle", expanded=False):
+                    st.code(onizleme_secrets, language="toml")
 
             s_pyd_secimi = st.checkbox(
                 "🔒 Cython (.pyd) İkili Kod Koruması Kullan (Derleyici gerektirir)",
@@ -1917,25 +2014,34 @@ def super_admin_lisans_paneli_goster() -> None:
                 _sb = st.session_state["satis_hazir_bilgi"]
                 st.success(f"✅ Müşteri Giriş Bilgileri Hazır — Kurum Kodu: `{_sb['kurum_id']}` | Kullanıcı: `admin` | Şifre: `{_sb['sifre']}`")
 
-            _satis_zip_verisi = _satis_paketi_zip_uret(
-                secrets_toml_metni=onizleme_secrets,
-                kurum_id=temiz_s_kod,
-                bitis_tarihi=s_bitis.strftime("%Y-%m-%d"),
-                max_kullanici=int(s_paket_bilgi.get("maks_kullanici", 15)),
-                paket_adi=s_paket,
-                paket_modulleri=list(s_paket_bilgi["moduller"]),
-                pyd_derle=bool(s_pyd_secimi),
-            )
+            try:
+                _satis_zip_verisi = (
+                    _satis_paketi_zip_uret(
+                        secrets_toml_metni=onizleme_secrets,
+                        kurum_id=temiz_s_kod,
+                        bitis_tarihi=s_bitis.strftime("%Y-%m-%d"),
+                        max_kullanici=int(s_paket_bilgi.get("maks_kullanici", 15)),
+                        paket_adi=s_paket,
+                        paket_modulleri=list(s_paket_bilgi["moduller"]),
+                        pyd_derle=bool(s_pyd_secimi),
+                    )
+                    if onizleme_secrets
+                    else None
+                )
+            except (RuntimeError, ValueError) as exc:
+                _satis_zip_verisi = None
+                st.warning(f"Güvenli satış ZIP'i üretilemedi: {exc}")
             st.download_button(
                 "⬇️ Müşteri Satış Dosyasını (.zip) İndir",
-                data=_satis_zip_verisi,
+                data=_satis_zip_verisi or b"",
                 file_name=f"Satis_Dosyasi_{temiz_s_kod}.zip",
                 mime="application/zip",
                 type="primary",
                 use_container_width=True,
+                disabled=_satis_zip_verisi is None,
                 key="satis_pkt_indir_btn",
             )
-            if _inno_aktif and st.button("💿 Kurulum Sihirbazı (.exe) Hazırla", use_container_width=True, key="satis_exe_hazirla_btn"):
+            if _satis_zip_verisi and _inno_aktif and st.button("💿 Kurulum Sihirbazı (.exe) Hazırla", use_container_width=True, key="satis_exe_hazirla_btn"):
                 with st.spinner("Inno Setup ile kurulum sihirbazı derleniyor..."):
                     _s_exe, _s_hata = _zip_baytindan_kurulum_exe_uret(_satis_zip_verisi, f"Satis_Dosyasi_{temiz_s_kod}.zip")
                     if _s_exe:
@@ -2033,34 +2139,49 @@ def super_admin_lisans_paneli_goster() -> None:
             else:
                 st.warning("⚠️ ZIP indirmeden önce yukarıdaki **Otomatik Demo Tanımla & ZIP Hazırla** butonuna basarak demo kodu üretin.")
 
-            onizleme_demo_secrets = _demo_secrets_toml_olustur(
-                kurum_id=temiz_d_kod,
-                kurum_adi=d_kurum_adi.strip(),
-                kurum_il=d_kurum_il.strip(),
-                gecerlilik_gun=int(d_gun),
-                demo_kodu=aktif_demo_kodu,
-            )
-            with st.expander("📄 Demo `secrets.toml` Önizle", expanded=False):
-                st.code(onizleme_demo_secrets, language="toml")
+            try:
+                onizleme_demo_secrets = _demo_secrets_toml_olustur(
+                    kurum_id=temiz_d_kod,
+                    kurum_adi=d_kurum_adi.strip(),
+                    kurum_il=d_kurum_il.strip(),
+                    gecerlilik_gun=int(d_gun),
+                    demo_kodu=aktif_demo_kodu,
+                )
+            except (RuntimeError, ValueError) as exc:
+                onizleme_demo_secrets = None
+                st.warning(f"Güvenli demo paketi için imzalama anahtarı gerekli: {exc}")
+            if onizleme_demo_secrets:
+                with st.expander("📄 Demo `secrets.toml` Önizle", expanded=False):
+                    st.code(onizleme_demo_secrets, language="toml")
+
+            try:
+                demo_zip_verisi = (
+                    _demo_paketi_zip_uret(
+                        demo_secrets_metni=onizleme_demo_secrets,
+                        kurum_adi=d_kurum_adi.strip(),
+                        kurum_kodu=temiz_d_kod,
+                        gecerlilik_gun=int(d_gun),
+                        demo_kodu=aktif_demo_kodu,
+                        kurum_il=d_kurum_il.strip(),
+                    )
+                    if onizleme_demo_secrets and aktif_demo_kodu
+                    else None
+                )
+            except (RuntimeError, ValueError) as exc:
+                demo_zip_verisi = None
+                st.warning(f"Güvenli demo ZIP'i üretilemedi: {exc}")
 
             st.download_button(
                 "⬇️ Demo Dosyasını (.zip) İndir",
-                data=_demo_paketi_zip_uret(
-                    demo_secrets_metni=onizleme_demo_secrets,
-                    kurum_adi=d_kurum_adi.strip(),
-                    kurum_kodu=temiz_d_kod,
-                    gecerlilik_gun=int(d_gun),
-                    demo_kodu=aktif_demo_kodu,
-                    kurum_il=d_kurum_il.strip(),
-                ),
+                data=demo_zip_verisi or b"",
                 file_name=f"Demo_Dosyasi_{temiz_d_kod}.zip",
                 mime="application/zip",
                 type="primary",
                 use_container_width=True,
-                disabled=not bool(aktif_demo_kodu),
+                disabled=not bool(aktif_demo_kodu) or demo_zip_verisi is None,
                 key="demo_pkt_indir_btn",
             )
-            if _inno_aktif and st.button("💿 Demo Kurulum Sihirbazı (.exe) Hazırla",
+            if demo_zip_verisi and _inno_aktif and st.button("💿 Demo Kurulum Sihirbazı (.exe) Hazırla",
                 use_container_width=True,
                 key="demo_exe_hazirla_btn",
             ):
@@ -2122,28 +2243,24 @@ def super_admin_lisans_paneli_goster() -> None:
                 "Sizin `aziziye-asevi / admin` olarak gireceğiniz, orijinal `.py` kaynak kodlu, "
                 "ayrı veritabanlı (`C:/sefaasevi_admin_yerel`) ve `8502` portunda çalışan yönetim klasörü."
             )
-            if "_admin_pkt_master_default" not in st.session_state:
+            if st.session_state.get("_admin_pkt_master_source") != "fresh-per-admin-package":
                 st.session_state["_admin_pkt_master_default"] = (
-                    str(st.secrets.get("MASTER_KEY") or "").strip()
-                    or random_secrets.token_urlsafe(32)
+                    random_secrets.token_urlsafe(32)
                 )
+                st.session_state["_admin_pkt_master_source"] = "fresh-per-admin-package"
             a_master_key = st.text_input(
                 "Master Kurtarma Anahtarı (MASTER_KEY)",
                 value=st.session_state["_admin_pkt_master_default"],
                 type="password",
                 key="admin_pkt_master",
             )
-            a_mail_pass = st.text_input(
-                "Gmail Uygulama Şifresi (Opsiyonel)",
-                value=str(st.secrets.get("MAIL_PASSWORD", "")),
-                type="password",
-                help="Boş bırakırsanız sonradan Admin_Dosyasi/.streamlit/secrets.toml içine yazabilirsiniz.",
-                key="admin_pkt_mail",
+            st.caption(
+                "E-posta ve Supabase sırları ZIP'e eklenmez; Admin kurulumundan sonra "
+                "yalnızca güvenilir yönetici cihazında yapılandırılmalıdır."
             )
 
             onizleme_admin_secrets = _admin_secrets_toml_olustur(
                 master_key=a_master_key,
-                mail_sifre=a_mail_pass,
             )
             with st.expander("📄 Admin `secrets.toml` Önizle", expanded=False):
                 st.code(onizleme_admin_secrets, language="toml")

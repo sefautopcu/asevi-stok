@@ -1,10 +1,14 @@
 import io
 import json
 import zipfile
-from src.lisans_ui import _demo_paketi_zip_uret, _demo_secrets_toml_olustur
+from src.lisans_ui import (
+    _demo_ayar_imzasi_hesapla,
+    _demo_paketi_zip_uret,
+    _demo_secrets_toml_olustur,
+)
 
 
-def test_demo_zip_installer_resolves_python_and_creates_desktop_shortcut():
+def test_demo_zip_installer_resolves_python_and_creates_desktop_shortcut(test_ed25519_keys):
     secrets = _demo_secrets_toml_olustur(
         kurum_id="test-demo",
         kurum_adi="Test Demo Aşevi",
@@ -33,3 +37,24 @@ def test_demo_zip_installer_resolves_python_and_creates_desktop_shortcut():
         ayar = json.loads(arsiv.read("Demo_Dosyasi/baslatici_ayar.json").decode("utf-8"))
         assert ayar["port"] == 8503
         assert ayar["kisayol_adi"] == "sefaasevi_Demo"
+
+
+def test_demo_config_signature_uses_public_key_verification(tmp_path, monkeypatch, test_ed25519_keys):
+        import src.demo_ortami as demo_ortami
+
+        src_dir = tmp_path / "src"
+        src_dir.mkdir()
+        monkeypatch.setattr(demo_ortami, "__file__", str(src_dir / "demo_ortami.py"))
+        settings = {"demo_modu": True, "kurum_id": "test-demo"}
+        settings["imza"] = _demo_ayar_imzasi_hesapla(settings)
+        settings_path = tmp_path / "demo_ayar.json"
+        settings_path.write_text(json.dumps(settings), encoding="utf-8")
+
+        valid, _, loaded = demo_ortami._yerel_demo_ayar_oku_ve_dogrula()
+        assert valid is True
+        assert loaded["kurum_id"] == "test-demo"
+
+        settings["kurum_id"] = "tampered-demo"
+        settings_path.write_text(json.dumps(settings), encoding="utf-8")
+        valid, _, _ = demo_ortami._yerel_demo_ayar_oku_ve_dogrula()
+        assert valid is False

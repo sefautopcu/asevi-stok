@@ -353,7 +353,7 @@ def _yerel_lisans_dogrulama_bilgisi(kurum_id: str):
                 continue
 
             s_bitis = str(next((duz[k] for k in ("kurum_lisans_bitis", "lisans_bitis", "lisans_bitis_tarihi", "bitis_tarihi", "bitis") if k in duz), "")).strip()[:10]
-            imza_gelen = str(duz.get("kurum_lisans_imza") or duz.get("lisans_imza") or "").strip().upper()
+            imza_gelen = str(duz.get("kurum_lisans_imza") or duz.get("lisans_imza") or "").strip()
             gizli = str(
                 duz.get("lisans_imza_anahtari")
                 or os.getenv("LISANS_IMZA_ANAHTARI")
@@ -375,12 +375,27 @@ def _yerel_lisans_dogrulama_bilgisi(kurum_id: str):
                     mesaj_verisi = f"{hedef_k}|{s_bitis}"
                 else:
                     mesaj_verisi = f"{hedef_k}|{s_bitis}|{paket}|{','.join(moduller or [])}"
-                beklenen = hmac.new(
-                    gizli.encode("utf-8"),
-                    mesaj_verisi.encode("utf-8"),
-                    hashlib.sha256,
-                ).hexdigest().upper()[:16]
-                if not imza_gelen or not hmac.compare_digest(imza_gelen, beklenen):
+                if imza_gelen.startswith("ED25519:"):
+                    from src.imza_ed25519 import imza_dogrula
+
+                    gecerli_imza = imza_dogrula(
+                        mesaj_verisi.encode("utf-8"),
+                        imza_gelen,
+                        acik_anahtar=str(
+                            duz.get("sefaasevi_lisans_dogrulama_acik_anahtar") or ""
+                        ),
+                    )
+                else:
+                    beklenen = hmac.new(
+                        gizli.encode("utf-8"),
+                        mesaj_verisi.encode("utf-8"),
+                        hashlib.sha256,
+                    ).hexdigest().upper()[:16]
+                    gecerli_imza = bool(
+                        imza_gelen
+                        and hmac.compare_digest(imza_gelen.upper(), beklenen)
+                    )
+                if not gecerli_imza:
                     return {
                         "gecerli": False,
                         "mesaj": mesaj,

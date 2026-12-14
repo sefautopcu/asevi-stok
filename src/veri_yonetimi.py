@@ -223,6 +223,7 @@ def _sql_veya_json_kaydet(kayit_id, veri_objesi, sql_kaydet_fn):
         return supabase_veri_kaydet(kayit_id, veri_objesi, zorla=True)
 
     url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
+    zorla_json = bool(url and anahtar)
     if url and anahtar:
         try:
             sql_ok, _ = sql_kaydet_fn(veri_objesi, url, basliklar_fn, session_fn)

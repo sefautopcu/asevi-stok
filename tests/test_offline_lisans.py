@@ -1,4 +1,5 @@
 import datetime
+import pytest
 from src.offline_lisans import (
     cevrimdisi_esneklik_durumu_hesapla,
     offline_lisans_anahtari_dogrula,
@@ -84,3 +85,29 @@ def test_offline_lisans_suresi_dolmus_ve_grace_period():
     sekiz_gun_once = (simdi - datetime.timedelta(days=8)).isoformat()
     esnek_bitmis = cevrimdisi_esneklik_durumu_hesapla(sekiz_gun_once, simdi=simdi, grace_gun=7)
     assert esnek_bitmis["izinli"] is False
+
+
+def test_new_offline_license_uses_public_key_signature(test_ed25519_keys):
+    license_key = offline_lisans_anahtari_uret(
+        kurum_id="tenant-secure",
+        bitis_tarihi="2027-12-31",
+    )
+
+    assert license_key.startswith("SEFA2-")
+    assert offline_lisans_anahtari_dogrula(
+        license_key,
+        beklenen_kurum_id="tenant-secure",
+    )["gecerli"] is True
+    assert offline_lisans_anahtari_dogrula(
+        license_key[:-4] + "FFFF",
+        beklenen_kurum_id="tenant-secure",
+    )["gecerli"] is False
+
+
+def test_new_offline_license_fails_closed_without_signing_key(monkeypatch):
+    monkeypatch.delenv("SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR", raising=False)
+    with pytest.raises(RuntimeError, match="SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR"):
+        offline_lisans_anahtari_uret(
+            kurum_id="tenant-secure",
+            bitis_tarihi="2027-12-31",
+        )
