@@ -1,5 +1,27 @@
 SAYFA_ANAHTARI_YEMEK_RECETELERI = "yemek_receteleri"
 
+
+def _yerel_paket_sayfa_izni(anahtar: str, kurum_id: str = "") -> bool | None:
+    try:
+        ad = str(anahtar or "").strip()
+        if not ad:
+            return None
+        if "saas" in ad.lower():
+            return False
+        from src.lisans_yonetimi import _yerel_paket_bilgisi_al, _yerel_secili_moduller_getir
+        pkt = _yerel_paket_bilgisi_al(kurum_id)
+        if not pkt:
+            return None
+        if "kurumsal" in pkt.lower():
+            return True
+        izinli = _yerel_secili_moduller_getir(kurum_id, pkt)
+        if izinli:
+            ad_l = ad.lower()
+            return any(m.lower() == ad_l or m.lower() in ad_l or ad_l in m.lower() for m in izinli)
+    except Exception:
+        pass
+    return None
+
 def _kurum_kodu_normalize(kurum_id: str | None) -> str:
     deger = str(kurum_id or "").strip().lower()
     return deger or "aziziye-asevi"
