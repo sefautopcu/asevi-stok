@@ -422,13 +422,13 @@ def _yerel_paket_modulleri_getir(paket_adi: str) -> list:
     for yol in sorted(glob.glob("src/*.py")):
         icerik = open(yol, encoding="utf-8").read()
         for p_isim in ("Ba?lang??", "Profesyonel", "Kurumsal"):
-            m = re.search(rf'["']{p_isim}(?:\s+Paket)?["']\s*:\s*\[([^\]]+)\]', icerik, re.S)
+            desen = r"""["']""" + re.escape(p_isim) + r"""(?:\s+Paket)?["']\s*:\s*\[([^\]]+)\]"""
+            m = re.search(desen, icerik, re.S)
             if m:
-                liste = re.findall(r'["']([a-zA-Z0-9_]+)["']', m.group(1))
+                liste = re.findall(r"""["']([a-zA-Z0-9_]+)["']""", m.group(1))
                 if len(liste) > len(paket_harita.get(p_isim.lower(), [])):
                     paket_harita[p_isim.lower()] = liste
-        # Sayfa/modul anahtarlarini da topla (Kurumsal tam paket icin)
-        for m2 in re.findall(r'["']([a-z][a-z0-9_]{2,35})["']', icerik):
+        for m2 in re.findall(r"""["']([a-z][a-z0-9_]{2,35})["']""", icerik):
             if any(k in m2 for k in ("stok", "depo", "yemek", "recete", "menu", "fire", "qr", "rota", "sefer", "personel", "rapor", "analiz", "demirbas", "tedarikci", "gida", "ihtiyac", "denetim", "kpi", "ayar", "kullanici", "genel")):
                 if "saas" not in m2 and m2 not in tum_anahtarlar:
                     tum_anahtarlar.append(m2)
