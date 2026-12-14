@@ -1,3 +1,4 @@
+SAYFA_ANAHTARI_YEMEK_RECETELERI = "yemek_receteleri"
 
 def _kurum_kodu_normalize(kurum_id: str | None) -> str:
     deger = str(kurum_id or "").strip().lower()
