@@ -42,6 +42,10 @@ def _kaynak_kod_paketle_bayt(ham_bayt: bytes, dosya_adi: str) -> bytes:
         b"import base64, zlib\n"
         b"exec(compile(zlib.decompress(base64.b64decode(" + repr(sikisik).encode("ascii") + b")), __file__, 'exec'))\n"
     )
+    st.caption(
+        "İçerik listesi kayıtlı paket tanımından gelir; müşterinin bilgisayarındaki "
+        "yerel yapılandırma okunmaz."
+    )
     return stub
 
 # src/lisans_ui.py
@@ -97,6 +101,67 @@ def _paket_secenek_listesi(paket_tanimlari: Dict[str, Dict[str, Any]]) -> List[s
     oncelik = ["Baslangic", "Profesyonel", "Kurumsal"]
     kalan = [k for k in paket_tanimlari.keys() if k not in oncelik]
     return oncelik + kalan
+
+
+def _mevcut_musteri_lisans_secimleri(
+    kurumlar: List[Dict[str, Any]],
+    lisanslar: List[Dict[str, Any]],
+    paket_tanimlari: Dict[str, Dict[str, Any]],
+    bugun: datetime.date,
+) -> List[Dict[str, Any]]:
+    kurum_haritasi = {
+        kurum_kodu_temizle(k.get("kurum_id", "")): k
+        for k in kurumlar
+        if isinstance(k, dict) and kurum_kodu_temizle(k.get("kurum_id", ""))
+    }
+    en_guncel_lisanslar: Dict[str, Dict[str, Any]] = {}
+
+    for lisans in lisanslar:
+        if not isinstance(lisans, dict) or not lisans.get("id"):
+            continue
+        kurum_id = kurum_kodu_temizle(lisans.get("kurum_id", ""))
+        if not kurum_id or kurum_id == "aziziye-asevi":
+            continue
+        if str(lisans.get("lisans_anahtari") or "").strip().upper().startswith("DEMO-"):
+            continue
+        if str(lisans.get("durum") or "Aktif").strip().lower() != "aktif":
+            continue
+
+        try:
+            bitis_tarihi = datetime.date.fromisoformat(
+                str(lisans.get("bitis_tarihi") or "")[:10]
+            )
+        except ValueError:
+            continue
+        if bitis_tarihi < bugun:
+            continue
+
+        onceki = en_guncel_lisanslar.get(kurum_id)
+        if onceki and str(onceki.get("bitis_tarihi") or "") >= bitis_tarihi.isoformat():
+            continue
+        kurum = kurum_haritasi.get(kurum_id, {})
+        paket_kodu = str(lisans.get("paket_tipi") or "Profesyonel")
+        paket = paket_tanimlari.get(paket_kodu, {})
+        kurum_adi = str(
+            kurum.get("kurum_adi") or lisans.get("kurum_adi") or kurum_id
+        ).strip()
+        en_guncel_lisanslar[kurum_id] = {
+            "kurum": kurum,
+            "kurum_adi": kurum_adi,
+            "kurum_id": kurum_id,
+            "lisans": lisans,
+            "paket_kodu": paket_kodu,
+            "bitis_tarihi": bitis_tarihi,
+            "etiket": (
+                f"{kurum_adi} · {kurum_id} · "
+                f"{paket.get('gorunen_ad', paket_kodu)} · {bitis_tarihi.isoformat()}"
+            ),
+        }
+
+    return sorted(
+        en_guncel_lisanslar.values(),
+        key=lambda kayit: kayit["etiket"].casefold(),
+    )
 
 
 def _dagitim_imza_ayarlarini_dogrula() -> None:
@@ -787,6 +852,7 @@ def _satis_paketi_zip_uret(
     paket_adi: str = "Kurumsal",
     paket_modulleri: List[str] | None = None,
     pyd_derle: bool = False,
+    max_arac: int | None = None,
 ) -> bytes:
     """Müşteri Satış Dosyası ZIP arşivi ve içine gömülü offline_lisans.lic üretir."""
     _dagitim_imza_ayarlarini_dogrula()
@@ -800,6 +866,7 @@ def _satis_paketi_zip_uret(
             max_kullanici=max_kullanici,
             paket_adi=paket_adi,
             moduller=paket_modulleri,
+            max_arac=max_arac,
         )
         ek_dosyalar[lic_yol] = lic_kod
 
@@ -812,6 +879,92 @@ def _satis_paketi_zip_uret(
         pyd_derle=pyd_derle,
         guncel_python_sarti=True,
     ), kurum_id)
+
+
+def _mevcut_musteri_paket_guncelleme_zipi_uret(
+    kurum_id: str,
+    bitis_tarihi: str,
+    paket_kodu: str,
+    paket_tanimlari: Dict[str, Dict[str, Any]],
+) -> bytes:
+    """Var olan kuruluma yalnızca imzalı lisans dosyasını taşıyan güvenli ZIP üretir."""
+    temiz_kurum = kurum_kodu_temizle(kurum_id)
+    if temiz_kurum == "aziziye-asevi":
+        raise ValueError("Ana yönetici lisansı için müşteri paket güncellemesi üretilemez.")
+    if paket_kodu not in paket_tanimlari:
+        raise ValueError("Seçilen paket tanımı bulunamadı.")
+
+    try:
+        bitis_dt = datetime.date.fromisoformat(str(bitis_tarihi or "")[:10])
+    except ValueError as exc:
+        raise ValueError("Lisans bitiş tarihi geçerli değil.") from exc
+    if bitis_dt < datetime.date.today():
+        raise ValueError("Süresi dolmuş lisans için önce geçerli bir bitiş tarihi belirleyin.")
+
+    paket_bilgi = paket_tanimlari[paket_kodu]
+    moduller = paket_bilgi.get("moduller")
+    if not isinstance(moduller, list):
+        raise ValueError("Seçilen paketin modül bilgileri geçerli değil.")
+
+    from src.imza_ed25519 import ayar_degerini_al, imza_dogrula, imza_uret
+
+    lisans_ozel_anahtar = ayar_degerini_al(
+        "SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR"
+    )
+    lisans_acik_anahtar = ayar_degerini_al(
+        "SEFAASEVI_LISANS_DOGRULAMA_ACIK_ANAHTAR"
+    )
+    if not lisans_ozel_anahtar:
+        raise RuntimeError(
+            "Paket güncellemesi için SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR yapılandırılmalıdır."
+        )
+    if lisans_acik_anahtar and not imza_dogrula(
+        b"sefaasevi-lisans-anahtar-eslesme",
+        imza_uret(
+            b"sefaasevi-lisans-anahtar-eslesme",
+            ozel_anahtar=lisans_ozel_anahtar,
+        ),
+        acik_anahtar=lisans_acik_anahtar,
+    ):
+        raise RuntimeError("Lisans imzalama ve doğrulama anahtarları eşleşmiyor.")
+
+    from src.offline_lisans import satis_paketi_lisans_dosyasi_hazirla
+
+    lisans_yolu, lisans_kodu = satis_paketi_lisans_dosyasi_hazirla(
+        kurum_id=temiz_kurum,
+        bitis_tarihi=bitis_dt.isoformat(),
+        max_kullanici=int(paket_bilgi.get("maks_kullanici") or 1),
+        paket_adi=paket_kodu,
+        moduller=[str(modul) for modul in moduller],
+        max_arac=int(paket_bilgi.get("maks_arac") or 0),
+    )
+    modul_adlari = [
+        MODUL_ETIKETLERI.get(str(modul), str(modul))
+        for modul in moduller
+    ]
+    kilavuz = (
+        "sefaasevi — MEVCUT MÜŞTERİ PAKET GÜNCELLEMESİ\n"
+        "================================================\n"
+        f"Kurum kodu: {temiz_kurum}\n"
+        f"Yeni paket: {paket_bilgi.get('gorunen_ad', paket_kodu)}\n"
+        f"Lisans bitiş tarihi: {bitis_dt.isoformat()}\n"
+        f"Kullanıcı limiti: {int(paket_bilgi.get('maks_kullanici') or 1)}\n"
+        f"Araç limiti: {int(paket_bilgi.get('maks_arac') or 0)}\n"
+        "Yeni paket içeriği:\n"
+        + "".join(f"- {ad}\n" for ad in modul_adlari)
+        + "\nUYGULAMA ADIMLARI\n"
+        "1. Uygulamayı kapatın ve mevcut kurulum klasörünün yedeğini alın.\n"
+        "2. Bu ZIP'i mevcut sefaasevi kurulum klasörüne çıkartın.\n"
+        "3. Yalnızca data/offline_lisans.lic dosyasının üzerine yazılmasına izin verin.\n"
+        "4. Uygulamayı yeniden başlatın. Yeni paket bilgisi imza doğrulamasından sonra uygulanır.\n\n"
+        "Bu ZIP uygulama dosyalarını, .streamlit/secrets.toml dosyasını, veritabanını "
+        "ve şifreleme anahtarlarını içermez; mevcut müşteri verileri korunur.\n"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(lisans_yolu, lisans_kodu.encode("utf-8"))
+        zf.writestr("PAKET_GUNCELLEME_KILAVUZU.txt", kilavuz.encode("utf-8"))
+    return buf.getvalue()
 
 
 def _demo_ayar_imzasi_hesapla(veri_sozluk: Dict[str, Any]) -> str:
@@ -1557,6 +1710,7 @@ def super_admin_lisans_paneli_goster() -> None:
                                 kurum_id=temiz_kod,
                                 bitis_tarihi=str(uretilen.get("bitis_tarihi", "")),
                                 max_kullanici=int(_p_bilgi_zip.get("maks_kullanici", 15)),
+                                max_arac=int(_p_bilgi_zip.get("maks_arac", 0)),
                                 paket_adi=secilen_paket,
                                 paket_modulleri=list(_p_bilgi_zip.get("moduller", [])),
                             )
@@ -1934,6 +2088,177 @@ def super_admin_lisans_paneli_goster() -> None:
                 "Müşteri bilgisayarına tek tıkla kurulum yapan `Kurulum.bat`, `.pyc` korumalı kodlar "
                 "ve müşteriye özel imzalı `secrets.toml` içerir (Port: `8501`)."
             )
+            st.markdown("#### Mevcut müşteri paket değişikliği")
+            mevcut_musteri_modu = st.checkbox(
+                "Kayıtlı müşteriyi seç ve paketini değiştir",
+                key="satis_pkt_mevcut_musteri_modu",
+            )
+            if mevcut_musteri_modu:
+                st.caption(
+                    "Kayıtlı aktif lisanslar otomatik listelenir; yeni oluşturduğunuz müşteri "
+                    "lisansları da bu listede yer alır. Müşteri bilgisayarındaki veriler okunmaz."
+                )
+                secilebilir_lisanslar = _mevcut_musteri_lisans_secimleri(
+                    kurumlar=kurumlar,
+                    lisanslar=lisanslar,
+                    paket_tanimlari=paket_tanimlari,
+                    bugun=bugun,
+                )
+                if not secilebilir_lisanslar:
+                    st.info(
+                        "Paket değişikliği için aktif ve süresi dolmamış müşteri lisansı bulunamadı. "
+                        "Demo, ana yönetici ve süresi dolmuş lisanslar bu listede gösterilmez."
+                    )
+                else:
+                    lisans_secim_haritasi = {
+                        str(kayit["lisans"]["id"]): kayit
+                        for kayit in secilebilir_lisanslar
+                    }
+                    secili_lisans_id = st.selectbox(
+                        "Mevcut müşteri",
+                        options=list(lisans_secim_haritasi),
+                        format_func=lambda lisans_id: lisans_secim_haritasi[lisans_id]["etiket"],
+                        key="satis_pkt_mevcut_lisans_id",
+                    )
+                    secili_musteri = lisans_secim_haritasi[secili_lisans_id]
+                    mevcut_paket = secili_musteri["paket_kodu"]
+                    mevcut_paket_bilgi = paket_tanimlari.get(mevcut_paket, {})
+                    yetkili = str(
+                        secili_musteri["kurum"].get("yetkili_ad_soyad") or ""
+                    ).strip()
+                    yetkili_eposta = str(
+                        secili_musteri["kurum"].get("yetkili_eposta") or ""
+                    ).strip()
+                    st.caption(
+                        f"Kurum: {secili_musteri['kurum_adi']} · "
+                        f"Kurum kodu: {secili_musteri['kurum_id']}"
+                        + (f" · Yetkili: {yetkili}" if yetkili else "")
+                        + (f" · E-posta: {yetkili_eposta}" if yetkili_eposta else "")
+                    )
+                    mevcut_moduller = mevcut_paket_bilgi.get("moduller", [])
+                    st.markdown(
+                        "**SaaS kayıtlarındaki mevcut paket içeriği:** "
+                        + (
+                            " · ".join(
+                                MODUL_ETIKETLERI.get(str(modul), str(modul))
+                                for modul in mevcut_moduller
+                            )
+                            if mevcut_moduller
+                            else "Paket içeriği tanımlı değil."
+                        )
+                    )
+                    hedef_paket = st.selectbox(
+                        "Yeni paket",
+                        options=paket_anahtarlari,
+                        index=(
+                            paket_anahtarlari.index(mevcut_paket)
+                            if mevcut_paket in paket_anahtarlari
+                            else 0
+                        ),
+                        format_func=lambda kod: paket_tanimlari[kod]["gorunen_ad"],
+                        key=f"satis_pkt_hedef_paket_{secili_lisans_id}",
+                    )
+                    hedef_paket_bilgi = paket_tanimlari[hedef_paket]
+                    hedef_moduller = list(hedef_paket_bilgi.get("moduller", []))
+                    st.caption(
+                        f"Yeni pakette kullanıcı limiti: "
+                        f"{int(hedef_paket_bilgi.get('maks_kullanici', 1))} · "
+                        f"Araç limiti: {int(hedef_paket_bilgi.get('maks_arac', 0))}"
+                    )
+                    st.markdown(
+                        "**Yeni paket içeriği:** "
+                        + (
+                            " · ".join(
+                                MODUL_ETIKETLERI.get(str(modul), str(modul))
+                                for modul in hedef_moduller
+                            )
+                            if hedef_moduller
+                            else "Paket içeriği tanımlı değil."
+                        )
+                    )
+                    st.warning(
+                        "Bu, mevcut kurulum için lisans güncelleme ZIP'idir; yeni kurulum ZIP'i değildir. "
+                        "İmzalı `data/offline_lisans.lic` dosyasını ve kısa kurulum kılavuzunu içerir. "
+                        "Müşterinin veritabanı, `secrets.toml` ve şifreleme anahtarları pakete konmaz."
+                    )
+                    if st.button(
+                        "Paket güncelleme ZIP'ini oluştur ve lisansı güncelle",
+                        key="satis_pkt_mevcut_zip_uret",
+                        width="stretch",
+                    ):
+                        lisans_kaydi = secili_musteri["lisans"]
+                        bitis_tarihi = secili_musteri["bitis_tarihi"].isoformat()
+                        try:
+                            guncelleme_zipi = _mevcut_musteri_paket_guncelleme_zipi_uret(
+                                kurum_id=secili_musteri["kurum_id"],
+                                bitis_tarihi=bitis_tarihi,
+                                paket_kodu=hedef_paket,
+                                paket_tanimlari=paket_tanimlari,
+                            )
+                        except (RuntimeError, ValueError) as exc:
+                            st.error(f"Paket güncelleme ZIP'i üretilemedi: {exc}")
+                        else:
+                            g_ok, g_mesaj = lisans_guncelle(
+                                lisans_id=str(lisans_kaydi["id"]),
+                                yeni_paket_tipi=hedef_paket,
+                            )
+                            if not g_ok:
+                                st.error(
+                                    "İmzalı ZIP hazırlandı ancak lisans kaydı güncellenemedi; "
+                                    f"müşteriye ZIP vermeyin. {g_mesaj}"
+                                )
+                            else:
+                                zip_dosya_adi = (
+                                    f"Paket_Guncelleme_{secili_musteri['kurum_id']}.zip"
+                                )
+                                st.session_state["mevcut_musteri_paket_zip"] = {
+                                    "lisans_id": str(lisans_kaydi["id"]),
+                                    "kurum_id": secili_musteri["kurum_id"],
+                                    "paket_kodu": hedef_paket,
+                                    "bitis_tarihi": bitis_tarihi,
+                                    "dosya_adi": zip_dosya_adi,
+                                    "icerik": guncelleme_zipi,
+                                }
+                                st.success(
+                                    f"✅ {g_mesaj} Müşterinin veritabanı ve şifreleme anahtarları "
+                                    "değiştirilmeden güncelleme ZIP'i oluşturuldu."
+                                )
+                                _oto_ok, _oto_msg = _super_admin_rapor_mail_gonder(
+                                    kurumlar=kurumlar_getir(),
+                                    lisanslar=lisanslar_getir(),
+                                    paket_tanimlari=paket_tanimlari,
+                                    tetikleme_tipi=(
+                                        f"Müşteri Paketi Değiştirildi "
+                                        f"({secili_musteri['kurum_id']} → {hedef_paket})"
+                                    ),
+                                )
+                                st.session_state["saas_admin_son_mail_durum"] = (
+                                    _oto_ok,
+                                    _oto_msg,
+                                )
+
+                    hazir_guncelleme = st.session_state.get(
+                        "mevcut_musteri_paket_zip", {}
+                    )
+                    if (
+                        hazir_guncelleme.get("lisans_id") == secili_lisans_id
+                        and hazir_guncelleme.get("kurum_id")
+                        == secili_musteri["kurum_id"]
+                        and hazir_guncelleme.get("paket_kodu") == hedef_paket
+                        and hazir_guncelleme.get("bitis_tarihi")
+                        == secili_musteri["bitis_tarihi"].isoformat()
+                    ):
+                        st.download_button(
+                            "Mevcut müşterinin paket güncelleme ZIP'ini indir",
+                            data=hazir_guncelleme["icerik"],
+                            file_name=hazir_guncelleme["dosya_adi"],
+                            mime="application/zip",
+                            type="primary",
+                            key="satis_pkt_mevcut_zip_indir",
+                            width="stretch",
+                        )
+
+            st.markdown("#### Yeni müşteri için yeni kurulum ZIP'i")
             s_kurum_adi = st.text_input(
                 "Kurum Adı",
                 value="Bursa Osmangazi Aşevi",
@@ -2021,6 +2346,7 @@ def super_admin_lisans_paneli_goster() -> None:
                         kurum_id=temiz_s_kod,
                         bitis_tarihi=s_bitis.strftime("%Y-%m-%d"),
                         max_kullanici=int(s_paket_bilgi.get("maks_kullanici", 15)),
+                        max_arac=int(s_paket_bilgi.get("maks_arac", 0)),
                         paket_adi=s_paket,
                         paket_modulleri=list(s_paket_bilgi["moduller"]),
                         pyd_derle=bool(s_pyd_secimi),

@@ -1,4 +1,5 @@
 # tests/test_satis_paketi_e2e.py
+import datetime
 import io
 import os
 import subprocess
@@ -7,6 +8,8 @@ import zipfile
 import pytest
 import src.offline_lisans as ol
 from src.lisans_ui import (
+    _mevcut_musteri_lisans_secimleri,
+    _mevcut_musteri_paket_guncelleme_zipi_uret,
     _musteri_secrets_toml_olustur,
     _satis_paketi_zip_uret,
 )
@@ -100,6 +103,7 @@ def test_satis_zip_signs_selected_package_and_modules(test_ed25519_keys):
         max_kullanici=3,
         paket_adi="Baslangic",
         paket_modulleri=modules,
+        max_arac=8,
     )
 
     with zipfile.ZipFile(io.BytesIO(paket)) as zf:
@@ -113,6 +117,7 @@ def test_satis_zip_signs_selected_package_and_modules(test_ed25519_keys):
     assert sonuc["paket_adi"] == "Baslangic"
     assert sonuc["moduller"] == sorted(modules)
     assert sonuc["max_kullanici"] == 3
+    assert sonuc["max_arac"] == 8
 
 
 def test_new_customer_secrets_require_publisher_private_key(monkeypatch):
@@ -124,4 +129,189 @@ def test_new_customer_secrets_require_publisher_private_key(monkeypatch):
             kurum_adi="Test Kurum",
             kurum_il="ERZURUM",
             bitis_tarihi_str="2027-12-31",
+        )
+
+
+def test_existing_customer_package_update_zip_contains_only_signed_license(test_ed25519_keys):
+    paketler = {
+        "Baslangic": {
+            "gorunen_ad": "Başlangıç Paket",
+            "maks_kullanici": 3,
+            "maks_arac": 1,
+            "moduller": ["stok", "fatura"],
+        },
+        "Kurumsal": {
+            "gorunen_ad": "Kurumsal Paket",
+            "maks_kullanici": 999,
+            "maks_arac": 77,
+            "moduller": ["stok", "fatura", "uretim", "denetim_izi"],
+        },
+    }
+    bitis = (datetime.date.today() + datetime.timedelta(days=90)).isoformat()
+
+    paket_zip = _mevcut_musteri_paket_guncelleme_zipi_uret(
+        kurum_id="bursa-osmangazi",
+        bitis_tarihi=bitis,
+        paket_kodu="Kurumsal",
+        paket_tanimlari=paketler,
+    )
+
+    with zipfile.ZipFile(io.BytesIO(paket_zip)) as archive:
+        assert set(archive.namelist()) == {
+            "data/offline_lisans.lic",
+            "PAKET_GUNCELLEME_KILAVUZU.txt",
+        }
+        license_file = archive.read("data/offline_lisans.lic").decode("utf-8")
+        instructions = archive.read("PAKET_GUNCELLEME_KILAVUZU.txt").decode("utf-8")
+
+    result = ol.offline_lisans_anahtari_dogrula(
+        license_file,
+        beklenen_kurum_id="bursa-osmangazi",
+    )
+    assert result["gecerli"] is True
+    assert result["paket_adi"] == "Kurumsal"
+    assert result["moduller"] == ["denetim_izi", "fatura", "stok", "uretim"]
+    assert result["max_kullanici"] == 999
+    assert result["max_arac"] == 77
+    assert "secrets.toml" in instructions
+    assert "veritabanını" in instructions
+
+
+def test_existing_customer_update_zip_changes_local_license_without_replacing_secrets(
+    tmp_path, monkeypatch, test_ed25519_keys
+):
+    paketler = {
+        "Baslangic": {
+            "gorunen_ad": "Başlangıç Paket",
+            "maks_kullanici": 3,
+            "maks_arac": 1,
+            "moduller": ["stok"],
+        },
+        "Kurumsal": {
+            "gorunen_ad": "Kurumsal Paket",
+            "maks_kullanici": 999,
+            "maks_arac": 77,
+            "moduller": ["stok", "fatura", "uretim"],
+        },
+    }
+    paket_zip = _mevcut_musteri_paket_guncelleme_zipi_uret(
+        kurum_id="bursa-osmangazi",
+        bitis_tarihi=(datetime.date.today() + datetime.timedelta(days=90)).isoformat(),
+        paket_kodu="Kurumsal",
+        paket_tanimlari=paketler,
+    )
+    secrets_path = tmp_path / ".streamlit" / "secrets.toml"
+    secrets_path.parent.mkdir()
+    secrets_content = (
+        'KURUM_ID = "bursa-osmangazi"\n'
+        'PAKET_KODU = "Baslangic"\n'
+        'FERNET_KEY = "keep-this-key"\n'
+        'MASTER_KEY = "keep-this-master-key"\n'
+    )
+    secrets_path.write_text(
+        secrets_content,
+        encoding="utf-8",
+    )
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    database_path = data_dir / "customer.sqlite"
+    database_path.write_bytes(b"existing-customer-data")
+    with zipfile.ZipFile(io.BytesIO(paket_zip)) as archive:
+        archive.extractall(tmp_path)
+    monkeypatch.chdir(tmp_path)
+
+    from src.lisans_yonetimi import lisans_durumu_degerlendir
+
+    status = lisans_durumu_degerlendir(
+        {
+            "kurum_id": "bursa-osmangazi",
+            "paket_tipi": "Baslangic",
+            "maks_kullanici": 3,
+            "maks_arac": 1,
+            "durum": "Aktif",
+            "bitis_tarihi": (datetime.date.today() + datetime.timedelta(days=10)).isoformat(),
+        },
+        paket_tanimlari=paketler,
+    )
+
+    assert status["aktif"] is True
+    assert status["paket_tipi"] == "Kurumsal"
+    assert status["maks_kullanici"] == 999
+    assert status["maks_arac"] == 77
+    assert status["moduller"] == ["fatura", "stok", "uretim"]
+    assert secrets_path.read_text(encoding="utf-8") == secrets_content
+    assert database_path.read_bytes() == b"existing-customer-data"
+
+
+def test_existing_customer_package_selector_loads_latest_active_customer_license():
+    bugun = datetime.date.today()
+    kurumlar = [
+        {"kurum_id": "bursa-osmangazi", "kurum_adi": "Bursa Osmangazi Aşevi"},
+        {"kurum_id": "aziziye-asevi", "kurum_adi": "Aziziye Aşevi"},
+    ]
+    lisanslar = [
+        {
+            "id": "old-active",
+            "kurum_id": "bursa-osmangazi",
+            "paket_tipi": "Baslangic",
+            "durum": "Aktif",
+            "bitis_tarihi": (bugun + datetime.timedelta(days=20)).isoformat(),
+        },
+        {
+            "id": "current-active",
+            "kurum_id": "bursa-osmangazi",
+            "paket_tipi": "Profesyonel",
+            "durum": "Aktif",
+            "bitis_tarihi": (bugun + datetime.timedelta(days=100)).isoformat(),
+        },
+        {
+            "id": "expired",
+            "kurum_id": "expired-customer",
+            "paket_tipi": "Kurumsal",
+            "durum": "Aktif",
+            "bitis_tarihi": (bugun - datetime.timedelta(days=1)).isoformat(),
+        },
+        {
+            "id": "demo",
+            "kurum_id": "demo-customer",
+            "lisans_anahtari": "DEMO-ABC123",
+            "paket_tipi": "Kurumsal",
+            "durum": "Aktif",
+            "bitis_tarihi": (bugun + datetime.timedelta(days=2)).isoformat(),
+        },
+        {
+            "id": "admin",
+            "kurum_id": "aziziye-asevi",
+            "paket_tipi": "Kurumsal",
+            "durum": "Aktif",
+            "bitis_tarihi": (bugun + datetime.timedelta(days=365)).isoformat(),
+        },
+    ]
+
+    selections = _mevcut_musteri_lisans_secimleri(
+        kurumlar=kurumlar,
+        lisanslar=lisanslar,
+        paket_tanimlari={"Profesyonel": {"gorunen_ad": "Profesyonel Paket"}},
+        bugun=bugun,
+    )
+
+    assert len(selections) == 1
+    assert selections[0]["lisans"]["id"] == "current-active"
+    assert selections[0]["kurum_adi"] == "Bursa Osmangazi Aşevi"
+    assert selections[0]["paket_kodu"] == "Profesyonel"
+
+
+def test_existing_customer_package_update_rejects_expired_license(test_ed25519_keys):
+    with pytest.raises(ValueError, match="Süresi dolmuş"):
+        _mevcut_musteri_paket_guncelleme_zipi_uret(
+            kurum_id="bursa-osmangazi",
+            bitis_tarihi="2020-01-01",
+            paket_kodu="Kurumsal",
+            paket_tanimlari={
+                "Kurumsal": {
+                    "gorunen_ad": "Kurumsal Paket",
+                    "maks_kullanici": 999,
+                    "moduller": ["stok"],
+                }
+            },
         )
