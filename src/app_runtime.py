@@ -182,7 +182,6 @@ def _rapor_gonderim_tamamlandi(rapor_tipi, deger, claim_id):
     )
 
 
-from src.cekirdek import fernet_motoru
 if fernet_motoru is None:
     st.error(
         "🔐 **FERNET_KEY tanımlı değil veya geçersiz.** Güvenlik ve veri kaybını önlemek için "
@@ -3058,27 +3057,6 @@ from src.giris_kayit_ui import giris_kayitlari_sekmesini_goster
 from src.yedekleme_ui import yedekleme_sekmesini_goster
 from src.rapor_utils import kapsamli_envanter_liste_olustur, urun_fiyat_analizi_olustur, benzersiz_urun_adlari
 from src.personel_tarih_utils import net_calisma_gunu_hesapla
-
-def _yerel_paket_sayfa_izni(anahtar: str, kurum_id: str = "") -> bool | None:
-    try:
-        ad = str(anahtar or "").strip()
-        if not ad:
-            return None
-        if "saas" in ad.lower():
-            return False
-        from src.lisans_yonetimi import _yerel_paket_bilgisi_al, _yerel_secili_moduller_getir
-        pkt = _yerel_paket_bilgisi_al(kurum_id)
-        if not pkt:
-            return None
-        if "kurumsal" in pkt.lower():
-            return True
-        izinli = _yerel_secili_moduller_getir(kurum_id, pkt)
-        if izinli:
-            ad_l = ad.lower()
-            return any(m.lower() == ad_l or m.lower() in ad_l or ad_l in m.lower() for m in izinli)
-    except Exception:
-        pass
-    return None
 
 _ozel_sayfa = next(
     (s for s in _arayuz_sayfa_ayarlari.get("ozel_sayfalar", []) if s.get("id") == menu),
