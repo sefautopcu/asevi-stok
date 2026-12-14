@@ -165,7 +165,8 @@ def lisans_durumu_degerlendir(
     from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
     _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(lisans_kaydi)
     if _y_ok is not None:
-        return {"gecerli": _y_ok, "aktif": _y_ok, "durum": "aktif" if _y_ok else "pasif", "mesaj": _y_msg, "kurum_id": lisans_kaydi, "kalan_gun": 365, "uyari_seviyesi": "normal", "paket_tipi": (__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al(str(lisans_kaydi or "")) or "Kurumsal"), "paket_adi": (__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al(str(lisans_kaydi or "")) or "Kurumsal"), "maks_kullanici": 999, "maks_arac": 999, "moduller": _yerel_secili_moduller_getir(str(kurum_id if "kurum_id" in locals() else ""), "")._yerel_paket_bilgisi_al(str(lisans_kaydi or "")) or "Kurumsal")}
+        _pkt_ad = _yerel_paket_bilgisi_al(str(lisans_kaydi or "")) or "Kurumsal"
+        return {"gecerli": _y_ok, "aktif": _y_ok, "durum": "aktif" if _y_ok else "pasif", "mesaj": _y_msg, "kurum_id": lisans_kaydi, "kalan_gun": 365, "uyari_seviyesi": "normal", "paket_tipi": _pkt_ad, "paket_adi": _pkt_ad, "maks_kullanici": 999, "maks_arac": 999, "moduller": _yerel_secili_moduller_getir(str(lisans_kaydi or ""), _pkt_ad)}
     """
     Veritabanından gelen lisans kaydını inceler ve uygulamanın kullanacağı
     erişim kararını, kalan gün sayısını ve uyarı seviyesini döndürür.
