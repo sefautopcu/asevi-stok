@@ -265,6 +265,58 @@ def modul_erisimi_var_mi(lisans_durumu: Dict[str, Any], modul_kodu: str) -> bool
     return str(modul_kodu).strip() in lisans_durumu.get("moduller", [])
 
 
+def _yerel_db_lisans_esitle(kurum_id: str, bitis_tarihi: str = "2027-12-31"):
+    try:
+        import os
+        import sqlite3
+        hedef_k = str(kurum_id or "").strip().lower()
+        if not hedef_k or hedef_k == "aziziye-asevi":
+            return
+        db_adaylar = [
+            os.path.join(os.getcwd(), "data", "asevi.db"),
+            os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "asevi.db")),
+        ]
+        for db_yol in db_adaylar:
+            if not os.path.isfile(db_yol):
+                continue
+            conn = sqlite3.connect(db_yol)
+            cur = conn.cursor()
+            cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='lisans_bilgileri'")
+            if not cur.fetchone():
+                conn.close()
+                continue
+            cur.execute("PRAGMA table_info(lisans_bilgileri)")
+            kolonlar = [r[1] for r in cur.fetchall()]
+            if "kurum_id" not in kolonlar:
+                conn.close()
+                continue
+            cur.execute("SELECT 1 FROM lisans_bilgileri WHERE LOWER(kurum_id)=?", (hedef_k,))
+            if cur.fetchone():
+                if "durum" in kolonlar:
+                    cur.execute("UPDATE lisans_bilgileri SET durum='aktif' WHERE LOWER(kurum_id)=?", (hedef_k,))
+            else:
+                veri = {"kurum_id": hedef_k}
+                if "lisans_anahtari" in kolonlar:
+                    veri["lisans_anahtari"] = f"YEREL-{hedef_k.upper()}-AKTIF"
+                if "paket_adi" in kolonlar:
+                    veri["paket_adi"] = "Kurumsal Paket"
+                if "durum" in kolonlar:
+                    veri["durum"] = "aktif"
+                if "baslangic_tarihi" in kolonlar:
+                    veri["baslangic_tarihi"] = "2026-01-01"
+                if "bitis_tarihi" in kolonlar:
+                    veri["bitis_tarihi"] = bitis_tarihi[:10]
+                if "lisans_bitis" in kolonlar:
+                    veri["lisans_bitis"] = bitis_tarihi[:10]
+                cols = ", ".join(veri.keys())
+                qmarks = ", ".join("?" for _ in veri)
+                cur.execute(f"INSERT INTO lisans_bilgileri ({cols}) VALUES ({qmarks})", list(veri.values()))
+            conn.commit()
+            conn.close()
+    except Exception:
+        pass
+
+
 def _yerel_secrets_lisans_dogrula(kurum_id: str):
     try:
         import datetime
@@ -309,8 +361,9 @@ def _yerel_secrets_lisans_dogrula(kurum_id: str):
         s_bitis = next((duz[k] for k in ("lisans_bitis", "lisans_bitis_tarihi", "bitis_tarihi", "bitis") if k in duz), "")
 
         if (s_kurum and s_kurum == hedef_k) or lic_eslesme:
+            temiz_t = s_bitis[:10].replace("/", "-").replace(".", "-") if s_bitis else "2027-12-31"
+            _yerel_db_lisans_esitle(hedef_k, temiz_t)
             if s_bitis:
-                temiz_t = s_bitis[:10].replace("/", "-").replace(".", "-")
                 bitis_dt = datetime.date.fromisoformat(temiz_t)
                 kalan = (bitis_dt - datetime.date.today()).days
                 if kalan >= 0:
