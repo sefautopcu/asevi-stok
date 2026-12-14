@@ -1559,6 +1559,7 @@ if not st.session_state.oturum_aktif:
     if "token" in st.query_params:
         del st.query_params["token"]
 
+    from src.auth_session import cerez_kontrol
     aday_token = cerez_oku() if cerez_kontrol is not None else ""
 
     _cerez_demo_kod = ""
@@ -2066,6 +2067,8 @@ if not st.session_state.oturum_aktif:
             unsafe_allow_html=True,
         )
         st.markdown(
+            APP_VERSION = "v2.1.0"
+            APP_VERSION = "v2.1.0"
             f"<div class='login-version'>{APP_VERSION} · {LAST_UPDATE}</div>",
             unsafe_allow_html=True,
         )
