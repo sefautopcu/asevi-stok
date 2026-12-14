@@ -750,7 +750,6 @@ def oturumu_baslat(kullanici_adi, kurum_id=None):
         st.session_state.pop("ilk_kurulum_sifreleri", None)
     if cerez_kontrol is not None:
         st.session_state["_bekleyen_cerez_token"] = token
-        cerez_yaz(token)
     st.rerun()
 
 def sifre_degistir(kullanici, yeni_sifre, haric_token=None, zorunlu=False):
@@ -1750,6 +1749,15 @@ if st.session_state.oturum_aktif and not st.session_state.get("demo_modu", False
                         "hesap silinmiş, oturum kapandı",
                     )
 
+_bekleyen_cerez = st.session_state.pop("_bekleyen_cerez_token", "")
+if (
+    _bekleyen_cerez
+    and cerez_kontrol is not None
+    and st.session_state.get("oturum_aktif")
+    and _bekleyen_cerez == st.session_state.get("oturum_token")
+):
+    cerez_yaz(_bekleyen_cerez)
+
 if st.session_state.oturum_aktif:
     if "arayuz_sayfa_ayarlari" not in st.session_state:
         st.session_state.arayuz_sayfa_ayarlari = arayuz_sayfa_ayarlarini_yukle()
@@ -2715,9 +2723,6 @@ def _ana_arayuzu_ciz():
         musteri_guncelleme_bildirimi_goster(st, _aktif_kurum_kodu())
     except Exception:
         pass
-    _bekleyen_cerez = st.session_state.pop("_bekleyen_cerez_token", "")
-    if _bekleyen_cerez and cerez_kontrol is not None:
-        cerez_yaz(_bekleyen_cerez)
     kurumsal_logo_baslik_goster(st, _gorunen_kurum_adi, _gorunen_alt_baslik)
     _ust_sol_kol, _ust_sag_kol = st.columns([5.6, 1.15], gap="small")
     with _ust_sol_kol:

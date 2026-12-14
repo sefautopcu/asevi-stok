@@ -57,6 +57,18 @@ def test_reload_retries_cookie_read_before_showing_login():
     assert 'st.session_state.get("_aziziye_cookie_manager")' in auth
 
 
+def test_login_cookie_is_written_in_the_top_level_authenticated_run():
+    runtime = (ROOT / "src" / "app_runtime.py").read_text(encoding="utf-8")
+    login_start = runtime[runtime.index("def oturumu_baslat"):runtime.index("def sifre_degistir")]
+    cookie_flush = runtime.index('_bekleyen_cerez = st.session_state.pop("_bekleyen_cerez_token", "")')
+    main_ui = runtime.index("def _ana_arayuzu_ciz")
+
+    assert 'st.session_state["_bekleyen_cerez_token"] = token' in login_start
+    assert "cerez_yaz(token)" not in login_start
+    assert cookie_flush < main_ui
+    assert "_bekleyen_cerez == st.session_state.get(\"oturum_token\")" in runtime[cookie_flush:main_ui]
+
+
 def test_demo_creation_shows_result_without_forcing_license_page_to_top():
     license_ui = (ROOT / "src" / "lisans_ui.py").read_text(encoding="utf-8")
     manual_demo = license_ui[license_ui.index("        if m_btn:"):license_ui.index("        if kodlar:")]
