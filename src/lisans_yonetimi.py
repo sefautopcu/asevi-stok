@@ -410,3 +410,82 @@ def _yerel_paket_bilgisi_al(kurum_id: str) -> str:
         return "Kurumsal"
     except Exception:
         return "Kurumsal"
+
+
+# --- PAKET MODUL SENKRONIZASYONU (MEVCUT YAPIYI KORUYARAK EKLENDI) ---
+def _paket_secili_modulleri_coz(paket_adi: str = "", kurum_id: str = "") -> list[str]:
+    bulunan: list[str] = []
+    try:
+        import sqlite3, os, tomllib
+        # 1) secrets.toml icinden kontrol et
+        for sp in (".streamlit/secrets.toml", "secrets.toml"):
+            if os.path.exists(sp):
+                with open(sp, "rb") as f:
+                    veri = tomllib.load(f)
+                for anahtar in ("aktif_moduller", "secili_moduller", "izinli_moduller", "moduller"):
+                    val = veri.get(anahtar) or (veri.get("lisans", {}) if isinstance(veri.get("lisans"), dict) else {}).get(anahtar)
+                    if isinstance(val, list) and val:
+                        bulunan.extend([str(x).strip() for x in val if str(x).strip()])
+                    elif isinstance(val, str) and val.strip():
+                        bulunan.extend([x.strip() for x in val.split(",") if x.strip()])
+        # 2) Yerel SQLite (data/asevi.db) paket/ayar tablolarindan kontrol et
+        db_yol = os.path.join("data", "asevi.db")
+        if os.path.exists(db_yol):
+            con = sqlite3.connect(db_yol)
+            cur = con.cursor()
+            tablolar = [r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+            for tbl in tablolar:
+                kolonlar = [c[1] for c in cur.execute(f"PRAGMA table_info({tbl})").fetchall()]
+                modul_kol = next((k for k in kolonlar if "modul" in k.lower()), None)
+                paket_kol = next((k for k in kolonlar if "paket" in k.lower()), None)
+                if modul_kol:
+                    if paket_kol and paket_adi:
+                        satirlar = cur.execute(f"SELECT {modul_kol} FROM {tbl} WHERE lower({paket_kol}) LIKE ?", (f"%{paket_adi.lower()}%",)).fetchall()
+                    else:
+                        satirlar = cur.execute(f"SELECT {modul_kol} FROM {tbl}").fetchall()
+                    for (m_val,) in satirlar:
+                        if not m_val:
+                            continue
+                        s_val = str(m_val).strip()
+                        if s_val.startswith("["):
+                            import json
+                            try:
+                                lst = json.loads(s_val)
+                                bulunan.extend([str(x).strip() for x in lst if str(x).strip()])
+                            except Exception:
+                                pass
+                        else:
+                            bulunan.extend([x.strip() for x in s_val.split(",") if x.strip()])
+            con.close()
+    except Exception:
+        pass
+    # Tekrarsiz sirali liste dondur
+    sonuc = []
+    for m in bulunan:
+        if m not in sonuc:
+            sonuc.append(m)
+    return sonuc
+
+if "lisans_durumu_degerlendir" in globals() and not getattr(lisans_durumu_degerlendir, "_paket_sync_sarili", False):
+    _orijinal_lisans_durumu_degerlendir = lisans_durumu_degerlendir
+    def lisans_durumu_degerlendir(*args, **kwargs):
+        sonuc = _orijinal_lisans_durumu_degerlendir(*args, **kwargs)
+        try:
+            if isinstance(sonuc, dict):
+                pkt = str(sonuc.get("paket_adi") or sonuc.get("paket_tipi") or sonuc.get("paket") or "")
+                kid = str(sonuc.get("kurum_id") or "")
+                secili = _paket_secili_modulleri_coz(pkt, kid)
+                if secili:
+                    mevcut = list(sonuc.get("aktif_moduller") or sonuc.get("moduller") or [])
+                    for m in secili:
+                        if m not in mevcut:
+                            mevcut.append(m)
+                    sonuc["aktif_moduller"] = mevcut
+                    sonuc["moduller"] = mevcut
+                if "kurumsal" in pkt.lower():
+                    sonuc["tum_moduller_aktif"] = True
+        except Exception:
+            pass
+        return sonuc
+    lisans_durumu_degerlendir._paket_sync_sarili = True
+

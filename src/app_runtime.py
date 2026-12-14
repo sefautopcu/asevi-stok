@@ -3862,3 +3862,24 @@ def yemek_receteleri_sayfasini_ac(
         )
         return True
     return False
+
+
+# --- PAKET MODUL GORUNURLUK SENKRONIZASYONU ---
+def _paket_modul_gorunurluk_esitle() -> None:
+    try:
+        import streamlit as _st_sync
+        from src.lisans_yonetimi import _paket_secili_modulleri_coz
+        lisans_bilgi = _st_sync.session_state.get("lisans_bilgisi") or _st_sync.session_state.get("aktif_lisans") or {}
+        if isinstance(lisans_bilgi, dict):
+            pkt = str(lisans_bilgi.get("paket_adi") or lisans_bilgi.get("paket_tipi") or "")
+            kid = str(lisans_bilgi.get("kurum_id") or _st_sync.session_state.get("kurum_id") or "")
+            secili = _paket_secili_modulleri_coz(pkt, kid)
+            if secili:
+                _st_sync.session_state["paket_aktif_moduller"] = secili
+                if isinstance(lisans_bilgi.get("aktif_moduller"), list):
+                    for m in secili:
+                        if m not in lisans_bilgi["aktif_moduller"]:
+                            lisans_bilgi["aktif_moduller"].append(m)
+    except Exception:
+        pass
+
