@@ -165,8 +165,7 @@ def lisans_durumu_degerlendir(
     from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
     _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(lisans_kaydi)
     if _y_ok is not None:
-        _pkt_ad = _yerel_paket_bilgisi_al(str(lisans_kaydi or "")) or "Kurumsal"
-        return {"gecerli": _y_ok, "aktif": _y_ok, "durum": "aktif" if _y_ok else "pasif", "mesaj": _y_msg, "kurum_id": lisans_kaydi, "kalan_gun": 365, "uyari_seviyesi": "normal", "paket_tipi": _pkt_ad, "paket_adi": _pkt_ad, "maks_kullanici": 999, "maks_arac": 999, "moduller": _yerel_secili_moduller_getir(str(lisans_kaydi or ""), _pkt_ad)}
+        return {"gecerli": _y_ok, "aktif": _y_ok, "durum": "aktif" if _y_ok else "pasif", "mesaj": _y_msg, "kurum_id": lisans_kaydi, "paket_adi": (__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al("") or "Kurumsal"), "paket": (__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al("") or "Kurumsal"), "moduller": ['genel_bakis', 'stok_yonetimi', 'depo_yonetimi', 'demirbas_yonetimi', 'tedarikci_rehberi', 'birim_fiyat_analizi', 'yemek_uretimi', 'yemek_receteleri', 'haftalik_menu', 'gida_guvenligi', 'fire_zayiat', 'qr_sarfiyat', 'ihtiyac_sahipleri', 'dagitim_rota', 'arac_seferleri', 'personel_ik', 'raporlama', 'kpi_analiz', 'denetim_izi', 'ayarlar', 'kullanici_yonetimi'], "izinli_moduller": ['genel_bakis', 'stok_yonetimi', 'depo_yonetimi', 'demirbas_yonetimi', 'tedarikci_rehberi', 'birim_fiyat_analizi', 'yemek_uretimi', 'yemek_receteleri', 'haftalik_menu', 'gida_guvenligi', 'fire_zayiat', 'qr_sarfiyat', 'ihtiyac_sahipleri', 'dagitim_rota', 'arac_seferleri', 'personel_ik', 'raporlama', 'kpi_analiz', 'denetim_izi', 'ayarlar', 'kullanici_yonetimi'], "aktif_moduller": ['genel_bakis', 'stok_yonetimi', 'depo_yonetimi', 'demirbas_yonetimi', 'tedarikci_rehberi', 'birim_fiyat_analizi', 'yemek_uretimi', 'yemek_receteleri', 'haftalik_menu', 'gida_guvenligi', 'fire_zayiat', 'qr_sarfiyat', 'ihtiyac_sahipleri', 'dagitim_rota', 'arac_seferleri', 'personel_ik', 'raporlama', 'kpi_analiz', 'denetim_izi', 'ayarlar', 'kullanici_yonetimi']}
     """
     Veritabanından gelen lisans kaydını inceler ve uygulamanın kullanacağı
     erişim kararını, kalan gün sayısını ve uyarı seviyesini döndürür.
@@ -411,107 +410,3 @@ def _yerel_paket_bilgisi_al(kurum_id: str) -> str:
         return "Kurumsal"
     except Exception:
         return "Kurumsal"
-
-
-GERCEK_PAKET_MODUL_ANAHTARLARI = ['faturalar', 'girisler', 'verileri_kaydet', 'tum', 'chk_demo_kvkk', 'large', 'adres', 'kvkk_anonim', 'kvkk_imha_tarihi', 'kvkk_imha_nedeni', 'kvkk_islem_yapan', 'kvkk_kayit_turu_radio', 'kvkk_secilen_ihtiyac_idler', 'kvkk_ihtiyac_neden', 'kvkk_ihtiyac_onay', 'primary', 'kvkk_ihtiyac_btn', 'kvkk_secilen_personel_idler', 'kvkk_personel_neden', 'kvkk_personel_onay', 'kvkk_personel_btn', 'fatura', 'stok', 'alan_maskeleme', 'uretim', 'recete', 'aylik_fiyat_tl', 'yillik_fiyat_tl', 'arac_rota', 'otomatik_rapor', 'denetim_izi', 'all']
-
-
-def _yerel_secili_moduller_getir(kurum_id: str = "", paket_adi: str = "") -> list:
-    import json
-    import os
-    import sqlite3
-    import tomllib
-
-    hedef_k = str(kurum_id or "").strip().lower()
-    p_norm = str(paket_adi or "").strip().lower()
-    tum = [m for m in GERCEK_PAKET_MODUL_ANAHTARLARI if "saas" not in m.lower()]
-
-    # 1) .streamlit/secrets.toml icinde acikca tanimli MODULLER / PAKET_ADI varsa oku
-    for kok in (
-        os.getcwd(),
-        os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")),
-    ):
-        s_yol = os.path.join(kok, ".streamlit", "secrets.toml")
-        if os.path.isfile(s_yol):
-            try:
-                with open(s_yol, "rb") as f:
-                    veri = tomllib.load(f)
-                stack = [veri]
-                duz = {}
-                while stack:
-                    cur = stack.pop()
-                    if isinstance(cur, dict):
-                        for k, v in cur.items():
-                            if isinstance(v, dict):
-                                stack.append(v)
-                            elif v is not None:
-                                duz[str(k).strip().lower()] = v
-                s_k = str(duz.get("kurum_id") or duz.get("kurum_kodu") or duz.get("kurum") or "").strip().lower()
-                if not hedef_k or not s_k or s_k == hedef_k:
-                    ham_mod = duz.get("moduller") or duz.get("aktif_moduller") or duz.get("izinli_moduller")
-                    if isinstance(ham_mod, list) and ham_mod:
-                        return [str(x).strip() for x in ham_mod if str(x).strip() and "saas" not in str(x).lower()]
-                    if isinstance(ham_mod, str) and ham_mod.strip():
-                        try:
-                            parsed = json.loads(ham_mod)
-                            if isinstance(parsed, list) and parsed:
-                                return [str(x).strip() for x in parsed if str(x).strip() and "saas" not in str(x).lower()]
-                        except Exception:
-                            parcalar = [x.strip() for x in ham_mod.split(",") if x.strip() and "saas" not in x.lower()]
-                            if parcalar:
-                                return parcalar
-                    if not p_norm:
-                        p_norm = str(duz.get("paket_adi") or duz.get("paket_tipi") or duz.get("paket") or "").strip().lower()
-            except Exception:
-                pass
-
-        # 2) Yerel SQLite (data/asevi.db) icindeki paket_fiyat_ayarlari veya lisans_bilgileri tablosundan secili paketin modullerini oku
-        db_yol = os.path.join(kok, "data", "asevi.db")
-        if os.path.isfile(db_yol):
-            try:
-                conn = sqlite3.connect(db_yol)
-                cur = conn.cursor()
-                if hedef_k:
-                    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='lisans_bilgileri'")
-                    if cur.fetchone():
-                        cur.execute("PRAGMA table_info(lisans_bilgileri)")
-                        kols = [r[1] for r in cur.fetchall()]
-                        if "moduller" in kols:
-                            cur.execute("SELECT moduller FROM lisans_bilgileri WHERE LOWER(kurum_id)=? LIMIT 1", (hedef_k,))
-                            row = cur.fetchone()
-                            if row and row[0]:
-                                try:
-                                    ml = json.loads(row[0])
-                                except Exception:
-                                    ml = [x.strip() for x in str(row[0]).split(",") if x.strip()]
-                                if ml:
-                                    conn.close()
-                                    return [m for m in ml if "saas" not in str(m).lower()]
-                # Paket ayar tablosundan secili paketin modullerini cek
-                for tbl in ("paket_fiyat_ayarlari", "paket_ayarlari", "saas_paketler"):
-                    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?", (tbl,))
-                    if cur.fetchone():
-                        cur.execute(f"SELECT * FROM {tbl}")
-                        rows = cur.fetchall()
-                        for r in rows:
-                            r_str = " ".join(str(x) for x in r if x is not None)
-                            if (p_norm and p_norm in r_str.lower()) or (not p_norm and "kurumsal" in r_str.lower()):
-                                for hucre in r:
-                                    if isinstance(hucre, str) and ("[" in hucre or "," in hucre):
-                                        try:
-                                            ml = json.loads(hucre)
-                                        except Exception:
-                                            ml = [x.strip() for x in hucre.split(",") if x.strip() in tum]
-                                        if isinstance(ml, list) and ml:
-                                            conn.close()
-                                            return [m for m in ml if "saas" not in str(m).lower()]
-                conn.close()
-            except Exception:
-                pass
-
-    # 3) Kurumsal pakette SaaS haric tum modul anahtarlari aciktir
-    if not p_norm or "kurumsal" in p_norm:
-        return tum
-    if "profesyonel" in p_norm:
-        return [m for m in tum if not any(k in m for k in ("kvkk", "denetim", "audit"))]
-    return [m for m in tum if any(k in m for k in ("stok", "depo", "mal", "fatura", "yemek", "uretim", "rapor"))]

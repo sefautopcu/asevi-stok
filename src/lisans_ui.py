@@ -2129,5 +2129,3 @@ def super_admin_lisans_paneli_goster() -> None:
     with sekme7:
         from src.guncelleme_yoneticisi import saas_surum_yonetimi_sekmesi_goster
         saas_surum_yonetimi_sekmesi_goster(st, kurumlar)
-
-

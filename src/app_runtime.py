@@ -1,221 +1,183 @@
-from src.tema_ui import tema_baglamini_hazirla
-from src.auth_session import cerez_oku
-from src.tema_ui import tema_stillerini_uygula
-from src.supabase_db import SUPABASE_URL
-from src.supabase_db import SUPABASE_KEY
-from src.demo_ortami import _yerel_demo_ayar_oku_ve_dogrula
-from src.ui_kartlar import ust_guvenlik_rozetleri_html
-from src.lisans_bekcisi import aktif_kurum_lisans_durumu_getir
-from src.ui_kartlar import kurumsal_logo_baslik_goster
-from src.hukuk_metinleri import ana_ekran_hukuk_footer_goster
-from src.yemek_utils import yemek_menu_ogelerini_kayittan_al
-from src.yemek_utils import yemek_menu_alanlari
-from src.supabase_db import _atomik_dict_guncelle
-from src.supabase_db import _supabase_ham_oku
-from src.cekirdek import sifre_hashle_yeni
-from src.auth_session import kullanici_oturumlarini_kapat
-from src.auth_session import giris_logla
-from src.auth_session import OTURUM_DOGRULAMA_ARALIGI_SN
+import sys as _sys
+import types as _types
+
+if __name__ == "__main__":
+    _rt_globals = globals()
+
+    class _AppRuntimeProxy(_types.ModuleType):
+        def __getattr__(self, name):
+            if name in _rt_globals:
+                return _rt_globals[name]
+            raise AttributeError(f"module 'src.app_runtime' has no attribute {name!r}")
+
+    _proxy = _AppRuntimeProxy("src.app_runtime")
+    _proxy.__spec__ = _rt_globals.get("__spec__")
+    _sys.modules["src.app_runtime"] = _proxy  
+import base64
+import html
+import datetime
+import hashlib
+import hmac
+import io
+import json
+import math
+import os
+import re
+import secrets
+import time
 from src.ui_styles import login_sayfasi_stillerini_uygula
-from src.lisans_db import kurum_kaydi_getir
-from src.supabase_db import supabase_anahtar_rolu
-from src.lisans_bekcisi import lisans_kilidi_ekrani_goster
-from src.performans_izleyici import bellek_kullanimi_al
-from src.sistem_yardimcilari import simdi_tr_str
-from src.yemek_receteleri_ui import SAYFA_BASLIGI_YEMEK_RECETELERI
-from src.kullanici_yonetimi import kurum_kullanicilarini_getir
-from src.sistem_yardimcilari import secret_deger
-from src.sistem_yardimcilari import _smtp_gonder_senkron
-from src.supabase_db import _supabase_ham_oku_cached
-from src.auth_session import oturum_olustur
-from src.auth_session import cerez_yaz
-from src.kullanici_yonetimi import kurum_kullanicilari_kaydet
-from src.kullanici_yonetimi import kullanıcıları_kaydet
-from src.auth_session import oturum_sil
-from src.auth_session import cerez_sil
-from src.veri_yonetimi import verileri_kaydet
-from src.demo_ortami import demo_erisim_kodu_dogrula
-from src.auth_session import oturum_dogrula
-from src.auth_session import bosta_kalma_suresi_sn
-from src.demo_ortami import demo_oturumunu_yukle
-from src.cekirdek import idleri_benzersiz_yap
-from src.veri_yonetimi import loglari_yukle
-from src.veri_yonetimi import silinen_urun_loglarini_yukle
-from src.kullanici_yonetimi import eski_izinleri_tasi
-from src.veri_yonetimi import resmi_tatilleri_yukle
-from src.veri_yonetimi import yemek_uretim_arsivini_yukle
-from src.veri_yonetimi import depoları_yukle
-from src.veri_yonetimi import tedarikcileri_yukle
-from src.veri_yonetimi import kritik_seviyeleri_yukle
-from src.veri_yonetimi import widgetlari_yukle
+from html import escape as html_escape
+import difflib
+import statistics
+import zoneinfo
+from decimal import Decimal, InvalidOperation
+import requests
+from cryptography.fernet import Fernet
+import openpyxl
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
+import streamlit.components.v1 as components
+import smtplib
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+from email.utils import formataddr
+import logging
 from src.rapor_mail import zamanlanmis_rapor_maili_gonder
-from src.cekirdek import ESKI_VARSAYILAN_HASHLER
-from src.auth_session import istemci_ip_bilgisi
-from src.hukuk_metinleri import hukuk_buton_bari_goster
-from src.ui_kartlar import hosgeldiniz_tarih_bari_goster
-from src.yemek_receteleri_ui import yemek_receteleri_sayfasi
-from src.kullanici_yonetimi import kullanıcıları_yukle
-from src.cekirdek import _veri_hash
-from src.auth_session import _token_hashle
-from src.veri_yonetimi import verileri_yukle
-from src.kullanici_yonetimi import ihtiyac_sahiplerini_yukle
-from src.veri_yonetimi import dagitim_loglarini_yukle
-from src.kullanici_yonetimi import personelleri_yukle
-from src.veri_yonetimi import personel_izinlerini_yukle
-from src.veri_yonetimi import demirbasları_yukle
-from src.veri_yonetimi import arac_seferlerini_yukle
-from src.veri_yonetimi import haftalik_menu_yukle
-from src.veri_yonetimi import rota_teslimat_yukle
-from src.veri_yonetimi import denetim_izi_yukle
-from src.veri_yonetimi import sabah_brifingi_yukle
-from src.auth_session import giris_kilit_kalan
-from src.personel_tarih_utils import bugunun_turkce_tarihi
-from src.veri_yonetimi import kritik_seviyeleri_kaydet
-from src.veri_yonetimi import yemek_receteleri_listesini_yukle
-from src.lisans_ui import super_admin_lisans_paneli_goster
-from src.supabase_db import _supa_basliklar
-from src.veri_yonetimi import depoları_kaydet
-from src.cekirdek import sifre_politika_hatasi
-from src.lisans_bekcisi import menu_lisans_izni_var_mi
-from src.cekirdek import yeni_id_uret
-from src.auth_session import OTURUM_SURESI_SN
-from src.veri_yonetimi import tedarikcileri_kaydet
-from src.cekirdek import sifre_dogrula
-from src.demo_ortami import demo_talebi_olustur
-from src.veri_yonetimi import demirbasları_kaydet
-from src.veri_yonetimi import loglari_kaydet
-from src.veri_yonetimi import silinen_urun_loglarini_kaydet
-from src.auth_session import hatali_giris_kaydet
-from src.auth_session import giris_denemesini_sifirla
-from src.veri_yonetimi import yemek_uretim_arsivini_kaydet
-from src.besin_hesaplama import urun_kalori_hesapla
-from src.yemek_utils import yemek_malzeme_kullanim_istatistikleri
-from src.yemek_utils import yemek_malzeme_kullanim_uyarilari
-from src.yemek_utils import yemek_sepeti_stok_hatalari
-from src.kullanici_yonetimi import ihtiyac_sahiplerini_kaydet
-from src.veri_yonetimi import dagitim_loglarini_kaydet
-from src.kullanici_yonetimi import personelleri_kaydet
-from src.veri_yonetimi import personel_izinlerini_kaydet
-from src.yemek_utils import en_son_urun_birim_fiyati
+from src.tema_ui import _tema_tercihini_yukle, tema_baglamini_hazirla, tema_stillerini_uygula
+from src.aktif_oturumlar_ui import aktif_oturumlar_sekmesini_goster
+from src.demo_ortami import (
+    _yerel_demo_ayar_oku_ve_dogrula,
+    demo_erisim_kodu_dogrula,
+    demo_oturumunu_yukle,
+    demo_talebi_olustur,
+)
+from src.ui_kartlar import (
+    hosgeldiniz_tarih_bari_goster,
+    kurumsal_logo_baslik_goster,
+    ust_guvenlik_rozetleri_html,
+)
+from src.hukuk_metinleri import ana_ekran_hukuk_footer_goster, hukuk_buton_bari_goster
+from concurrent.futures import ThreadPoolExecutor
+from src.supabase_db import (
+    SUPABASE_URL, SUPABASE_KEY, _supa_basliklar, supabase_anahtar_rolu,
+    get_http_session, _supabase_ham_oku, _supabase_ham_oku_cached,
+    _supabase_ham_oku_versiyonlu, _supabase_cas_yaz, _atomik_dict_guncelle
+)
+from src.sistem_yardimcilari import (
+    secret_deger, simdi_tr_str, bugunun_turkce_tarihi, bellek_kullanimi_al,
+    _dashboard_arka_plan_data_uri, _dashboard_arka_plan_yukleme_callback,
+    _smtp_gonder_senkron
+)
+from src.kullanici_yonetimi import (
+    varsayilan_personeller,
+    ihtiyac_sahiplerini_yukle, ihtiyac_sahiplerini_kaydet,
+    personelleri_yukle, personelleri_kaydet,
+    eski_izinleri_tasi,
+    varsayilan_kullanicilar_olustur,
+    kullanıcıları_yukle, kullanıcıları_kaydet,
+    kurum_kullanicilarini_getir, kurum_kullanicilari_kaydet
+)
+from src.lisans_db import kurum_kaydi_getir
+from src.veri_yonetimi import (
+    varsayilan_resmi_tatiller, varsayilan_depolar, varsayilan_demirbaslar, varsayilan_widgets,
+    widgetlari_yukle, widgetlari_kaydet, depoları_yukle, depoları_kaydet,
+    demirbasları_yukle, demirbasları_kaydet, kritik_seviyeleri_yukle, kritik_seviyeleri_kaydet,
+    verileri_yukle, verileri_kaydet, loglari_yukle, loglari_kaydet,
+    silinen_urun_loglarini_yukle, silinen_urun_loglarini_kaydet,
+    dagitim_loglarini_yukle, dagitim_loglarini_kaydet,
+    personel_izinlerini_yukle, personel_izinlerini_kaydet,
+    resmi_tatilleri_yukle, yemek_uretim_arsivini_yukle, yemek_uretim_arsivini_kaydet,
+    test_silme_stoku_iade_et,
+    tedarikcileri_yukle, tedarikcileri_kaydet,
+    arac_seferlerini_yukle, arac_seferlerini_kaydet,
+    yemek_receteleri_listesini_yukle, yemek_receteleri_listesini_kaydet,
+    haftalik_menu_yukle, haftalik_menu_kaydet,
+    rota_teslimat_yukle, rota_teslimat_kaydet,
+    denetim_izi_yukle, denetim_izi_kaydet, denetim_kaydi_ekle,
+    sabah_brifingi_yukle, sabah_brifingi_kaydet, sabah_brifingi_uyarisi_olustur,
+)
 from src.tedarikciler_ui import tedarikci_rehberi_sayfasi
 from src.arac_sefer_ui import arac_sefer_takip_sayfasi
-from src.veri_yonetimi import arac_seferlerini_kaydet
 from src.haftalik_menu_ui import haftalik_menu_planlama_sayfasi
-from src.veri_yonetimi import haftalik_menu_kaydet
-from src.veri_yonetimi import denetim_kaydi_ekle
-from src.veri_yonetimi import denetim_izi_kaydet
 from src.rota_teslimat_ui import rota_teslimat_sayfasi
-from src.veri_yonetimi import rota_teslimat_kaydet
 from src.denetim_izi_ui import denetim_izi_sayfasi
 from src.sabah_brifingi_ui import sabah_brifingi_sayfasi
-from src.veri_yonetimi import sabah_brifingi_kaydet
-from src.veri_yonetimi import sabah_brifingi_uyarisi_olustur
-from src.aktif_oturumlar_ui import aktif_oturumlar_sekmesini_goster
-
-import streamlit as st
-try:
-    st.set_page_config(page_title="Aziziye A?evi ? Stok & Mutfak Y?netim Sistemi", page_icon="??", layout="wide", initial_sidebar_state="expanded")
-except Exception:
-    pass
-try:
-    from src.auth_session import cerez_oku
-except Exception:
-    pass
-try:
-    from src.auth_session import cerez_yaz
-except Exception:
-    pass
-try:
-    from src.auth_session import cerez_sil
-except Exception:
-    pass
-try:
-    cerez_kontrol = None
-except Exception:
-    cerez_kontrol = None
-import io
-import requests
-import pandas as pd
-import hmac
-import secrets
-import os
-import sys
-import re
-import json
-import time
-import math
-import uuid
-import base64
-import hashlib
-import sqlite3
-import logging
-import datetime
-import tempfile
-import shutil
-import traceback
-from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
-from concurrent.futures import ThreadPoolExecutor
-
-try:
-    from cryptography.fernet import Fernet
-except Exception:
-    Fernet = None
-
-import streamlit as _st_fernet
-_fkey = ""
-try:
-    _fkey = str(_st_fernet.secrets.get("FERNET_KEY", "") or "").strip()
-except Exception:
-    _fkey = ""
-if not _fkey:
-    _fkey = str(os.environ.get("FERNET_KEY", "") or "").strip()
-try:
-    fernet_motoru = Fernet(_fkey.encode("utf-8")) if (_fkey and Fernet is not None) else None
-except Exception:
-    fernet_motoru = None
-
+from src.lisans_ui import super_admin_lisans_paneli_goster
+from src.lisans_bekcisi import (
+    aktif_kurum_lisans_durumu_getir,
+    lisans_kilidi_ekrani_goster,
+    menu_lisans_izni_var_mi,
+)
+from src.auth_session import (
+    OTURUM_SURESI_SN, MAKS_HATALI_GIRIS, KILIT_SURESI_SN, IP_MAKS_HATALI_GIRIS,
+    IP_KILIT_SURESI_SN, COOKIE_ADI, OTURUM_DOGRULAMA_ARALIGI_SN,
+    bosta_kalma_suresi_sn, cerez_kontrol, cerez_oku, cerez_yaz, cerez_sil,
+    istemci_ip_bilgisi, giris_logla, _token_hashle, oturum_olustur, oturum_dogrula,
+    oturum_sil, kullanici_oturumlarini_kapat,
+    giris_kilit_kalan, hatali_giris_kaydet, giris_denemesini_sifirla
+)
+from src.yemek_receteleri_ui import SAYFA_BASLIGI_YEMEK_RECETELERI, yemek_receteleri_sayfasi
 SAYFA_ANAHTARI_YEMEK_RECETELERI = "yemek_receteleri"
+from src.yemek_utils import (
+    en_son_urun_birim_fiyati,
+    fire_partisi_etiketi, fire_partisi_detayi, dashboard_skt_sayilarini_hesapla,
+    qr_paket_kalanini_hesapla, qr_acik_paketleri_bul, qr_paket_secim_engeli,
+    qr_kod_degerleri, yemek_sepeti_stok_hatalari, yemek_menu_alanlari,
+    _malzeme_kullanim_anahtari, _menu_adlari_eslesiyor, yemek_menu_ogelerini_temizle,
+    yemek_menu_ogelerini_kayittan_al, yemek_arsiv_menu_kolonlari,
+    yemek_kaydi_menu_ogelerini_guncelle, yemek_malzeme_kullanim_istatistikleri,
+    yemek_malzeme_kullanim_uyarilari
+)
 
+log = logging.getLogger("aziziye")
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(message)s",
+    datefmt="%Y-%m-%d %H:%M:%S"
+)
 
-APP_VERSION = "v2.1.0"
+from src.cekirdek import (
+    SifrelemeHatasi,
+    ESKI_VARSAYILAN_HASHLER,
+    _veri_hash,
+    fernet_motoru,
+    giris_sayaclarini_sifirla,
+    idleri_benzersiz_yap,
+    metni_coz,
+    metni_sifrele,
+    rapor_mail_durumunu_guncelle,
+    rapor_verilerini_oku,
+    sifre_dogrula,
+    sifre_hashle,
+    sifre_hashle_yeni,
+    sifre_politika_hatasi,
+    sifre_yukseltilmeli_mi,
+    yeni_id_uret,
+)
+from src.besin_hesaplama import urun_kalori_hesapla
+
+import sys as _sys_mod
+if __name__ == "__main__" and "src.app_runtime" not in _sys_mod.modules:
+    import src.app_runtime as _loaded_rt
+    globals().update(_loaded_rt.__dict__)
+    raise SystemExit(0)
+
+st.set_page_config(
+    page_title="sefaasevi - Aşevi Takip Sistemi",
+    page_icon="🍲",
+    layout="wide",
+)
+
 APP_VERSION = "v2.1.0"
 LAST_UPDATE = "Aralık 2026"
-from html import escape as html_escape
-PatternFill = None
-Font = None
-Border = None
-openpyxl = None
-Alignment = None
-components = None
-Side = None
-_oge = None
-zoneinfo = None
-html = None
-opts = None
-urun_ad = None
-birim_ad = None
-def _yerel_paket_sayfa_izni(anahtar: str, kurum_id: str = "") -> bool | None:
-    try:
-        ad = str(anahtar or "").strip()
-        if not ad:
-            return None
-        if "saas" in ad.lower():
-            return False
-        from src.lisans_yonetimi import _yerel_paket_bilgisi_al, _yerel_secili_moduller_getir
-        pkt = _yerel_paket_bilgisi_al(kurum_id)
-        if not pkt:
-            return None
-        if "kurumsal" in pkt.lower():
-            return True
-        izinli = _yerel_secili_moduller_getir(kurum_id, pkt)
-        if izinli:
-            ad_l = ad.lower()
-            return any(m.lower() == ad_l or m.lower() in ad_l or ad_l in m.lower() for m in izinli)
-    except Exception:
-        pass
-    return None
 
+
+# =========================================================================
+# KURUM İZOLASYONU, ROL VE OTURUM YARDIMCILARI
+# =========================================================================
 def _kurum_kodu_normalize(kurum_id: str | None) -> str:
     deger = str(kurum_id or "").strip().lower()
     return deger or "aziziye-asevi"
@@ -1596,7 +1558,6 @@ if not st.session_state.oturum_aktif:
     if "token" in st.query_params:
         del st.query_params["token"]
 
-    from src.auth_session import cerez_kontrol
     aday_token = cerez_oku() if cerez_kontrol is not None else ""
 
     _cerez_demo_kod = ""

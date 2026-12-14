@@ -523,9 +523,9 @@ def lisanslar_getir() -> List[Dict[str, Any]]:
 
 def kurum_aktif_lisans_getir(kurum_id: str) -> Optional[Dict[str, Any]]:
     from src.lisans_yonetimi import _yerel_paket_bilgisi_al
-    _yp = "" if str(kurum_id or "").strip().lower() == "aziziye-asevi" else _yerel_paket_bilgisi_al(kurum_id)
+    _yp = _yerel_paket_bilgisi_al("")
     if _yp:
-        return {"kurum_id": kurum_id, "lisans_anahtari": f"YEREL-{str(kurum_id).upper()}-AKTIF", "paket_adi": _yp, "paket_tipi": _yp, "durum": "aktif", "bitis_tarihi": "2027-12-31"}
+        return {"kurum_id": kurum_id, "paket_adi": _yp, "durum": "aktif", "bitis_tarihi": "2027-12-31"}
     from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
     _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(kurum_id)
     if _y_ok is not None:
