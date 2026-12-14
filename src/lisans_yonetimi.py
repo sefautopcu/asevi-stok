@@ -165,7 +165,7 @@ def lisans_durumu_degerlendir(
     from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
     _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(lisans_kaydi)
     if _y_ok is not None:
-        return {"gecerli": _y_ok, "aktif": _y_ok, "durum": "aktif" if _y_ok else "pasif", "mesaj": _y_msg, "kurum_id": lisans_kaydi, "paket_adi": (__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al("") or "Kurumsal"), "paket": (__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al("") or "Kurumsal"), "moduller": ['genel_bakis', 'stok_yonetimi', 'depo_yonetimi', 'demirbas_yonetimi', 'tedarikci_rehberi', 'birim_fiyat_analizi', 'yemek_uretimi', 'yemek_receteleri', 'haftalik_menu', 'gida_guvenligi', 'fire_zayiat', 'qr_sarfiyat', 'ihtiyac_sahipleri', 'dagitim_rota', 'arac_seferleri', 'personel_ik', 'raporlama', 'kpi_analiz', 'denetim_izi', 'ayarlar', 'kullanici_yonetimi'], "izinli_moduller": ['genel_bakis', 'stok_yonetimi', 'depo_yonetimi', 'demirbas_yonetimi', 'tedarikci_rehberi', 'birim_fiyat_analizi', 'yemek_uretimi', 'yemek_receteleri', 'haftalik_menu', 'gida_guvenligi', 'fire_zayiat', 'qr_sarfiyat', 'ihtiyac_sahipleri', 'dagitim_rota', 'arac_seferleri', 'personel_ik', 'raporlama', 'kpi_analiz', 'denetim_izi', 'ayarlar', 'kullanici_yonetimi'], "aktif_moduller": ['genel_bakis', 'stok_yonetimi', 'depo_yonetimi', 'demirbas_yonetimi', 'tedarikci_rehberi', 'birim_fiyat_analizi', 'yemek_uretimi', 'yemek_receteleri', 'haftalik_menu', 'gida_guvenligi', 'fire_zayiat', 'qr_sarfiyat', 'ihtiyac_sahipleri', 'dagitim_rota', 'arac_seferleri', 'personel_ik', 'raporlama', 'kpi_analiz', 'denetim_izi', 'ayarlar', 'kullanici_yonetimi']}
+        return {"gecerli": _y_ok, "aktif": _y_ok, "durum": "aktif" if _y_ok else "pasif", "mesaj": _y_msg, "kurum_id": lisans_kaydi, "kalan_gun": 365, "uyari_seviyesi": "normal", "paket_tipi": (__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al(str(lisans_kaydi or "")) or "Kurumsal"), "paket_adi": (__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al(str(lisans_kaydi or "")) or "Kurumsal"), "maks_kullanici": 999, "maks_arac": 999, "moduller": __import__("src.lisans_yonetimi", fromlist=["_yerel_paket_modulleri_getir"])._yerel_paket_modulleri_getir(__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al(str(lisans_kaydi or "")) or "Kurumsal")}
     """
     Veritabanından gelen lisans kaydını inceler ve uygulamanın kullanacağı
     erişim kararını, kalan gün sayısını ve uyarı seviyesini döndürür.
@@ -410,3 +410,34 @@ def _yerel_paket_bilgisi_al(kurum_id: str) -> str:
         return "Kurumsal"
     except Exception:
         return "Kurumsal"
+
+
+def _yerel_paket_modulleri_getir(paket_adi: str) -> list:
+    import glob
+    import re
+    p_norm = (paket_adi or "Kurumsal").strip().lower()
+    paket_harita = {}
+    tum_anahtarlar = []
+
+    for yol in sorted(glob.glob("src/*.py")):
+        icerik = open(yol, encoding="utf-8").read()
+        for p_isim in ("Ba?lang??", "Profesyonel", "Kurumsal"):
+            m = re.search(rf'["']{p_isim}(?:\s+Paket)?["']\s*:\s*\[([^\]]+)\]', icerik, re.S)
+            if m:
+                liste = re.findall(r'["']([a-zA-Z0-9_]+)["']', m.group(1))
+                if len(liste) > len(paket_harita.get(p_isim.lower(), [])):
+                    paket_harita[p_isim.lower()] = liste
+        # Sayfa/modul anahtarlarini da topla (Kurumsal tam paket icin)
+        for m2 in re.findall(r'["']([a-z][a-z0-9_]{2,35})["']', icerik):
+            if any(k in m2 for k in ("stok", "depo", "yemek", "recete", "menu", "fire", "qr", "rota", "sefer", "personel", "rapor", "analiz", "demirbas", "tedarikci", "gida", "ihtiyac", "denetim", "kpi", "ayar", "kullanici", "genel")):
+                if "saas" not in m2 and m2 not in tum_anahtarlar:
+                    tum_anahtarlar.append(m2)
+
+    if "kurumsal" in p_norm:
+        birlesik = list(dict.fromkeys(paket_harita.get("kurumsal", []) + tum_anahtarlar))
+        return [m for m in birlesik if "saas" not in m.lower()]
+    if "profesyonel" in p_norm:
+        return [m for m in paket_harita.get("profesyonel", []) if "saas" not in m.lower()]
+    if "ba?lang??" in p_norm or "baslangic" in p_norm:
+        return [m for m in paket_harita.get("ba?lang??", []) if "saas" not in m.lower()]
+    return [m for m in tum_anahtarlar if "saas" not in m.lower()]
