@@ -112,3 +112,35 @@ def test_sayfa_maskeleme_kontrolu():
     assert not _sayfa_maskeli_mi([])
     assert not _sayfa_maskeli_mi(["Güncel Stok Durumu"])
     assert _sayfa_maskeli_mi(["Tedarikçi ve Firma Rehberi"])
+
+
+def test_tedarikci_kaydetme_musterinin_yerel_veritabanina_yazar(tmp_path, monkeypatch):
+    import streamlit as st
+    from src import veri_yonetimi
+    from src.yerel_db import yerel_ham_oku, yerel_upsert_kayit
+
+    kurum_id = "test-local-purchase"
+    monkeypatch.setitem(st.secrets, "YEREL_VERITABANI_AKTIF", True)
+    monkeypatch.setitem(
+        st.secrets,
+        "YEREL_DB_YOLU",
+        str(tmp_path / "musteri.sqlite"),
+    )
+    monkeypatch.setitem(st.session_state, "demo_modu", False)
+    monkeypatch.setitem(st.session_state, "kullanici_meta", {"kurum_id": kurum_id})
+
+    def yerel_kaydet(kayit_id, veri, zorla=False):
+        return yerel_upsert_kayit(f"{kurum_id}__{kayit_id}", veri)[0]
+
+    monkeypatch.setattr(
+        veri_yonetimi,
+        "_supabase_baglamini_al",
+        lambda: ("", "", None, None, None, yerel_kaydet),
+    )
+
+    tedarikciler = [{"id": "TED-001", "firma_adi": "Yerel Tedarikçi", "aktif": True}]
+    assert veri_yonetimi.tedarikcileri_kaydet(tedarikciler) is True
+
+    durum, kaydedilen = yerel_ham_oku(f"{kurum_id}__tedarikciler")
+    assert durum == "ok"
+    assert kaydedilen == tedarikciler

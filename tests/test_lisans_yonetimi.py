@@ -100,7 +100,9 @@ def test_dinamik_paket_tanimlari_varsayilan(monkeypatch):
     assert paketler["Baslangic"]["aylik_fiyat_tl"] > 0
 
 
-def test_local_license_enforces_signed_package_modules_and_ignores_unsigned_extras(tmp_path, monkeypatch):
+def test_local_license_enforces_signed_package_modules_and_ignores_unsigned_extras(
+    tmp_path, monkeypatch, test_ed25519_keys
+):
     monkeypatch.chdir(tmp_path)
     secrets_dir = tmp_path / ".streamlit"
     secrets_dir.mkdir()

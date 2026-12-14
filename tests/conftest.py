@@ -7,6 +7,7 @@ ve Supabase bağlantısı test sırasında ÇALIŞMAZ.
 import sys
 from unittest.mock import MagicMock
 from cryptography.fernet import Fernet
+import pytest
 
 
 class _SessionStateDict(dict):
@@ -28,6 +29,24 @@ def _columns_yanit(*args, **kwargs):
     spec = args[0] if args else 2
     adet = len(spec) if isinstance(spec, (list, tuple)) else int(spec)
     return tuple(MagicMock() for _ in range(max(adet, 2)))
+
+
+@pytest.fixture
+def test_ed25519_keys(monkeypatch):
+    from src.imza_ed25519 import ed25519_anahtar_cifti_uret
+
+    license_private, license_public = ed25519_anahtar_cifti_uret()
+    update_private, update_public = ed25519_anahtar_cifti_uret()
+    monkeypatch.setenv("SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR", license_private)
+    monkeypatch.setenv("SEFAASEVI_LISANS_DOGRULAMA_ACIK_ANAHTAR", license_public)
+    monkeypatch.setenv("SEFAASEVI_UPDATE_IMZALAMA_OZEL_ANAHTAR", update_private)
+    monkeypatch.setenv("SEFAASEVI_UPDATE_DOGRULAMA_ACIK_ANAHTAR", update_public)
+    return {
+        "license_private": license_private,
+        "license_public": license_public,
+        "update_private": update_private,
+        "update_public": update_public,
+    }
 
 
 # ---- Streamlit taklidi ----

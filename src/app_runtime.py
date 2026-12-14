@@ -2621,33 +2621,48 @@ st.markdown(
 )
 
 def _secrets_lisans_imza_dogrula():
-    """secrets.toml içindeki KURUM_LISANS_BITIS tarihine manuel müdahale edilip edilmediğini HMAC-SHA256 ile denetler."""
+    """Yerel lisans yapılandırmasını doğrular; yeni lisanslarda Ed25519 kullanır."""
     import hmac, hashlib
     from src.lisans_yonetimi import VARSAYILAN_IMZA_ANAHTARI
 
     bitis_str = str(st.secrets.get("KURUM_LISANS_BITIS", "") or "").strip()
     if not bitis_str:
         return True, ""
-    imza_gelen = str(st.secrets.get("KURUM_LISANS_IMZA", "") or "").strip().upper()
+    imza_gelen = str(st.secrets.get("KURUM_LISANS_IMZA", "") or "").strip()
     kurum_id = str(st.secrets.get("KURUM_ID", "aziziye-asevi") or "aziziye-asevi").strip().lower()
     gizli = str(
         st.secrets.get("LISANS_IMZA_ANAHTARI", VARSAYILAN_IMZA_ANAHTARI)
         or VARSAYILAN_IMZA_ANAHTARI
     ).strip()
-    beklenen = hmac.new(
-        gizli.encode("utf-8"),
-        (
-            f"{kurum_id}|{bitis_str}"
-            if not st.secrets.get("PAKET_KODU")
-            or not isinstance(st.secrets.get("PAKET_MODULLERI"), list)
-            else (
-                f"{kurum_id}|{bitis_str}|{str(st.secrets.get('PAKET_KODU')).strip()}|"
-                f"{','.join(sorted({str(m).strip() for m in st.secrets.get('PAKET_MODULLERI', []) if str(m).strip()}))}"
-            )
-        ).encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest().upper()[:16]
-    if not imza_gelen or not hmac.compare_digest(imza_gelen, beklenen):
+    mesaj = (
+        f"{kurum_id}|{bitis_str}"
+        if not st.secrets.get("PAKET_KODU")
+        or not isinstance(st.secrets.get("PAKET_MODULLERI"), list)
+        else (
+            f"{kurum_id}|{bitis_str}|{str(st.secrets.get('PAKET_KODU')).strip()}|"
+            f"{','.join(sorted({str(m).strip() for m in st.secrets.get('PAKET_MODULLERI', []) if str(m).strip()}))}"
+        )
+    )
+    if imza_gelen.startswith("ED25519:"):
+        from src.imza_ed25519 import imza_dogrula
+
+        imza_gecerli = imza_dogrula(
+            mesaj.encode("utf-8"),
+            imza_gelen,
+            acik_anahtar=str(
+                st.secrets.get("SEFAASEVI_LISANS_DOGRULAMA_ACIK_ANAHTAR") or ""
+            ),
+        )
+    else:
+        beklenen = hmac.new(
+            gizli.encode("utf-8"),
+            mesaj.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest().upper()[:16]
+        imza_gecerli = bool(
+            imza_gelen and hmac.compare_digest(imza_gelen, beklenen)
+        )
+    if not imza_gecerli:
         return False, "Lisans tarihi veya imza kodu doğrulanamadı! (Manuel müdahale tespit edildi)"
     try:
         bitis_t = datetime.date.fromisoformat(bitis_str[:10])

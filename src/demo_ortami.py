@@ -367,29 +367,40 @@ def _yerel_demo_ayar_oku_ve_dogrula() -> Tuple[bool, str, Dict[str, Any]]:
         if not isinstance(veri, dict):
             return False, "🔒 Güvenlik İhlali: demo_ayar.json dosya yapısı bozulmuş!", {}
 
-        gelen_imza = str(veri.get("imza") or "").strip().upper()
+        gelen_imza = str(veri.get("imza") or "").strip()
         if not gelen_imza:
             return False, "🔒 Güvenlik İhlali: demo_ayar.json güvenlik imzası eksik veya silinmiş!", {}
 
-        gizli = VARSAYILAN_IMZA_ANAHTARI
-        try:
-            import streamlit as st
-            gizli = str(
-                st.secrets.get("LISANS_IMZA_ANAHTARI", VARSAYILAN_IMZA_ANAHTARI)
-                or VARSAYILAN_IMZA_ANAHTARI
-            ).strip()
-        except Exception:
-            pass
-
         imzasiz = {k: v for k, v in veri.items() if k != "imza"}
         kanonik = json.dumps(imzasiz, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        beklenen_imza = hmac.new(
-            gizli.encode("utf-8"),
-            kanonik.encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest().upper()
+        if gelen_imza.startswith("ED25519:"):
+            from src.imza_ed25519 import ayar_degerini_al, imza_dogrula
 
-        if not hmac.compare_digest(gelen_imza, beklenen_imza):
+            imza_gecerli = imza_dogrula(
+                kanonik.encode("utf-8"),
+                gelen_imza,
+                acik_anahtar=ayar_degerini_al(
+                    "SEFAASEVI_LISANS_DOGRULAMA_ACIK_ANAHTAR"
+                ),
+            )
+        else:
+            gizli = VARSAYILAN_IMZA_ANAHTARI
+            try:
+                import streamlit as st
+                gizli = str(
+                    st.secrets.get("LISANS_IMZA_ANAHTARI", VARSAYILAN_IMZA_ANAHTARI)
+                    or VARSAYILAN_IMZA_ANAHTARI
+                ).strip()
+            except Exception:
+                pass
+            beklenen_imza = hmac.new(
+                gizli.encode("utf-8"),
+                kanonik.encode("utf-8"),
+                hashlib.sha256,
+            ).hexdigest().upper()
+            imza_gecerli = hmac.compare_digest(gelen_imza.upper(), beklenen_imza)
+
+        if not imza_gecerli:
             return (
                 False,
                 "🔒 Güvenlik İhlali: demo_ayar.json dosyasına yetkisiz müdahale (tarih/içerik değişikliği) tespit edildi!",

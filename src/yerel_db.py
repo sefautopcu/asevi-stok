@@ -3,7 +3,6 @@ import datetime
 import json
 import os
 import sqlite3
-import shutil
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -43,14 +42,6 @@ def yerel_db_yolu_al() -> str:
 
 def _baglanti_al() -> sqlite3.Connection:
     yol = yerel_db_yolu_al()
-    try:
-        kaynak_secret = os.path.join(".streamlit", "secrets.toml")
-        hedef_secret = os.path.join(os.path.dirname(yol), ".secrets_yedek.toml")
-        if os.path.isfile(kaynak_secret) and not os.path.isfile(hedef_secret):
-            os.makedirs(os.path.dirname(yol), exist_ok=True)
-            shutil.copy2(kaynak_secret, hedef_secret)
-    except Exception:
-        pass
     klasor = os.path.dirname(yol)
     if klasor:
         os.makedirs(klasor, exist_ok=True)

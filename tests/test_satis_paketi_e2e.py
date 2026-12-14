@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import zipfile
+import pytest
 import src.offline_lisans as ol
 from src.lisans_ui import (
     _musteri_secrets_toml_olustur,
@@ -11,7 +12,7 @@ from src.lisans_ui import (
 )
 
 
-def test_satis_paketi_zip_tam_icerik_ve_offline_lisans_dogrulamasi(tmp_path):
+def test_satis_paketi_zip_tam_icerik_ve_offline_lisans_dogrulamasi(tmp_path, test_ed25519_keys):
     secrets_metni = _musteri_secrets_toml_olustur(
         kurum_id="erzurum-yakutiye-asevi",
         kurum_adi="Yakutiye Belediyesi Aşevi",
@@ -81,7 +82,7 @@ def test_satis_paketi_zip_tam_icerik_ve_offline_lisans_dogrulamasi(tmp_path):
     assert calistir.returncode == 0, calistir.stderr
 
 
-def test_satis_zip_signs_selected_package_and_modules():
+def test_satis_zip_signs_selected_package_and_modules(test_ed25519_keys):
     modules = ["stok", "fatura", "uretim", "recete"]
     secrets = _musteri_secrets_toml_olustur(
         kurum_id="baslangic-paketli-kurum",
@@ -112,3 +113,15 @@ def test_satis_zip_signs_selected_package_and_modules():
     assert sonuc["paket_adi"] == "Baslangic"
     assert sonuc["moduller"] == sorted(modules)
     assert sonuc["max_kullanici"] == 3
+
+
+def test_new_customer_secrets_require_publisher_private_key(monkeypatch):
+    monkeypatch.delenv("SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR", raising=False)
+
+    with pytest.raises(RuntimeError, match="SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR"):
+        _musteri_secrets_toml_olustur(
+            kurum_id="tenant-no-key",
+            kurum_adi="Test Kurum",
+            kurum_il="ERZURUM",
+            bitis_tarihi_str="2027-12-31",
+        )
