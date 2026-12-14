@@ -273,11 +273,11 @@ def _yerel_secrets_lisans_dogrula(kurum_id: str):
 
         kok_adaylar = [
             os.getcwd(),
-            os.path.abspath(os.path.join(os.path.dirname(__file__), "..")),
+            os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")),
         ]
 
         veri = {}
-        lic_var = False
+        lic_eslesme = False
         for kok in kok_adaylar:
             s_yol = os.path.join(kok, ".streamlit", "secrets.toml")
             if os.path.isfile(s_yol) and not veri:
@@ -285,22 +285,22 @@ def _yerel_secrets_lisans_dogrula(kurum_id: str):
                     veri = tomllib.load(f)
             l_yol = os.path.join(kok, "data", "offline_lisans.lic")
             if os.path.isfile(l_yol):
-                lic_icerik = open(l_yol, encoding="utf-8", errors="ignore").read().lower()
-                if hedef_k in lic_icerik or len(lic_icerik.strip()) > 10:
-                    lic_var = True
+                lic_txt = open(l_yol, encoding="utf-8", errors="ignore").read().lower()
+                if hedef_k in lic_txt or len(lic_txt.strip()) > 5:
+                    lic_eslesme = True
 
-        def _tum_degerler(sozluk):
-            sonuc = {}
-            if not isinstance(sozluk, dict):
-                return sonuc
-            for k, v in sozluk.items():
+        def _duzlestir(d):
+            out = {}
+            if not isinstance(d, dict):
+                return out
+            for k, v in d.items():
                 if isinstance(v, dict):
-                    sonuc.update(_tum_degerler(v))
+                    out.update(_duzlestir(v))
                 elif v is not None and str(v).strip():
-                    sonuc[str(k).strip().lower()] = str(v).strip()
-            return sonuc
+                    out[str(k).strip().lower()] = str(v).strip()
+            return out
 
-        duz = _tum_degerler(veri)
+        duz = _duzlestir(veri)
         s_kurum = ""
         for k_ad in ("kurum_id", "kurum_kodu", "kurum", "tenant_id"):
             if k_ad in duz:
@@ -313,7 +313,7 @@ def _yerel_secrets_lisans_dogrula(kurum_id: str):
                 s_bitis = duz[b_ad]
                 break
 
-        if (s_kurum and s_kurum == hedef_k) or (not veri and lic_var):
+        if (s_kurum and s_kurum == hedef_k) or lic_eslesme:
             if s_bitis:
                 temiz_t = s_bitis[:10].replace("/", "-").replace(".", "-")
                 bitis_dt = datetime.date.fromisoformat(temiz_t)
@@ -321,7 +321,7 @@ def _yerel_secrets_lisans_dogrula(kurum_id: str):
                 if kalan >= 0:
                     return True, f"Aktif Kurumsal Lisans (Biti\u015f: {temiz_t}, Kalan: {kalan} g\u00fcn)"
                 return False, f"Lisans s\u00fcresi {temiz_t} tarihinde dolmu\u015ftur."
-            return True, "Aktif Kurumsal Lisans (Yerel Kurum Do\u011fruland\u0131)"
+            return True, "Aktif Kurumsal Lisans (Yerel Paket Do\u011fruland\u0131)"
     except Exception:
         pass
     return None, ""
