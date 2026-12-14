@@ -23,6 +23,13 @@ def test_demo_zip_installer_resolves_python_and_creates_desktop_shortcut():
         isimler = set(arsiv.namelist())
         assert "Demo_Dosyasi/sefaasevi_Demo.lnk" in isimler
         assert "Demo_Dosyasi/baslatici_ayar.json" in isimler
+        assert "Demo_Dosyasi/src/cekirdek_paket.bin" in isimler
+        assert not any(
+            name.startswith("Demo_Dosyasi/src/")
+            and name.endswith((".py", ".pyc"))
+            and not name.endswith("__init__.py")
+            for name in isimler
+        )
         ayar = json.loads(arsiv.read("Demo_Dosyasi/baslatici_ayar.json").decode("utf-8"))
         assert ayar["port"] == 8503
         assert ayar["kisayol_adi"] == "sefaasevi_Demo"

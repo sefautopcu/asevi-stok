@@ -1806,16 +1806,22 @@ if st.session_state.oturum_aktif:
             str(t.get("tarih", ""))[:10] == _bugun_str
             for t in st.session_state.get("resmi_tatiller", [])
         )
-        zamanlanmis_rapor_maili_gonder(
-            simdi=_simdi_tr,
-            resmi_tatil=_resmi_tatil_mi,
-            rapor_sahiplen=_rapor_sahiplen,
-            rapor_geri_al=_rapor_geri_al,
-            rapor_icerigi_olustur=_rapor_icerigi_olustur,
-            smtp_gonder=_smtp_gonder_senkron,
-            log=log,
-            rapor_gonderim_tamamlandi=_rapor_gonderim_tamamlandi,
-        )
+        from src.lisans_yonetimi import modul_erisimi_var_mi
+
+        if modul_erisimi_var_mi(
+            aktif_kurum_lisans_durumu_getir(),
+            "otomatik_rapor",
+        ):
+            zamanlanmis_rapor_maili_gonder(
+                simdi=_simdi_tr,
+                resmi_tatil=_resmi_tatil_mi,
+                rapor_sahiplen=_rapor_sahiplen,
+                rapor_geri_al=_rapor_geri_al,
+                rapor_icerigi_olustur=_rapor_icerigi_olustur,
+                smtp_gonder=_smtp_gonder_senkron,
+                log=log,
+                rapor_gonderim_tamamlandi=_rapor_gonderim_tamamlandi,
+            )
 
 gecerli_menuler = [
     "Kurumsal Dashboard & Özet",
@@ -2630,7 +2636,15 @@ def _secrets_lisans_imza_dogrula():
     ).strip()
     beklenen = hmac.new(
         gizli.encode("utf-8"),
-        f"{kurum_id}|{bitis_str}".encode("utf-8"),
+        (
+            f"{kurum_id}|{bitis_str}"
+            if not st.secrets.get("PAKET_KODU")
+            or not isinstance(st.secrets.get("PAKET_MODULLERI"), list)
+            else (
+                f"{kurum_id}|{bitis_str}|{str(st.secrets.get('PAKET_KODU')).strip()}|"
+                f"{','.join(sorted({str(m).strip() for m in st.secrets.get('PAKET_MODULLERI', []) if str(m).strip()}))}"
+            )
+        ).encode("utf-8"),
         hashlib.sha256,
     ).hexdigest().upper()[:16]
     if not imza_gelen or not hmac.compare_digest(imza_gelen, beklenen):
@@ -3149,6 +3163,15 @@ if saas_super_admin_modu and SUPABASE_URL and supabase_anahtar_rolu() == "anon":
 
 menu = st.session_state.aktif_menu
 
+if not saas_super_admin_modu and (
+    menu == "SaaS Lisans & Müşteri Yönetimi"
+    or not menu_lisans_izni_var_mi(menu, _kurum_lisans)
+):
+    st.warning("🔒 Bu sayfa paketinize dahil değil veya yalnızca ana sistem yöneticisine açıktır.")
+    st.session_state.aktif_menu = "Kurumsal Dashboard & Özet"
+    st.query_params["menu"] = "Kurumsal Dashboard & Özet"
+    st.rerun()
+
 if not kurum_admin_modu and menu in yasakli_menuler_listesi:
     st.warning("⚠️ Bu sayfaya erişim yetkiniz bulunmamaktadır.")
     st.session_state.aktif_menu = "Kurumsal Dashboard & Özet"
@@ -3572,10 +3595,14 @@ elif menu == "Kullanıcı Ayarları":
         sekme_k, sekme_s, sekme_l, sekme_o, sekme_y = st.tabs([
             "👤 Kullanıcılar", "🔑 Şifrem", "📜 Giriş Kayıtları", "🛡️ Aktif Oturumlar", "💾 Yedekleme",
         ])
+        from src.lisans_yonetimi import modul_erisimi_var_mi
+
         kullanici_yonetim_sekmesini_goster(
             sekme_k, st, kullanici_db, ESKI_VARSAYILAN_HASHLER, gecerli_menuler,
             otomatik_yedek_al, kullanici_oturumlarini_kapat, kullanıcıları_kaydet,
             giris_logla, sifre_hashle_yeni, sifre_politika_hatasi, sifre_degistir,
+            alan_maskeleme_aktif=saas_super_admin_modu
+            or modul_erisimi_var_mi(_kurum_lisans, "alan_maskeleme"),
         )
         kendi_sifre_sekmesini_goster(
             sekme_s, st, kullanici_db, sifre_dogrula, sifre_politika_hatasi,
@@ -3862,24 +3889,3 @@ def yemek_receteleri_sayfasini_ac(
         )
         return True
     return False
-
-
-# --- PAKET MODUL GORUNURLUK SENKRONIZASYONU ---
-def _paket_modul_gorunurluk_esitle() -> None:
-    try:
-        import streamlit as _st_sync
-        from src.lisans_yonetimi import _paket_secili_modulleri_coz
-        lisans_bilgi = _st_sync.session_state.get("lisans_bilgisi") or _st_sync.session_state.get("aktif_lisans") or {}
-        if isinstance(lisans_bilgi, dict):
-            pkt = str(lisans_bilgi.get("paket_adi") or lisans_bilgi.get("paket_tipi") or "")
-            kid = str(lisans_bilgi.get("kurum_id") or _st_sync.session_state.get("kurum_id") or "")
-            secili = _paket_secili_modulleri_coz(pkt, kid)
-            if secili:
-                _st_sync.session_state["paket_aktif_moduller"] = secili
-                if isinstance(lisans_bilgi.get("aktif_moduller"), list):
-                    for m in secili:
-                        if m not in lisans_bilgi["aktif_moduller"]:
-                            lisans_bilgi["aktif_moduller"].append(m)
-    except Exception:
-        pass
-

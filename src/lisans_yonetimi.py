@@ -162,10 +162,36 @@ def lisans_durumu_degerlendir(
     bugun: Optional[datetime.date] = None,
     paket_tanimlari: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
-    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(lisans_kaydi)
-    if _y_ok is not None:
-        return {"gecerli": _y_ok, "aktif": _y_ok, "durum": "aktif" if _y_ok else "pasif", "mesaj": _y_msg, "kurum_id": lisans_kaydi, "paket_adi": (__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al("") or "Kurumsal"), "paket": (__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al("") or "Kurumsal"), "moduller": ['genel_bakis', 'stok_yonetimi', 'depo_yonetimi', 'demirbas_yonetimi', 'tedarikci_rehberi', 'birim_fiyat_analizi', 'yemek_uretimi', 'yemek_receteleri', 'haftalik_menu', 'gida_guvenligi', 'fire_zayiat', 'qr_sarfiyat', 'ihtiyac_sahipleri', 'dagitim_rota', 'arac_seferleri', 'personel_ik', 'raporlama', 'kpi_analiz', 'denetim_izi', 'ayarlar', 'kullanici_yonetimi'], "izinli_moduller": ['genel_bakis', 'stok_yonetimi', 'depo_yonetimi', 'demirbas_yonetimi', 'tedarikci_rehberi', 'birim_fiyat_analizi', 'yemek_uretimi', 'yemek_receteleri', 'haftalik_menu', 'gida_guvenligi', 'fire_zayiat', 'qr_sarfiyat', 'ihtiyac_sahipleri', 'dagitim_rota', 'arac_seferleri', 'personel_ik', 'raporlama', 'kpi_analiz', 'denetim_izi', 'ayarlar', 'kullanici_yonetimi'], "aktif_moduller": ['genel_bakis', 'stok_yonetimi', 'depo_yonetimi', 'demirbas_yonetimi', 'tedarikci_rehberi', 'birim_fiyat_analizi', 'yemek_uretimi', 'yemek_receteleri', 'haftalik_menu', 'gida_guvenligi', 'fire_zayiat', 'qr_sarfiyat', 'ihtiyac_sahipleri', 'dagitim_rota', 'arac_seferleri', 'personel_ik', 'raporlama', 'kpi_analiz', 'denetim_izi', 'ayarlar', 'kullanici_yonetimi']}
+    yerel_bilgi = None
+    if isinstance(lisans_kaydi, dict):
+        yerel_bilgi = _yerel_lisans_dogrulama_bilgisi(lisans_kaydi.get("kurum_id", ""))
+    if yerel_bilgi is not None:
+        if not yerel_bilgi["gecerli"]:
+            return {
+                "aktif": False,
+                "kalan_gun": 0,
+                "uyari_seviyesi": "kritik",
+                "mesaj": yerel_bilgi["mesaj"],
+                "paket_tipi": yerel_bilgi.get("paket_tipi", "Yok"),
+                "maks_kullanici": int(yerel_bilgi.get("maks_kullanici") or 1),
+                "maks_arac": int(yerel_bilgi.get("maks_arac") or 0),
+                "moduller": [],
+            }
+        lisans_kaydi = dict(lisans_kaydi)
+        lisans_kaydi["durum"] = "Aktif"
+        lisans_kaydi["bitis_tarihi"] = yerel_bilgi["bitis_tarihi"]
+        lisans_kaydi["paket_tipi"] = yerel_bilgi["paket_tipi"]
+        lisans_kaydi["maks_kullanici"] = yerel_bilgi.get("maks_kullanici") or lisans_kaydi.get("maks_kullanici")
+        lisans_kaydi["maks_arac"] = yerel_bilgi.get("maks_arac") or lisans_kaydi.get("maks_arac")
+        if yerel_bilgi.get("moduller") is not None:
+            aktif_paket_haritasi = {
+                k: dict(v, moduller=list(v.get("moduller", [])))
+                for k, v in (paket_tanimlari or PAKET_TANIMLARI).items()
+            }
+            if lisans_kaydi["paket_tipi"] in aktif_paket_haritasi:
+                aktif_paket_haritasi[lisans_kaydi["paket_tipi"]]["moduller"] = list(yerel_bilgi["moduller"])
+            paket_tanimlari = aktif_paket_haritasi
+
     """
     Veritabanından gelen lisans kaydını inceler ve uygulamanın kullanacağı
     erişim kararını, kalan gün sayısını ve uyarı seviyesini döndürür.
@@ -261,231 +287,140 @@ def modul_erisimi_var_mi(lisans_durumu: Dict[str, Any], modul_kodu: str) -> bool
     return str(modul_kodu).strip() in lisans_durumu.get("moduller", [])
 
 
-def _yerel_db_lisans_esitle(kurum_id: str, bitis_tarihi: str = "2027-12-31"):
-    try:
-        import os
-        import sqlite3
-        hedef_k = str(kurum_id or "").strip().lower()
-        if not hedef_k or hedef_k == "aziziye-asevi":
-            return
-        for db_yol in (
-            os.path.join(os.getcwd(), "data", "asevi.db"),
-            os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "asevi.db")),
-        ):
-            if not os.path.isfile(db_yol):
-                continue
-            conn = sqlite3.connect(db_yol)
-            cur = conn.cursor()
-            cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='lisans_bilgileri'")
-            if not cur.fetchone():
-                conn.close()
-                continue
-            cur.execute("PRAGMA table_info(lisans_bilgileri)")
-            kolonlar = [r[1] for r in cur.fetchall()]
-            if "kurum_id" not in kolonlar:
-                conn.close()
-                continue
-            cur.execute("SELECT 1 FROM lisans_bilgileri WHERE LOWER(kurum_id)=?", (hedef_k,))
-            if cur.fetchone():
-                if "durum" in kolonlar:
-                    cur.execute("UPDATE lisans_bilgileri SET durum='aktif', paket_adi=COALESCE(NULLIF(paket_adi,''), 'Kurumsal') WHERE LOWER(kurum_id)=?", (hedef_k,))
-            else:
-                veri = {"kurum_id": hedef_k}
-                if "lisans_anahtari" in kolonlar:
-                    veri["lisans_anahtari"] = f"YEREL-{hedef_k.upper()}-AKTIF"
-                if "paket_adi" in kolonlar:
-                    veri["paket_adi"] = _yerel_paket_bilgisi_al(hedef_k) or "Kurumsal"
-                if "moduller" in kolonlar:
-                    veri["moduller"] = ",".join(['genel_bakis', 'stok_yonetimi', 'depo_yonetimi', 'demirbas_yonetimi', 'tedarikci_rehberi', 'birim_fiyat_analizi', 'yemek_uretimi', 'yemek_receteleri', 'haftalik_menu', 'gida_guvenligi', 'fire_zayiat', 'qr_sarfiyat', 'ihtiyac_sahipleri', 'dagitim_rota', 'arac_seferleri', 'personel_ik', 'raporlama', 'kpi_analiz', 'denetim_izi', 'ayarlar', 'kullanici_yonetimi'])
-                if "durum" in kolonlar:
-                    veri["durum"] = "aktif"
-                if "baslangic_tarihi" in kolonlar:
-                    veri["baslangic_tarihi"] = "2026-01-01"
-                if "bitis_tarihi" in kolonlar:
-                    veri["bitis_tarihi"] = bitis_tarihi[:10]
-                if "lisans_bitis" in kolonlar:
-                    veri["lisans_bitis"] = bitis_tarihi[:10]
-                cols = ", ".join(veri.keys())
-                qmarks = ", ".join("?" for _ in veri)
-                cur.execute(f"INSERT INTO lisans_bilgileri ({cols}) VALUES ({qmarks})", list(veri.values()))
-            conn.commit()
-            conn.close()
-    except Exception:
-        pass
-
-
-def _yerel_secrets_lisans_dogrula(kurum_id: str):
+def _yerel_lisans_dogrulama_bilgisi(kurum_id: str):
     try:
         import datetime
         import os
         import tomllib
 
-        hedef_k = str(kurum_id or "").strip().lower()
+        if isinstance(kurum_id, dict):
+            kurum_id = kurum_id.get("kurum_id", "")
+        hedef_k = kurum_kodu_temizle(str(kurum_id or ""))
         if not hedef_k or hedef_k == "aziziye-asevi":
-            return None, ""
+            return None
 
-        veri = {}
-        lic_eslesme = False
         for kok in (
             os.getcwd(),
             os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")),
         ):
             s_yol = os.path.join(kok, ".streamlit", "secrets.toml")
-            if os.path.isfile(s_yol) and not veri:
-                with open(s_yol, "rb") as f:
-                    veri = tomllib.load(f)
             l_yol = os.path.join(kok, "data", "offline_lisans.lic")
             if os.path.isfile(l_yol):
-                lic_txt = open(l_yol, encoding="utf-8", errors="ignore").read().lower()
-                if hedef_k in lic_txt or len(lic_txt.strip()) > 5:
-                    lic_eslesme = True
+                try:
+                    from src.offline_lisans import offline_lisans_anahtari_dogrula
 
-        def _duzlestir(d):
-            out = {}
-            if not isinstance(d, dict):
+                    with open(l_yol, "r", encoding="utf-8") as f:
+                        lisans_kodu = f.read().strip()
+                    offline = offline_lisans_anahtari_dogrula(
+                        lisans_kodu,
+                        beklenen_kurum_id=hedef_k,
+                    )
+                    if offline.get("gecerli"):
+                        paket = str(offline.get("paket_adi") or "Kurumsal")
+                        if paket not in PAKET_TANIMLARI:
+                            paket = "Kurumsal"
+                        return {
+                            "gecerli": True,
+                            "mesaj": str(offline.get("mesaj") or ""),
+                            "kurum_id": hedef_k,
+                            "bitis_tarihi": offline["bitis_tarihi"],
+                            "paket_tipi": paket,
+                            "maks_kullanici": offline.get("max_kullanici"),
+                            "moduller": offline.get("moduller"),
+                        }
+                except (OSError, ValueError):
+                    pass
+
+            if not os.path.isfile(s_yol):
+                continue
+            with open(s_yol, "rb") as f:
+                veri = tomllib.load(f)
+
+            def _duzlestir(d):
+                out = {}
+                if not isinstance(d, dict):
+                    return out
+                for k, v in d.items():
+                    if isinstance(v, dict):
+                        out.update(_duzlestir(v))
+                    elif v is not None and str(v).strip():
+                        out[str(k).strip().lower()] = v
                 return out
-            for k, v in d.items():
-                if isinstance(v, dict):
-                    out.update(_duzlestir(v))
-                elif v is not None and str(v).strip():
-                    out[str(k).strip().lower()] = str(v).strip()
-            return out
 
-        duz = _duzlestir(veri)
-        s_kurum = next((duz[k].lower() for k in ("kurum_id", "kurum_kodu", "kurum", "tenant_id") if k in duz), "")
-        s_bitis = next((duz[k] for k in ("lisans_bitis", "lisans_bitis_tarihi", "bitis_tarihi", "bitis") if k in duz), "")
-        s_paket = next((duz[k] for k in ("paket_adi", "paket", "lisans_paketi") if k in duz), "Kurumsal")
+            duz = _duzlestir(veri)
+            s_kurum = str(next((duz[k] for k in ("kurum_id", "kurum_kodu", "kurum", "tenant_id") if k in duz), "")).strip().lower()
+            if s_kurum != hedef_k:
+                continue
 
-        if (s_kurum and s_kurum == hedef_k) or lic_eslesme:
-            temiz_t = s_bitis[:10].replace("/", "-").replace(".", "-") if s_bitis else "2027-12-31"
-            _yerel_db_lisans_esitle(hedef_k, temiz_t)
-            if s_bitis:
-                bitis_dt = datetime.date.fromisoformat(temiz_t)
-                kalan = (bitis_dt - datetime.date.today()).days
-                if kalan >= 0:
-                    return True, f"Aktif Kurumsal Lisans (Biti\u015f: {temiz_t}, Kalan: {kalan} g\u00fcn)"
-                return False, f"Lisans s\u00fcresi {temiz_t} tarihinde dolmu\u015ftur."
-            return True, "Aktif Kurumsal Lisans (Yerel Kurum Do\u011fruland\u0131)"
+            s_bitis = str(next((duz[k] for k in ("kurum_lisans_bitis", "lisans_bitis", "lisans_bitis_tarihi", "bitis_tarihi", "bitis") if k in duz), "")).strip()[:10]
+            imza_gelen = str(duz.get("kurum_lisans_imza") or duz.get("lisans_imza") or "").strip().upper()
+            gizli = str(
+                duz.get("lisans_imza_anahtari")
+                or os.getenv("LISANS_IMZA_ANAHTARI")
+                or VARSAYILAN_IMZA_ANAHTARI
+            ).strip()
+            paket = str(duz.get("paket_kodu") or duz.get("paket_adi") or duz.get("paket") or "Kurumsal").strip()
+            if paket not in PAKET_TANIMLARI:
+                paket = "Kurumsal"
+            paket_modulleri = duz.get("paket_modulleri")
+            moduller = (
+                sorted({str(m).strip() for m in paket_modulleri if str(m).strip()})
+                if isinstance(paket_modulleri, list)
+                else None
+            )
+            mesaj = "Lisans tarihi veya imza kodu doğrulanamadı."
+            try:
+                bitis_dt = datetime.date.fromisoformat(s_bitis)
+                if paket_modulleri is None:
+                    mesaj_verisi = f"{hedef_k}|{s_bitis}"
+                else:
+                    mesaj_verisi = f"{hedef_k}|{s_bitis}|{paket}|{','.join(moduller or [])}"
+                beklenen = hmac.new(
+                    gizli.encode("utf-8"),
+                    mesaj_verisi.encode("utf-8"),
+                    hashlib.sha256,
+                ).hexdigest().upper()[:16]
+                if not imza_gelen or not hmac.compare_digest(imza_gelen, beklenen):
+                    return {
+                        "gecerli": False,
+                        "mesaj": mesaj,
+                        "kurum_id": hedef_k,
+                        "bitis_tarihi": s_bitis,
+                        "paket_tipi": paket,
+                        "moduller": [],
+                    }
+                if bitis_dt < datetime.date.today():
+                    return {
+                        "gecerli": False,
+                        "mesaj": f"Lisans süresi {s_bitis} tarihinde dolmuştur.",
+                        "kurum_id": hedef_k,
+                        "bitis_tarihi": s_bitis,
+                        "paket_tipi": paket,
+                        "moduller": [],
+                    }
+                return {
+                    "gecerli": True,
+                    "mesaj": f"Aktif lisans (Bitiş: {s_bitis}).",
+                    "kurum_id": hedef_k,
+                    "bitis_tarihi": s_bitis,
+                    "paket_tipi": paket,
+                    "moduller": moduller,
+                }
+            except ValueError:
+                return {
+                    "gecerli": False,
+                    "mesaj": "Lisans bitiş tarihi formatı geçersiz.",
+                    "kurum_id": hedef_k,
+                    "paket_tipi": paket,
+                    "moduller": [],
+                }
     except Exception:
-        pass
-    return None, ""
+        return None
+    return None
 
 
-def _yerel_paket_bilgisi_al(kurum_id: str) -> str:
-    try:
-        import os
-        import tomllib
-        hedef_k = str(kurum_id or "").strip().lower()
-        if hedef_k == "aziziye-asevi":
-            return ""
-        for kok in (
-            os.getcwd(),
-            os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")),
-        ):
-            s_yol = os.path.join(kok, ".streamlit", "secrets.toml")
-            if os.path.isfile(s_yol):
-                with open(s_yol, "rb") as f:
-                    veri = tomllib.load(f)
-                stack = [veri]
-                duz = {}
-                while stack:
-                    cur = stack.pop()
-                    if isinstance(cur, dict):
-                        for k, v in cur.items():
-                            if isinstance(v, dict):
-                                stack.append(v)
-                            elif v is not None:
-                                duz[str(k).strip().lower()] = str(v).strip()
-                k_val = next((duz[k].lower() for k in ("kurum_id", "kurum_kodu", "kurum") if k in duz), "")
-                if not k_val or k_val == hedef_k:
-                    p_val = next((duz[k] for k in ("paket_adi", "paket", "lisans_paketi") if k in duz and duz[k]), "")
-                    if p_val:
-                        return p_val
-            l_yol = os.path.join(kok, "data", "offline_lisans.lic")
-            if os.path.isfile(l_yol):
-                lic_txt = open(l_yol, encoding="utf-8", errors="ignore").read()
-                for p_ad in ("Kurumsal", "Profesyonel", "Ba?lang??"):
-                    if p_ad.lower() in lic_txt.lower():
-                        return p_ad
-        return "Kurumsal"
-    except Exception:
-        return "Kurumsal"
-
-
-# --- PAKET MODUL SENKRONIZASYONU (MEVCUT YAPIYI KORUYARAK EKLENDI) ---
-def _paket_secili_modulleri_coz(paket_adi: str = "", kurum_id: str = "") -> list[str]:
-    bulunan: list[str] = []
-    try:
-        import sqlite3, os, tomllib
-        # 1) secrets.toml icinden kontrol et
-        for sp in (".streamlit/secrets.toml", "secrets.toml"):
-            if os.path.exists(sp):
-                with open(sp, "rb") as f:
-                    veri = tomllib.load(f)
-                for anahtar in ("aktif_moduller", "secili_moduller", "izinli_moduller", "moduller"):
-                    val = veri.get(anahtar) or (veri.get("lisans", {}) if isinstance(veri.get("lisans"), dict) else {}).get(anahtar)
-                    if isinstance(val, list) and val:
-                        bulunan.extend([str(x).strip() for x in val if str(x).strip()])
-                    elif isinstance(val, str) and val.strip():
-                        bulunan.extend([x.strip() for x in val.split(",") if x.strip()])
-        # 2) Yerel SQLite (data/asevi.db) paket/ayar tablolarindan kontrol et
-        db_yol = os.path.join("data", "asevi.db")
-        if os.path.exists(db_yol):
-            con = sqlite3.connect(db_yol)
-            cur = con.cursor()
-            tablolar = [r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
-            for tbl in tablolar:
-                kolonlar = [c[1] for c in cur.execute(f"PRAGMA table_info({tbl})").fetchall()]
-                modul_kol = next((k for k in kolonlar if "modul" in k.lower()), None)
-                paket_kol = next((k for k in kolonlar if "paket" in k.lower()), None)
-                if modul_kol:
-                    if paket_kol and paket_adi:
-                        satirlar = cur.execute(f"SELECT {modul_kol} FROM {tbl} WHERE lower({paket_kol}) LIKE ?", (f"%{paket_adi.lower()}%",)).fetchall()
-                    else:
-                        satirlar = cur.execute(f"SELECT {modul_kol} FROM {tbl}").fetchall()
-                    for (m_val,) in satirlar:
-                        if not m_val:
-                            continue
-                        s_val = str(m_val).strip()
-                        if s_val.startswith("["):
-                            import json
-                            try:
-                                lst = json.loads(s_val)
-                                bulunan.extend([str(x).strip() for x in lst if str(x).strip()])
-                            except Exception:
-                                pass
-                        else:
-                            bulunan.extend([x.strip() for x in s_val.split(",") if x.strip()])
-            con.close()
-    except Exception:
-        pass
-    # Tekrarsiz sirali liste dondur
-    sonuc = []
-    for m in bulunan:
-        if m not in sonuc:
-            sonuc.append(m)
-    return sonuc
-
-if "lisans_durumu_degerlendir" in globals() and not getattr(lisans_durumu_degerlendir, "_paket_sync_sarili", False):
-    _orijinal_lisans_durumu_degerlendir = lisans_durumu_degerlendir
-    def lisans_durumu_degerlendir(*args, **kwargs):
-        sonuc = _orijinal_lisans_durumu_degerlendir(*args, **kwargs)
-        try:
-            if isinstance(sonuc, dict):
-                pkt = str(sonuc.get("paket_adi") or sonuc.get("paket_tipi") or sonuc.get("paket") or "")
-                kid = str(sonuc.get("kurum_id") or "")
-                secili = _paket_secili_modulleri_coz(pkt, kid)
-                if secili:
-                    mevcut = list(sonuc.get("aktif_moduller") or sonuc.get("moduller") or [])
-                    for m in secili:
-                        if m not in mevcut:
-                            mevcut.append(m)
-                    sonuc["aktif_moduller"] = mevcut
-                    sonuc["moduller"] = mevcut
-                if "kurumsal" in pkt.lower():
-                    sonuc["tum_moduller_aktif"] = True
-        except Exception:
-            pass
-        return sonuc
-    lisans_durumu_degerlendir._paket_sync_sarili = True
-
+def _yerel_secrets_lisans_dogrula(kurum_id: str):
+    bilgi = _yerel_lisans_dogrulama_bilgisi(kurum_id)
+    if bilgi is None:
+        return None, ""
+    return bool(bilgi.get("gecerli")), str(bilgi.get("mesaj") or "")

@@ -3,6 +3,7 @@ import io
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -47,6 +48,70 @@ def yeni_surum_var_mi(mevcut: str, uzak: str) -> bool:
     return surum_demeti(uzak) > surum_demeti(mevcut)
 
 
+def _zip_guvenli_cikar(zf: zipfile.ZipFile, hedef_dizin: str) -> None:
+    """Güncelleme ZIP'ini yol taşması, link ve aşırı büyük arşivlere karşı koruyarak açar."""
+    kok = os.path.abspath(hedef_dizin)
+    toplam_boyut = 0
+    for uye in zf.infolist():
+        ad = uye.filename.replace("\\", "/")
+        parcalar = ad.split("/")
+        if (
+            not ad
+            or "\x00" in ad
+            or ad.startswith("/")
+            or (parcalar and ":" in parcalar[0])
+            or any(parca in (".", "..") for parca in parcalar)
+        ):
+            raise ValueError("Güncelleme arşivinde güvenli olmayan bir dosya yolu var.")
+        toplam_boyut += uye.file_size
+        if toplam_boyut > 500 * 1024 * 1024:
+            raise ValueError("Güncelleme arşivi izin verilen 500 MiB sınırını aşıyor.")
+
+        hedef = os.path.abspath(os.path.join(kok, *[p for p in parcalar if p]))
+        if os.path.commonpath((kok, hedef)) != kok:
+            raise ValueError("Güncelleme arşivinde hedef dizin dışına çıkan bir yol var.")
+        mod = (uye.external_attr >> 16) & 0xFFFF
+        if stat.S_IFMT(mod) not in (0, stat.S_IFREG, stat.S_IFDIR):
+            raise ValueError("Güncelleme arşivinde desteklenmeyen bir dosya türü var.")
+        if uye.is_dir():
+            os.makedirs(hedef, exist_ok=True)
+            continue
+        os.makedirs(os.path.dirname(hedef), exist_ok=True)
+        with zf.open(uye, "r") as kaynak, open(hedef, "wb") as cikti:
+            shutil.copyfileobj(kaynak, cikti)
+
+
+def _guncelleme_feed_bilgileri_al() -> Tuple[str, str]:
+    try:
+        import streamlit as st
+
+        url = str(st.secrets.get("GUNCELLEME_FEED_SUPABASE_URL") or "").strip().rstrip("/")
+        anahtar = str(st.secrets.get("GUNCELLEME_FEED_SUPABASE_ANON_KEY") or "").strip()
+    except Exception:
+        url = os.getenv("GUNCELLEME_FEED_SUPABASE_URL", "").strip().rstrip("/")
+        anahtar = os.getenv("GUNCELLEME_FEED_SUPABASE_ANON_KEY", "").strip()
+    return url, anahtar
+
+
+def _kurum_id_coz(kurum_id: str, kok_dizin: Optional[str] = None) -> str:
+    temiz_kurum = str(kurum_id or "").strip().lower()
+    if temiz_kurum:
+        return temiz_kurum
+    temiz_kurum = os.getenv("KURUM_ID", "").strip().lower()
+    if temiz_kurum:
+        return temiz_kurum
+
+    try:
+        import tomllib
+
+        secrets_yolu = os.path.join(_proje_koku_bul(kok_dizin), ".streamlit", "secrets.toml")
+        with open(secrets_yolu, "rb") as dosya:
+            secrets = tomllib.load(dosya)
+        return str(secrets.get("KURUM_ID") or "").strip().lower()
+    except (OSError, ValueError):
+        return ""
+
+
 def yerel_surum_bilgisi_oku(kok_dizin: Optional[str] = None) -> Dict[str, Any]:
     kok = _proje_koku_bul(kok_dizin)
     yol = os.path.join(kok, "surum.json")
@@ -85,11 +150,34 @@ def uzak_surum_kontrol_et(
     uzak_veri: Optional[Dict[str, Any]] = None
 
     try:
+        import requests
+
+        feed_url, feed_anahtar = _guncelleme_feed_bilgileri_al()
+        if feed_url:
+            feed_basliklar = {}
+            if feed_anahtar:
+                feed_basliklar = {
+                    "apikey": feed_anahtar,
+                    "Authorization": f"Bearer {feed_anahtar}",
+                }
+            r = requests.get(
+                f"{feed_url}/rest/v1/asevi_veritabani?id=eq.saas_surum_yonetimi&select=veri",
+                headers=feed_basliklar,
+                timeout=zaman_asimi,
+            )
+            if r.status_code == 200 and r.json():
+                kayit = r.json()[0].get("veri") or {}
+                if isinstance(kayit, dict) and kayit.get("aktif_surum"):
+                    uzak_veri = kayit["aktif_surum"]
+    except Exception:
+        pass
+
+    try:
         from src.lisans_db import _supabase_bilgileri_al
         import requests
 
         url, basliklar = _supabase_bilgileri_al()
-        if url:
+        if url and not uzak_veri:
             r = requests.get(
                 f"{url}/rest/v1/asevi_veritabani?id=eq.saas_surum_yonetimi&select=veri",
                 headers=basliklar,
@@ -123,8 +211,8 @@ def uzak_surum_kontrol_et(
         }
 
     hedef_kurumlar = uzak_veri.get("hedef_kurumlar") or []
-    temiz_kurum = str(kurum_id or "").strip().lower()
-    if hedef_kurumlar and temiz_kurum and temiz_kurum not in [str(x).strip().lower() for x in hedef_kurumlar]:
+    temiz_kurum = _kurum_id_coz(kurum_id, kok_dizin)
+    if hedef_kurumlar and temiz_kurum not in [str(x).strip().lower() for x in hedef_kurumlar]:
         return {
             "guncelleme_var": False,
             "mevcut_surum": mevcut_s,
@@ -193,7 +281,7 @@ def korumali_guncelleme_uygula(
 
         with tempfile.TemporaryDirectory() as gecici_dizin:
             with zipfile.ZipFile(io.BytesIO(zip_baytlari), "r") as zf:
-                zf.extractall(gecici_dizin)
+                _zip_guvenli_cikar(zf, gecici_dizin)
 
             kaynak_kok = gecici_dizin
             for kok_aday, klasorler, dosyalar in os.walk(gecici_dizin):
@@ -206,27 +294,60 @@ def korumali_guncelleme_uygula(
 
             hedef_src = os.path.join(kok, "src")
             kaynak_src = os.path.join(kaynak_kok, "src")
-            if os.path.isdir(hedef_src):
-                shutil.rmtree(hedef_src)
-            shutil.copytree(
-                kaynak_src,
-                hedef_src,
-                ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-            )
-
-            for tek_dosya in ("app.py", "baslat.py", "requirements.txt"):
-                if tek_dosya in KORUNAN_YOLLAR:
-                    continue
-                k_dosya = os.path.join(kaynak_kok, tek_dosya)
-                if os.path.isfile(k_dosya):
-                    shutil.copy2(k_dosya, os.path.join(kok, tek_dosya))
-
-            req_yol = os.path.join(kok, "requirements.txt")
-            if os.path.isfile(req_yol) and zip_baytlari is not None and not os.environ.get("PYTEST_CURRENT_TEST"):
-                subprocess.run(
-                    [sys.executable, "-m", "pip", "install", "-r", req_yol, "--quiet"],
-                    timeout=120,
+            stage_dizin = tempfile.mkdtemp(prefix=".guncelleme-", dir=kok)
+            eski_src = os.path.join(stage_dizin, "src-eski")
+            yeni_src = os.path.join(stage_dizin, "src-yeni")
+            degisen_dosyalar: List[Tuple[str, str]] = []
+            src_degisti = False
+            try:
+                shutil.copytree(
+                    kaynak_src,
+                    yeni_src,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
                 )
+                for tek_dosya in ("app.py", "baslat.py", "requirements.txt"):
+                    k_dosya = os.path.join(kaynak_kok, tek_dosya)
+                    if os.path.isfile(k_dosya):
+                        shutil.copy2(k_dosya, os.path.join(stage_dizin, tek_dosya))
+
+                yeni_req = os.path.join(stage_dizin, "requirements.txt")
+                if os.path.isfile(yeni_req) and not os.environ.get("PYTEST_CURRENT_TEST"):
+                    sonuc = subprocess.run(
+                        [sys.executable, "-m", "pip", "install", "-r", yeni_req, "--quiet"],
+                        timeout=120,
+                        check=False,
+                    )
+                    if sonuc.returncode:
+                        raise RuntimeError("Güncelleme bağımlılıkları kurulamadı.")
+
+                if os.path.isdir(hedef_src):
+                    os.replace(hedef_src, eski_src)
+                os.replace(yeni_src, hedef_src)
+                src_degisti = True
+
+                for tek_dosya in ("app.py", "baslat.py", "requirements.txt"):
+                    yeni_dosya = os.path.join(stage_dizin, tek_dosya)
+                    if not os.path.isfile(yeni_dosya):
+                        continue
+                    hedef_dosya = os.path.join(kok, tek_dosya)
+                    eski_dosya = os.path.join(stage_dizin, f"eski-{tek_dosya}")
+                    if os.path.isfile(hedef_dosya):
+                        os.replace(hedef_dosya, eski_dosya)
+                    os.replace(yeni_dosya, hedef_dosya)
+                    degisen_dosyalar.append((hedef_dosya, eski_dosya))
+            except Exception:
+                for hedef_dosya, eski_dosya in reversed(degisen_dosyalar):
+                    if os.path.exists(hedef_dosya):
+                        os.remove(hedef_dosya)
+                    if os.path.exists(eski_dosya):
+                        os.replace(eski_dosya, hedef_dosya)
+                if src_degisti and os.path.isdir(hedef_src):
+                    shutil.rmtree(hedef_src)
+                if os.path.isdir(eski_src):
+                    os.replace(eski_src, hedef_src)
+                raise
+            finally:
+                shutil.rmtree(stage_dizin, ignore_errors=True)
 
             guncel_meta = dict(yeni_surum_veri or {})
             if not guncel_meta.get("surum"):
@@ -234,8 +355,6 @@ def korumali_guncelleme_uygula(
                 if os.path.isfile(k_surum):
                     with open(k_surum, "r", encoding="utf-8") as f:
                         guncel_meta = json.load(f)
-            if os.path.isfile(os.path.join(kok, "src", "cekirdek_paket.bin")) or any(f.endswith(".py") and f != "__init__.py" for f in os.listdir(hedef_src)) is False:
-                pass
             if guncel_meta.get("surum"):
                 yerel_surum_bilgisi_yaz(guncel_meta, kok)
 
@@ -254,8 +373,11 @@ def surum_yayinla(
     kok_dizin: Optional[str] = None,
 ) -> Tuple[bool, str]:
     temiz_s = str(yeni_surum or "").strip().lstrip("vV")
-    if not temiz_s:
+    if not temiz_s or not all(parca.isdigit() for parca in temiz_s.split(".")):
         return False, "L\u00fctfen ge\u00e7erli bir s\u00fcr\u00fcm numaras\u0131 girin (\u00d6rn: 2.2.0)."
+    paket_url = str(indirme_url or VARSAYILAN_ZIP_URL).strip()
+    if not paket_url.startswith("https://"):
+        return False, "G\u00fcncelleme paketi i\u00e7in HTTPS adresi girilmelidir."
 
     kayit_veri = {
         "surum": temiz_s,
@@ -263,49 +385,59 @@ def surum_yayinla(
         "notlar": str(notlar or "").strip(),
         "zorunlu": bool(zorunlu),
         "hedef_kurumlar": [str(k).strip().lower() for k in (hedef_kurumlar or []) if str(k).strip()],
-        "indirme_url": str(indirme_url or VARSAYILAN_ZIP_URL).strip(),
+        "indirme_url": paket_url,
         "yayin_tarihi": datetime.date.today().strftime("%Y-%m-%d"),
     }
-
-    yerel_surum_bilgisi_yaz(kayit_veri, kok_dizin)
 
     try:
         from src.lisans_db import _supabase_bilgileri_al
         import requests
 
         url, basliklar = _supabase_bilgileri_al()
-        if url:
-            gecmis: List[Dict[str, Any]] = []
-            r_oku = requests.get(
-                f"{url}/rest/v1/asevi_veritabani?id=eq.saas_surum_yonetimi&select=veri",
-                headers=basliklar,
-                timeout=8,
-            )
-            if r_oku.status_code == 200 and r_oku.json():
-                eski_v = r_oku.json()[0].get("veri") or {}
-                if isinstance(eski_v.get("gecmis"), list):
-                    gecmis = eski_v["gecmis"]
-            gecmis.insert(0, kayit_veri)
-            payload = {
-                "id": "saas_surum_yonetimi",
-                "veri": {
-                    "aktif_surum": kayit_veri,
-                    "gecmis": gecmis[:25],
-                    "guncelleme_zamani": time.time(),
-                },
-            }
-            h_upsert = dict(basliklar)
-            h_upsert["Prefer"] = "resolution=merge-duplicates"
-            requests.post(
-                f"{url}/rest/v1/asevi_veritabani",
-                headers=h_upsert,
-                json=payload,
-                timeout=8,
-            )
-    except Exception:
-        pass
+        if not url:
+            return False, "S\u00fcr\u00fcm yay\u0131nlanamad\u0131: Supabase yay\u0131n ba\u011flant\u0131s\u0131 yap\u0131land\u0131r\u0131lmam\u0131\u015f."
+        gecmis: List[Dict[str, Any]] = []
+        r_oku = requests.get(
+            f"{url}/rest/v1/asevi_veritabani?id=eq.saas_surum_yonetimi&select=veri",
+            headers=basliklar,
+            timeout=8,
+        )
+        if r_oku.status_code != 200:
+            return False, f"S\u00fcr\u00fcm ge\u00e7mi\u015fi okunamad\u0131 (HTTP {r_oku.status_code}); yay\u0131n yap\u0131lmad\u0131."
+        satirlar = r_oku.json()
+        if satirlar:
+            eski_v = satirlar[0].get("veri") or {}
+            if isinstance(eski_v, dict) and isinstance(eski_v.get("gecmis"), list):
+                gecmis = eski_v["gecmis"]
+        gecmis.insert(0, kayit_veri)
+        payload = {
+            "id": "saas_surum_yonetimi",
+            "veri": {
+                "aktif_surum": kayit_veri,
+                "gecmis": gecmis[:25],
+                "guncelleme_zamani": time.time(),
+            },
+        }
+        h_upsert = dict(basliklar)
+        h_upsert["Prefer"] = "resolution=merge-duplicates"
+        r_yayin = requests.post(
+            f"{url}/rest/v1/asevi_veritabani",
+            headers=h_upsert,
+            json=payload,
+            timeout=8,
+        )
+        if r_yayin.status_code not in (200, 201, 204):
+            return False, f"S\u00fcr\u00fcm yay\u0131nlanamad\u0131 (HTTP {r_yayin.status_code})."
+        yerel_surum_bilgisi_yaz(kayit_veri, kok_dizin)
+    except Exception as exc:
+        return False, f"S\u00fcr\u00fcm yay\u0131nlanamad\u0131: {exc}"
 
-    return True, f"v{temiz_s} s\u00fcr\u00fcm\u00fc yay\u0131nland\u0131. M\u00fc\u015fteri bilgisayarlar\u0131 a\u00e7\u0131l\u0131\u015fta veya tek t\u0131kla bu s\u00fcr\u00fcme ge\u00e7ebilir."
+    return True, (
+        f"v{temiz_s} s\u00fcr\u00fcm bilgisi Supabase'e yay\u0131nland\u0131. ZIP paketi ayr\u0131ca {paket_url} adresinde bulunmal\u0131d\u0131r. "
+        "Yeni da\u011f\u0131t\u0131m paketleri g\u00fcncelleme ak\u0131\u015f\u0131na eri\u015fmek i\u00e7in "
+        "GUNCELLEME_FEED_SUPABASE_URL ve GUNCELLEME_FEED_SUPABASE_ANON_KEY de\u011ferleriyle \u00fcretilmelidir; "
+        "eski paketlerde surum.json dosyas\u0131n\u0131n yay\u0131nlanan depodaki s\u00fcr\u00fcm\u00fc de g\u00fcncellenmelidir."
+    )
 
 
 def musteri_guncelleme_bildirimi_goster(st: Any, kurum_id: str) -> None:
@@ -517,6 +649,14 @@ class _SefaAseviYukleyici(importlib.abc.MetaPathFinder, importlib.abc.InspectLoa
         if fullname == "src" or not fullname.startswith("src."):
             return None
         if fullname in _modulleri_coz():
+            parcalar = fullname.split(".")[1:]
+            modul_dizini = os.path.join(_PAKET_DIZIN, *parcalar[:-1])
+            modul_adi = parcalar[-1]
+            if os.path.isdir(modul_dizini) and any(
+                dosya.startswith(modul_adi + ".") and dosya.endswith(".pyd")
+                for dosya in os.listdir(modul_dizini)
+            ):
+                return None
             spec = importlib.util.spec_from_loader(fullname, self, origin=_BIN_YOL)
             spec.has_location = True
             return spec

@@ -33,6 +33,7 @@ def offline_lisans_anahtari_uret(
     bitis_tarihi: str,
     max_kullanici: int = 10,
     paket_adi: str = "Kurumsal",
+    moduller: list[str] | None = None,
     gizli_anahtar: str | None = None,
 ) -> str:
     """
@@ -51,6 +52,8 @@ def offline_lisans_anahtari_uret(
         "u": max(int(max_kullanici or 1), 1),
         "p": str(paket_adi or "Kurumsal").strip(),
     }
+    if moduller is not None:
+        yuk["m"] = sorted({str(modul).strip() for modul in moduller if str(modul).strip()})
     ham_json = json.dumps(yuk, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     b64_yuk = base64.urlsafe_b64encode(ham_json).decode("ascii").rstrip("=")
 
@@ -119,6 +122,11 @@ def offline_lisans_anahtari_dogrula(
         "kurum_id": kurum_kod,
         "max_kullanici": int(yuk.get("u") or 10),
         "paket_adi": str(yuk.get("p") or "Kurumsal"),
+        "moduller": (
+            [str(modul) for modul in yuk.get("m", []) if str(modul).strip()]
+            if isinstance(yuk.get("m"), list)
+            else None
+        ),
     }
 
 
@@ -317,6 +325,7 @@ def satis_paketi_lisans_dosyasi_hazirla(
     bitis_tarihi: str,
     max_kullanici: int = 15,
     paket_adi: str = "Kurumsal",
+    moduller: list[str] | None = None,
 ) -> tuple[str, str]:
     """
     Satış/dağıtım .zip paketinin içine eklenecek (dosya_yolu, icerik) ikilisini üretir.
@@ -326,5 +335,6 @@ def satis_paketi_lisans_dosyasi_hazirla(
         bitis_tarihi=bitis_tarihi,
         max_kullanici=max_kullanici,
         paket_adi=paket_adi,
+        moduller=moduller,
     )
     return "data/offline_lisans.lic", kod

@@ -1,13 +1,14 @@
 # tests/test_lisans_yonetimi.py
 import datetime
 from src.lisans_db import MODUL_ETIKETLERI
-from src.lisans_ui import super_admin_lisans_paneli_goster
+from src.lisans_ui import _musteri_secrets_toml_olustur, super_admin_lisans_paneli_goster
 from src.lisans_yonetimi import (
     bitis_tarihi_hesapla,
     lisans_anahtari_dogrula,
     lisans_anahtari_uret,
     lisans_durumu_degerlendir,
     modul_erisimi_var_mi,
+    _yerel_secrets_lisans_dogrula,
 )
 
 
@@ -97,3 +98,55 @@ def test_dinamik_paket_tanimlari_varsayilan(monkeypatch):
     assert "Profesyonel" in paketler
     assert "Kurumsal" in paketler
     assert paketler["Baslangic"]["aylik_fiyat_tl"] > 0
+
+
+def test_local_license_enforces_signed_package_modules_and_ignores_unsigned_extras(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    secrets_dir = tmp_path / ".streamlit"
+    secrets_dir.mkdir()
+    modules = ["stok", "fatura", "uretim", "recete"]
+    secrets = _musteri_secrets_toml_olustur(
+        kurum_id="paket-baslangic",
+        kurum_adi="Başlangıç Kurumu",
+        kurum_il="ERZURUM",
+        bitis_tarihi_str="2027-12-31",
+        paket_kodu="Baslangic",
+        paket_adi="Baslangic",
+        paket_modulleri=modules,
+    )
+    (secrets_dir / "secrets.toml").write_text(
+        secrets + '\nAKTIF_MODULLER = ["arac_rota"]\n',
+        encoding="utf-8",
+    )
+
+    status = lisans_durumu_degerlendir(
+        {"kurum_id": "paket-baslangic", "paket_tipi": "Kurumsal"},
+        bugun=datetime.date(2026, 12, 1),
+    )
+
+    assert status["aktif"] is True
+    assert status["paket_tipi"] == "Baslangic"
+    assert status["moduller"] == sorted(modules)
+    assert modul_erisimi_var_mi(status, "arac_rota") is False
+    assert _yerel_secrets_lisans_dogrula("farkli-kurum") == (None, "")
+
+
+def test_unsigned_offline_license_file_cannot_activate_local_customer(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    secrets_dir = tmp_path / ".streamlit"
+    data_dir = tmp_path / "data"
+    secrets_dir.mkdir()
+    data_dir.mkdir()
+    (secrets_dir / "secrets.toml").write_text(
+        'KURUM_ID = "paket-baslangic"\nKURUM_LISANS_BITIS = "2027-12-31"\n',
+        encoding="utf-8",
+    )
+    (data_dir / "offline_lisans.lic").write_text("ARBITRARY-LICENSE-TEXT", encoding="utf-8")
+
+    status = lisans_durumu_degerlendir(
+        {"kurum_id": "paket-baslangic", "paket_tipi": "Kurumsal"},
+        bugun=datetime.date(2026, 12, 1),
+    )
+
+    assert status["aktif"] is False
+    assert status["moduller"] == []

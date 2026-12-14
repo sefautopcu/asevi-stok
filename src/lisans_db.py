@@ -522,14 +522,21 @@ def lisanslar_getir() -> List[Dict[str, Any]]:
 
 
 def kurum_aktif_lisans_getir(kurum_id: str) -> Optional[Dict[str, Any]]:
-    from src.lisans_yonetimi import _yerel_paket_bilgisi_al
-    _yp = "" if str(kurum_id or "").strip().lower() == "aziziye-asevi" else _yerel_paket_bilgisi_al(kurum_id)
-    if _yp:
-        return {"kurum_id": kurum_id, "lisans_anahtari": f"YEREL-{str(kurum_id).upper()}-AKTIF", "paket_adi": _yp, "paket_tipi": _yp, "durum": "aktif", "bitis_tarihi": "2027-12-31"}
-    from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
-    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(kurum_id)
-    if _y_ok is not None:
-        return _y_ok, _y_msg
+    from src.lisans_yonetimi import _yerel_lisans_dogrulama_bilgisi
+
+    yerel_bilgi = _yerel_lisans_dogrulama_bilgisi(kurum_id)
+    if yerel_bilgi is not None:
+        return {
+            "kurum_id": kurum_kodu_temizle(kurum_id),
+            "lisans_anahtari": f"YEREL-{str(kurum_id).upper()}-AKTIF",
+            "paket_tipi": yerel_bilgi.get("paket_tipi", "Kurumsal"),
+            "paket_adi": yerel_bilgi.get("paket_tipi", "Kurumsal"),
+            "durum": "Aktif" if yerel_bilgi.get("gecerli") else "Pasif",
+            "bitis_tarihi": yerel_bilgi.get("bitis_tarihi", ""),
+            "maks_kullanici": yerel_bilgi.get("maks_kullanici"),
+            "maks_arac": yerel_bilgi.get("maks_arac"),
+            "moduller": yerel_bilgi.get("moduller"),
+        }
     """Belirtilen kurum_id için en güncel lisans kaydını getirir."""
     temiz_id = kurum_kodu_temizle(kurum_id)
     tum_lisanslar = lisanslar_getir()

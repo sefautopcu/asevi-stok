@@ -40,7 +40,7 @@ def _kurum_bazli_kullanicilari_kaydet(st, kullanici_db, kullanıcıları_kaydet,
     st.session_state.kullanicilar = dict(kullanici_db)
 
 
-def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILAN_HASHLER, gecerli_menuler, otomatik_yedek_al, kullanici_oturumlarini_kapat, kullanıcıları_kaydet, giris_logla, sifre_hashle_yeni, sifre_politika_hatasi, sifre_degistir):
+def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILAN_HASHLER, gecerli_menuler, otomatik_yedek_al, kullanici_oturumlarini_kapat, kullanıcıları_kaydet, giris_logla, sifre_hashle_yeni, sifre_politika_hatasi, sifre_degistir, alan_maskeleme_aktif=True):
     with sekme_k:
         aktif_kurum_kodu = _aktif_kurum_kodunu_coz(st)
         for k_obj in kullanici_db.values():
@@ -208,21 +208,25 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
                 )
                 mevcut_maskeler = k_obj.get("maskeli_alanlar", [])
                 secilen_maskeler = []
-                for g_idx, (grup_adi, secenekler) in enumerate(MASKE_SECENEKLERI.items()):
-                    g_ikon, g_renk = _MASKE_GRUP_IKONLARI.get(grup_adi, ("liste", "#38bdf8"))
-                    g_rozet = ikon_rozeti_html(g_ikon, renk=g_renk, boyut=26)
-                    st.markdown(
-                        f'<div style="display:flex;align-items:center;gap:9px;margin:10px 0 6px 0;padding:5px 10px;'
-                        f'background:rgba(15,23,42,0.52);border-left:3px solid {g_renk};border-radius:0 8px 8px 0;">'
-                        f'{g_rozet}<span style="font-size:0.92rem;font-weight:700;color:#f8fafc;">{html.escape(grup_adi)}</span></div>',
-                        unsafe_allow_html=True,
-                    )
-                    m_cols = st.columns(3)
-                    for o_idx, (etiket, anahtar) in enumerate(secenekler):
-                        with m_cols[o_idx % 3]:
-                            if st.checkbox(etiket, value=(anahtar in mevcut_maskeler), key=f"mask_{secilen_k_adi}_{g_idx}_{o_idx}"):
-                                secilen_maskeler.append(anahtar)
-                yeni_maskeler = [m for m in mevcut_maskeler if m not in _bilinen_maskeler] + secilen_maskeler
+                if alan_maskeleme_aktif:
+                    for g_idx, (grup_adi, secenekler) in enumerate(MASKE_SECENEKLERI.items()):
+                        g_ikon, g_renk = _MASKE_GRUP_IKONLARI.get(grup_adi, ("liste", "#38bdf8"))
+                        g_rozet = ikon_rozeti_html(g_ikon, renk=g_renk, boyut=26)
+                        st.markdown(
+                            f'<div style="display:flex;align-items:center;gap:9px;margin:10px 0 6px 0;padding:5px 10px;'
+                            f'background:rgba(15,23,42,0.52);border-left:3px solid {g_renk};border-radius:0 8px 8px 0;">'
+                            f'{g_rozet}<span style="font-size:0.92rem;font-weight:700;color:#f8fafc;">{html.escape(grup_adi)}</span></div>',
+                            unsafe_allow_html=True,
+                        )
+                        m_cols = st.columns(3)
+                        for o_idx, (etiket, anahtar) in enumerate(secenekler):
+                            with m_cols[o_idx % 3]:
+                                if st.checkbox(etiket, value=(anahtar in mevcut_maskeler), key=f"mask_{secilen_k_adi}_{g_idx}_{o_idx}"):
+                                    secilen_maskeler.append(anahtar)
+                    yeni_maskeler = [m for m in mevcut_maskeler if m not in _bilinen_maskeler] + secilen_maskeler
+                else:
+                    st.info("Alan maskeleme özelliği mevcut lisans paketinizde bulunmuyor. Kayıtlı maske kuralları korunur.")
+                    yeni_maskeler = mevcut_maskeler
 
                 bolum_basligi_goster(
                     st,

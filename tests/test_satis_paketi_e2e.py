@@ -1,5 +1,8 @@
 # tests/test_satis_paketi_e2e.py
 import io
+import os
+import subprocess
+import sys
 import zipfile
 import src.offline_lisans as ol
 from src.lisans_ui import (
@@ -8,7 +11,7 @@ from src.lisans_ui import (
 )
 
 
-def test_satis_paketi_zip_tam_icerik_ve_offline_lisans_dogrulamasi():
+def test_satis_paketi_zip_tam_icerik_ve_offline_lisans_dogrulamasi(tmp_path):
     secrets_metni = _musteri_secrets_toml_olustur(
         kurum_id="erzurum-yakutiye-asevi",
         kurum_adi="Yakutiye Belediyesi Aşevi",
@@ -56,3 +59,56 @@ def test_satis_paketi_zip_tam_icerik_ve_offline_lisans_dogrulamasi():
             assert sonuc[0] is True, sonuc
         elif isinstance(sonuc, dict):
             assert sonuc.get("gecerli") is True, sonuc
+
+    paket_dizini = tmp_path / "paket"
+    with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+        zf.extractall(paket_dizini)
+    env = os.environ.copy()
+    env.pop("PYTHONPATH", None)
+    calistir = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from src.lisans_yonetimi import PAKET_TANIMLARI; assert 'Kurumsal' in PAKET_TANIMLARI",
+        ],
+        cwd=str(paket_dizini / "Satis_Dosyasi"),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert calistir.returncode == 0, calistir.stderr
+
+
+def test_satis_zip_signs_selected_package_and_modules():
+    modules = ["stok", "fatura", "uretim", "recete"]
+    secrets = _musteri_secrets_toml_olustur(
+        kurum_id="baslangic-paketli-kurum",
+        kurum_adi="Başlangıç Kurumu",
+        kurum_il="ERZURUM",
+        bitis_tarihi_str="2027-12-31",
+        paket_kodu="Baslangic",
+        paket_adi="Baslangic",
+        paket_modulleri=modules,
+    )
+    paket = _satis_paketi_zip_uret(
+        secrets_toml_metni=secrets,
+        kurum_id="baslangic-paketli-kurum",
+        bitis_tarihi="2027-12-31",
+        max_kullanici=3,
+        paket_adi="Baslangic",
+        paket_modulleri=modules,
+    )
+
+    with zipfile.ZipFile(io.BytesIO(paket)) as zf:
+        lisans = zf.read("Satis_Dosyasi/data/offline_lisans.lic").decode("utf-8")
+        sonuc = ol.offline_lisans_anahtari_dogrula(
+            lisans,
+            beklenen_kurum_id="baslangic-paketli-kurum",
+        )
+
+    assert sonuc["gecerli"] is True
+    assert sonuc["paket_adi"] == "Baslangic"
+    assert sonuc["moduller"] == sorted(modules)
+    assert sonuc["max_kullanici"] == 3
