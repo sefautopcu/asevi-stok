@@ -199,6 +199,10 @@ def lisans_anahtari_ile_aktive_et(kurum_id: str, yeni_anahtar: str) -> Tuple[boo
 
 
 def lisans_kilidi_ekrani_goster(lisans_durumu: Dict[str, Any]) -> None:
+    from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
+    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(lisans_durumu)
+    if _y_ok is not None:
+        return _y_ok, _y_msg
     """Lisans süresi dolduğunda veya askıya alındığında tam ekran yenileme arayüzü gösterir."""
     kurum_id = lisans_durumu.get("kurum_id", "bilinmiyor")
     mesaj = lisans_durumu.get("mesaj", "Aktif lisans bulunamadı.")
