@@ -165,7 +165,7 @@ def lisans_durumu_degerlendir(
     from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
     _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(lisans_kaydi)
     if _y_ok is not None:
-        return {"gecerli": _y_ok, "aktif": _y_ok, "durum": "aktif" if _y_ok else "pasif", "mesaj": _y_msg, "kurum_id": lisans_kaydi, "paket_adi": "Kurumsal", "paket": "Kurumsal", "moduller": ['genel_bakis', 'stok_yonetimi', 'depo_yonetimi', 'demirbas_yonetimi', 'tedarikci_rehberi', 'birim_fiyat_analizi', 'yemek_uretimi', 'yemek_receteleri', 'haftalik_menu', 'gida_guvenligi', 'fire_zayiat', 'qr_sarfiyat', 'ihtiyac_sahipleri', 'dagitim_rota', 'arac_seferleri', 'personel_ik', 'raporlama', 'kpi_analiz', 'denetim_izi', 'ayarlar', 'kullanici_yonetimi'], "izinli_moduller": ['genel_bakis', 'stok_yonetimi', 'depo_yonetimi', 'demirbas_yonetimi', 'tedarikci_rehberi', 'birim_fiyat_analizi', 'yemek_uretimi', 'yemek_receteleri', 'haftalik_menu', 'gida_guvenligi', 'fire_zayiat', 'qr_sarfiyat', 'ihtiyac_sahipleri', 'dagitim_rota', 'arac_seferleri', 'personel_ik', 'raporlama', 'kpi_analiz', 'denetim_izi', 'ayarlar', 'kullanici_yonetimi'], "aktif_moduller": ['genel_bakis', 'stok_yonetimi', 'depo_yonetimi', 'demirbas_yonetimi', 'tedarikci_rehberi', 'birim_fiyat_analizi', 'yemek_uretimi', 'yemek_receteleri', 'haftalik_menu', 'gida_guvenligi', 'fire_zayiat', 'qr_sarfiyat', 'ihtiyac_sahipleri', 'dagitim_rota', 'arac_seferleri', 'personel_ik', 'raporlama', 'kpi_analiz', 'denetim_izi', 'ayarlar', 'kullanici_yonetimi']}
+        return {"gecerli": _y_ok, "aktif": _y_ok, "durum": "aktif" if _y_ok else "pasif", "mesaj": _y_msg, "kurum_id": lisans_kaydi, "paket_adi": (__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al(kurum_id) or "Kurumsal"), "paket": (__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al(kurum_id) or "Kurumsal"), "moduller": ['genel_bakis', 'stok_yonetimi', 'depo_yonetimi', 'demirbas_yonetimi', 'tedarikci_rehberi', 'birim_fiyat_analizi', 'yemek_uretimi', 'yemek_receteleri', 'haftalik_menu', 'gida_guvenligi', 'fire_zayiat', 'qr_sarfiyat', 'ihtiyac_sahipleri', 'dagitim_rota', 'arac_seferleri', 'personel_ik', 'raporlama', 'kpi_analiz', 'denetim_izi', 'ayarlar', 'kullanici_yonetimi'], "izinli_moduller": ['genel_bakis', 'stok_yonetimi', 'depo_yonetimi', 'demirbas_yonetimi', 'tedarikci_rehberi', 'birim_fiyat_analizi', 'yemek_uretimi', 'yemek_receteleri', 'haftalik_menu', 'gida_guvenligi', 'fire_zayiat', 'qr_sarfiyat', 'ihtiyac_sahipleri', 'dagitim_rota', 'arac_seferleri', 'personel_ik', 'raporlama', 'kpi_analiz', 'denetim_izi', 'ayarlar', 'kullanici_yonetimi'], "aktif_moduller": ['genel_bakis', 'stok_yonetimi', 'depo_yonetimi', 'demirbas_yonetimi', 'tedarikci_rehberi', 'birim_fiyat_analizi', 'yemek_uretimi', 'yemek_receteleri', 'haftalik_menu', 'gida_guvenligi', 'fire_zayiat', 'qr_sarfiyat', 'ihtiyac_sahipleri', 'dagitim_rota', 'arac_seferleri', 'personel_ik', 'raporlama', 'kpi_analiz', 'denetim_izi', 'ayarlar', 'kullanici_yonetimi']}
     """
     Veritabanından gelen lisans kaydını inceler ve uygulamanın kullanacağı
     erişim kararını, kalan gün sayısını ve uyarı seviyesini döndürür.
@@ -288,13 +288,13 @@ def _yerel_db_lisans_esitle(kurum_id: str, bitis_tarihi: str = "2027-12-31"):
             cur.execute("SELECT 1 FROM lisans_bilgileri WHERE LOWER(kurum_id)=?", (hedef_k,))
             if cur.fetchone():
                 if "durum" in kolonlar:
-                    cur.execute("UPDATE lisans_bilgileri SET durum='aktif', paket_adi='Kurumsal' WHERE LOWER(kurum_id)=?", (hedef_k,))
+                    cur.execute("UPDATE lisans_bilgileri SET durum='aktif', paket_adi=COALESCE(NULLIF(paket_adi,''), 'Kurumsal') WHERE LOWER(kurum_id)=?", (hedef_k,))
             else:
                 veri = {"kurum_id": hedef_k}
                 if "lisans_anahtari" in kolonlar:
                     veri["lisans_anahtari"] = f"YEREL-{hedef_k.upper()}-AKTIF"
                 if "paket_adi" in kolonlar:
-                    veri["paket_adi"] = "Kurumsal"
+                    veri["paket_adi"] = _yerel_paket_bilgisi_al(hedef_k) or "Kurumsal"
                 if "moduller" in kolonlar:
                     veri["moduller"] = ",".join(['genel_bakis', 'stok_yonetimi', 'depo_yonetimi', 'demirbas_yonetimi', 'tedarikci_rehberi', 'birim_fiyat_analizi', 'yemek_uretimi', 'yemek_receteleri', 'haftalik_menu', 'gida_guvenligi', 'fire_zayiat', 'qr_sarfiyat', 'ihtiyac_sahipleri', 'dagitim_rota', 'arac_seferleri', 'personel_ik', 'raporlama', 'kpi_analiz', 'denetim_izi', 'ayarlar', 'kullanici_yonetimi'])
                 if "durum" in kolonlar:
@@ -369,3 +369,44 @@ def _yerel_secrets_lisans_dogrula(kurum_id: str):
     except Exception:
         pass
     return None, ""
+
+
+def _yerel_paket_bilgisi_al(kurum_id: str) -> str:
+    try:
+        import os
+        import tomllib
+        hedef_k = str(kurum_id or "").strip().lower()
+        if not hedef_k or hedef_k == "aziziye-asevi":
+            return ""
+        for kok in (
+            os.getcwd(),
+            os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")),
+        ):
+            s_yol = os.path.join(kok, ".streamlit", "secrets.toml")
+            if os.path.isfile(s_yol):
+                with open(s_yol, "rb") as f:
+                    veri = tomllib.load(f)
+                stack = [veri]
+                duz = {}
+                while stack:
+                    cur = stack.pop()
+                    if isinstance(cur, dict):
+                        for k, v in cur.items():
+                            if isinstance(v, dict):
+                                stack.append(v)
+                            elif v is not None:
+                                duz[str(k).strip().lower()] = str(v).strip()
+                k_val = next((duz[k].lower() for k in ("kurum_id", "kurum_kodu", "kurum") if k in duz), "")
+                if not k_val or k_val == hedef_k:
+                    p_val = next((duz[k] for k in ("paket_adi", "paket", "lisans_paketi") if k in duz and duz[k]), "")
+                    if p_val:
+                        return p_val
+            l_yol = os.path.join(kok, "data", "offline_lisans.lic")
+            if os.path.isfile(l_yol):
+                lic_txt = open(l_yol, encoding="utf-8", errors="ignore").read()
+                for p_ad in ("Kurumsal", "Profesyonel", "Ba?lang??"):
+                    if p_ad.lower() in lic_txt.lower():
+                        return p_ad
+        return "Kurumsal"
+    except Exception:
+        return "Kurumsal"
