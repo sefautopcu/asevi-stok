@@ -1,146 +1,116 @@
-try:
-    from src.guvenlik import fernet_motoru
-    from src.lisans_yonetimi import fernet_motoru
-    from src.cekirdek import fernet_motoru
-    from src.lisans_yonetimi import _yerel_paket_bilgisi_al, _yerel_izinli_sayfalar_al
-    import sys as _sys
-    import types as _types
-    import html
-    from src.ui_styles import login_sayfasi_stillerini_uygula
-    from html import escape as html_escape
-    import difflib
-    import statistics
-    import zoneinfo
-    from decimal import Decimal, InvalidOperation
-    import openpyxl
-    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-    import plotly.express as px
-    import plotly.graph_objects as go
-    import streamlit.components.v1 as components
-    import smtplib
-    from email.mime.text import MIMEText
-    from email.mime.multipart import MIMEMultipart
-    from email.utils import formataddr
-    from src.rapor_mail import zamanlanmis_rapor_maili_gonder
-    from src.tema_ui import _tema_tercihini_yukle, tema_baglamini_hazirla, tema_stillerini_uygula
-    from src.aktif_oturumlar_ui import aktif_oturumlar_sekmesini_goster
-    from src.hukuk_metinleri import ana_ekran_hukuk_footer_goster, hukuk_buton_bari_goster
-    from src.lisans_db import kurum_kaydi_getir
-    from src.tedarikciler_ui import tedarikci_rehberi_sayfasi
-    from src.arac_sefer_ui import arac_sefer_takip_sayfasi
-    from src.haftalik_menu_ui import haftalik_menu_planlama_sayfasi
-    from src.rota_teslimat_ui import rota_teslimat_sayfasi
-    from src.denetim_izi_ui import denetim_izi_sayfasi
-    from src.sabah_brifingi_ui import sabah_brifingi_sayfasi
-    from src.lisans_ui import super_admin_lisans_paneli_goster
-    from src.yemek_receteleri_ui import SAYFA_BASLIGI_YEMEK_RECETELERI, yemek_receteleri_sayfasi
-    from src.besin_hesaplama import urun_kalori_hesapla
-    import sys as _sys_mod
-    import src.app_runtime as _loaded_rt
-    from src.lisans_db import _yerel_secrets_lisans_dogrula
-    from src.demo_ortami import _yerel_demo_ayar_oku_ve_dogrula
-    from src.tema_ui import tema_baglamini_hazirla
-    from src.auth_session import cerez_oku
-    from src.tema_ui import tema_stillerini_uygula
-    from src.supabase_db import SUPABASE_URL
-    from src.supabase_db import SUPABASE_KEY
-    from src.ui_kartlar import ust_guvenlik_rozetleri_html
-    from src.lisans_bekcisi import aktif_kurum_lisans_durumu_getir
-    from src.ui_kartlar import kurumsal_logo_baslik_goster
-    from src.hukuk_metinleri import ana_ekran_hukuk_footer_goster
-    from src.yemek_utils import yemek_menu_ogelerini_kayittan_al
-    from src.yemek_utils import yemek_menu_alanlari
-    from src.supabase_db import _atomik_dict_guncelle
-    from src.supabase_db import _supabase_ham_oku
-    from src.cekirdek import sifre_hashle_yeni
-    from src.auth_session import kullanici_oturumlarini_kapat
-    from src.auth_session import giris_logla
-    from src.auth_session import OTURUM_DOGRULAMA_ARALIGI_SN
-    from src.supabase_db import supabase_anahtar_rolu
-    from src.lisans_bekcisi import lisans_kilidi_ekrani_goster
-    from src.performans_izleyici import bellek_kullanimi_al
-    from src.sistem_yardimcilari import simdi_tr_str
-    from src.yemek_receteleri_ui import SAYFA_BASLIGI_YEMEK_RECETELERI
-    from src.kullanici_yonetimi import kurum_kullanicilarini_getir
-    from src.sistem_yardimcilari import secret_deger
-    from src.sistem_yardimcilari import _smtp_gonder_senkron
-    from src.supabase_db import _supabase_ham_oku_cached
-    from src.auth_session import oturum_olustur
-    from src.auth_session import cerez_yaz
-    from src.kullanici_yonetimi import kurum_kullanicilari_kaydet
-    from src.kullanici_yonetimi import kullanıcıları_kaydet
-    from src.auth_session import oturum_sil
-    from src.auth_session import cerez_sil
-    from src.veri_yonetimi import verileri_kaydet
-    from src.demo_ortami import demo_erisim_kodu_dogrula
-    from src.auth_session import oturum_dogrula
-    from src.auth_session import bosta_kalma_suresi_sn
-    from src.demo_ortami import demo_oturumunu_yukle
-    from src.cekirdek import idleri_benzersiz_yap
-    from src.veri_yonetimi import loglari_yukle
-    from src.veri_yonetimi import silinen_urun_loglarini_yukle
-    from src.kullanici_yonetimi import eski_izinleri_tasi
-    from src.veri_yonetimi import resmi_tatilleri_yukle
-    from src.veri_yonetimi import yemek_uretim_arsivini_yukle
-    from src.veri_yonetimi import depoları_yukle
-    from src.veri_yonetimi import tedarikcileri_yukle
-    from src.veri_yonetimi import kritik_seviyeleri_yukle
-    from src.veri_yonetimi import widgetlari_yukle
-    from src.cekirdek import ESKI_VARSAYILAN_HASHLER
-    from src.auth_session import istemci_ip_bilgisi
-    from src.hukuk_metinleri import hukuk_buton_bari_goster
-    from src.ui_kartlar import hosgeldiniz_tarih_bari_goster
-    from src.yemek_receteleri_ui import yemek_receteleri_sayfasi
-    from src.kullanici_yonetimi import kullanıcıları_yukle
-    from src.cekirdek import _veri_hash
-    from src.auth_session import _token_hashle
-    from src.veri_yonetimi import verileri_yukle
-    from src.kullanici_yonetimi import ihtiyac_sahiplerini_yukle
-    from src.veri_yonetimi import dagitim_loglarini_yukle
-    from src.kullanici_yonetimi import personelleri_yukle
-    from src.veri_yonetimi import personel_izinlerini_yukle
-    from src.veri_yonetimi import demirbasları_yukle
-    from src.veri_yonetimi import arac_seferlerini_yukle
-    from src.veri_yonetimi import haftalik_menu_yukle
-    from src.veri_yonetimi import rota_teslimat_yukle
-    from src.veri_yonetimi import denetim_izi_yukle
-    from src.veri_yonetimi import sabah_brifingi_yukle
-    from src.auth_session import giris_kilit_kalan
-    from src.personel_tarih_utils import bugunun_turkce_tarihi
-    from src.veri_yonetimi import kritik_seviyeleri_kaydet
-    from src.veri_yonetimi import yemek_receteleri_listesini_yukle
-    from src.supabase_db import _supa_basliklar
-    from src.veri_yonetimi import depoları_kaydet
-    from src.cekirdek import sifre_politika_hatasi
-    from src.lisans_bekcisi import menu_lisans_izni_var_mi
-    from src.cekirdek import yeni_id_uret
-    from src.auth_session import OTURUM_SURESI_SN
-    from src.veri_yonetimi import tedarikcileri_kaydet
-    from src.cekirdek import sifre_dogrula
-    from src.demo_ortami import demo_talebi_olustur
-    from src.veri_yonetimi import demirbasları_kaydet
-    from src.veri_yonetimi import loglari_kaydet
-    from src.veri_yonetimi import silinen_urun_loglarini_kaydet
-    from src.auth_session import hatali_giris_kaydet
-    from src.auth_session import giris_denemesini_sifirla
-    from src.veri_yonetimi import yemek_uretim_arsivini_kaydet
-    from src.yemek_utils import yemek_malzeme_kullanim_istatistikleri
-    from src.yemek_utils import yemek_malzeme_kullanim_uyarilari
-    from src.yemek_utils import yemek_sepeti_stok_hatalari
-    from src.kullanici_yonetimi import ihtiyac_sahiplerini_kaydet
-    from src.veri_yonetimi import dagitim_loglarini_kaydet
-    from src.kullanici_yonetimi import personelleri_kaydet
-    from src.veri_yonetimi import personel_izinlerini_kaydet
-    from src.yemek_utils import en_son_urun_birim_fiyati
-    from src.veri_yonetimi import arac_seferlerini_kaydet
-    from src.veri_yonetimi import haftalik_menu_kaydet
-    from src.veri_yonetimi import denetim_kaydi_ekle
-    from src.veri_yonetimi import denetim_izi_kaydet
-    from src.veri_yonetimi import rota_teslimat_kaydet
-    from src.veri_yonetimi import sabah_brifingi_kaydet
-    from src.veri_yonetimi import sabah_brifingi_uyarisi_olustur
-except Exception:
-    pass
+from src.tema_ui import tema_baglamini_hazirla
+from src.auth_session import cerez_oku
+from src.tema_ui import tema_stillerini_uygula
+from src.supabase_db import SUPABASE_URL
+from src.supabase_db import SUPABASE_KEY
+from src.demo_ortami import _yerel_demo_ayar_oku_ve_dogrula
+from src.ui_kartlar import ust_guvenlik_rozetleri_html
+from src.lisans_bekcisi import aktif_kurum_lisans_durumu_getir
+from src.ui_kartlar import kurumsal_logo_baslik_goster
+from src.hukuk_metinleri import ana_ekran_hukuk_footer_goster
+from src.yemek_utils import yemek_menu_ogelerini_kayittan_al
+from src.yemek_utils import yemek_menu_alanlari
+from src.supabase_db import _atomik_dict_guncelle
+from src.supabase_db import _supabase_ham_oku
+from src.cekirdek import sifre_hashle_yeni
+from src.auth_session import kullanici_oturumlarini_kapat
+from src.auth_session import giris_logla
+from src.auth_session import OTURUM_DOGRULAMA_ARALIGI_SN
+from src.ui_styles import login_sayfasi_stillerini_uygula
+from src.lisans_db import kurum_kaydi_getir
+from src.supabase_db import supabase_anahtar_rolu
+from src.lisans_bekcisi import lisans_kilidi_ekrani_goster
+from src.performans_izleyici import bellek_kullanimi_al
+from src.sistem_yardimcilari import simdi_tr_str
+from src.yemek_receteleri_ui import SAYFA_BASLIGI_YEMEK_RECETELERI
+from src.kullanici_yonetimi import kurum_kullanicilarini_getir
+from src.sistem_yardimcilari import secret_deger
+from src.sistem_yardimcilari import _smtp_gonder_senkron
+from src.supabase_db import _supabase_ham_oku_cached
+from src.auth_session import oturum_olustur
+from src.auth_session import cerez_yaz
+from src.kullanici_yonetimi import kurum_kullanicilari_kaydet
+from src.kullanici_yonetimi import kullanıcıları_kaydet
+from src.auth_session import oturum_sil
+from src.auth_session import cerez_sil
+from src.veri_yonetimi import verileri_kaydet
+from src.demo_ortami import demo_erisim_kodu_dogrula
+from src.auth_session import oturum_dogrula
+from src.auth_session import bosta_kalma_suresi_sn
+from src.demo_ortami import demo_oturumunu_yukle
+from src.cekirdek import idleri_benzersiz_yap
+from src.veri_yonetimi import loglari_yukle
+from src.veri_yonetimi import silinen_urun_loglarini_yukle
+from src.kullanici_yonetimi import eski_izinleri_tasi
+from src.veri_yonetimi import resmi_tatilleri_yukle
+from src.veri_yonetimi import yemek_uretim_arsivini_yukle
+from src.veri_yonetimi import depoları_yukle
+from src.veri_yonetimi import tedarikcileri_yukle
+from src.veri_yonetimi import kritik_seviyeleri_yukle
+from src.veri_yonetimi import widgetlari_yukle
+from src.rapor_mail import zamanlanmis_rapor_maili_gonder
+from src.cekirdek import ESKI_VARSAYILAN_HASHLER
+from src.auth_session import istemci_ip_bilgisi
+from src.hukuk_metinleri import hukuk_buton_bari_goster
+from src.ui_kartlar import hosgeldiniz_tarih_bari_goster
+from src.yemek_receteleri_ui import yemek_receteleri_sayfasi
+from src.kullanici_yonetimi import kullanıcıları_yukle
+from src.cekirdek import _veri_hash
+from src.auth_session import _token_hashle
+from src.veri_yonetimi import verileri_yukle
+from src.kullanici_yonetimi import ihtiyac_sahiplerini_yukle
+from src.veri_yonetimi import dagitim_loglarini_yukle
+from src.kullanici_yonetimi import personelleri_yukle
+from src.veri_yonetimi import personel_izinlerini_yukle
+from src.veri_yonetimi import demirbasları_yukle
+from src.veri_yonetimi import arac_seferlerini_yukle
+from src.veri_yonetimi import haftalik_menu_yukle
+from src.veri_yonetimi import rota_teslimat_yukle
+from src.veri_yonetimi import denetim_izi_yukle
+from src.veri_yonetimi import sabah_brifingi_yukle
+from src.auth_session import giris_kilit_kalan
+from src.personel_tarih_utils import bugunun_turkce_tarihi
+from src.veri_yonetimi import kritik_seviyeleri_kaydet
+from src.veri_yonetimi import yemek_receteleri_listesini_yukle
+from src.lisans_ui import super_admin_lisans_paneli_goster
+from src.supabase_db import _supa_basliklar
+from src.veri_yonetimi import depoları_kaydet
+from src.cekirdek import sifre_politika_hatasi
+from src.lisans_bekcisi import menu_lisans_izni_var_mi
+from src.cekirdek import yeni_id_uret
+from src.auth_session import OTURUM_SURESI_SN
+from src.veri_yonetimi import tedarikcileri_kaydet
+from src.cekirdek import sifre_dogrula
+from src.demo_ortami import demo_talebi_olustur
+from src.veri_yonetimi import demirbasları_kaydet
+from src.veri_yonetimi import loglari_kaydet
+from src.veri_yonetimi import silinen_urun_loglarini_kaydet
+from src.auth_session import hatali_giris_kaydet
+from src.auth_session import giris_denemesini_sifirla
+from src.veri_yonetimi import yemek_uretim_arsivini_kaydet
+from src.besin_hesaplama import urun_kalori_hesapla
+from src.yemek_utils import yemek_malzeme_kullanim_istatistikleri
+from src.yemek_utils import yemek_malzeme_kullanim_uyarilari
+from src.yemek_utils import yemek_sepeti_stok_hatalari
+from src.kullanici_yonetimi import ihtiyac_sahiplerini_kaydet
+from src.veri_yonetimi import dagitim_loglarini_kaydet
+from src.kullanici_yonetimi import personelleri_kaydet
+from src.veri_yonetimi import personel_izinlerini_kaydet
+from src.yemek_utils import en_son_urun_birim_fiyati
+from src.tedarikciler_ui import tedarikci_rehberi_sayfasi
+from src.arac_sefer_ui import arac_sefer_takip_sayfasi
+from src.veri_yonetimi import arac_seferlerini_kaydet
+from src.haftalik_menu_ui import haftalik_menu_planlama_sayfasi
+from src.veri_yonetimi import haftalik_menu_kaydet
+from src.veri_yonetimi import denetim_kaydi_ekle
+from src.veri_yonetimi import denetim_izi_kaydet
+from src.rota_teslimat_ui import rota_teslimat_sayfasi
+from src.veri_yonetimi import rota_teslimat_kaydet
+from src.denetim_izi_ui import denetim_izi_sayfasi
+from src.sabah_brifingi_ui import sabah_brifingi_sayfasi
+from src.veri_yonetimi import sabah_brifingi_kaydet
+from src.veri_yonetimi import sabah_brifingi_uyarisi_olustur
+from src.aktif_oturumlar_ui import aktif_oturumlar_sekmesini_goster
 
 import streamlit as st
 import io
