@@ -1,3 +1,6 @@
+import sys
+from types import SimpleNamespace
+
 import streamlit as st
 
 from src import kullanici_yonetimi, veri_yonetimi
@@ -14,17 +17,13 @@ def test_customer_stock_data_survives_local_save_and_reload(tmp_path, monkeypatc
         {"demo_modu": False, "kullanici_meta": {"kurum_id": kurum_id}},
     )
 
-    def yerel_oku(kayit_id, varsayilan, kritik=False):
-        durum, veri = yerel_ham_oku(f"{kurum_id}__{kayit_id}")
-        return veri if durum == "ok" else varsayilan
-
     def yerel_kaydet(kayit_id, veri, zorla=False):
         return yerel_upsert_kayit(f"{kurum_id}__{kayit_id}", veri)[0]
 
-    monkeypatch.setattr(
-        veri_yonetimi,
-        "_supabase_baglamini_al",
-        lambda: ("", "", None, None, yerel_oku, yerel_kaydet),
+    monkeypatch.setitem(
+        sys.modules,
+        "src.app_runtime",
+        SimpleNamespace(supabase_veri_kaydet=yerel_kaydet),
     )
 
     urunler = [{"id": "FAT-001", "urun": "Mercimek", "miktar": 25}]

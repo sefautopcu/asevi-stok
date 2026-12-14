@@ -35,9 +35,31 @@ def bosta_kalma_suresi_sn():
 
 try:
     import extra_streamlit_components as stx
-    cerez_kontrol = stx.CookieManager(key="aziziye_cerez")
+    _COOKIE_MANAGER_FACTORY = stx.CookieManager
 except Exception:
-    cerez_kontrol = None
+    _COOKIE_MANAGER_FACTORY = None
+
+
+class _SessionCookieManager:
+    def _manager(self):
+        manager = st.session_state.get("_aziziye_cookie_manager")
+        if manager is None:
+            manager = _COOKIE_MANAGER_FACTORY(key="aziziye_cerez")
+            st.session_state["_aziziye_cookie_manager"] = manager
+        return manager
+
+    def get(self, cookie):
+        cookies = self._manager().get_all(key=f"aziziye_cookie_read_{cookie}")
+        return cookies.get(cookie) if isinstance(cookies, dict) else None
+
+    def set(self, *args, **kwargs):
+        return self._manager().set(*args, **kwargs)
+
+    def delete(self, cookie):
+        return self._manager().delete(cookie)
+
+
+cerez_kontrol = _SessionCookieManager() if _COOKIE_MANAGER_FACTORY else None
 
 
 def cerez_oku(anahtar=COOKIE_ADI):

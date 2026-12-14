@@ -53,7 +53,8 @@ def test_reload_retries_cookie_read_before_showing_login():
     validate_cookie = runtime.index("kayit = oturum_dogrula(aday_token)", retry)
 
     assert retry < rerun < validate_cookie
-    assert "cerez_kontrol = stx.CookieManager(key=" in auth
+    assert "class _SessionCookieManager:" in auth
+    assert 'st.session_state.get("_aziziye_cookie_manager")' in auth
 
 
 def test_demo_creation_shows_result_without_forcing_license_page_to_top():

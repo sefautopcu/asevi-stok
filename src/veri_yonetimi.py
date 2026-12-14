@@ -146,6 +146,10 @@ def _supabase_baglamini_al():
 
             durum, veri = yerel_ham_oku(_izole_kayit_anahtari_veri(kayit_id))
             return veri if durum == "ok" else varsayilan_deger
+        from src.yerel_db import yerel_db_aktif_mi, yerel_ham_oku
+        if yerel_db_aktif_mi():
+            durum, veri = yerel_ham_oku(_izole_kayit_anahtari_veri(kayit_id))
+            return veri if durum == "ok" else varsayilan_deger
         if not SUPABASE_URL or not SUPABASE_KEY:
             return varsayilan_deger
         durum, veri = _supabase_ham_oku(_izole_kayit_anahtari_veri(kayit_id))
