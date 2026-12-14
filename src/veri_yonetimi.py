@@ -178,8 +178,9 @@ def _kurum_izole_kaydet(kayit_id: str, veri, zorla: bool = False) -> bool:
         _, _, _, _, _, kaydet = _supabase_baglamini_al()
         return _kayit_sonucu_dogrula(kaydet(kayit_id, veri, zorla=True))
     url, anahtar, basliklar_fn, session_fn, _, supabase_veri_kaydet = _supabase_baglamini_al()
-    if not url or not anahtar:
-        return False
+    from src.yerel_db import yerel_db_aktif_mi
+    if yerel_db_aktif_mi() or not url or not anahtar:
+        return _kayit_sonucu_dogrula(supabase_veri_kaydet(kayit_id, veri, zorla=zorla))
     kurum = _aktif_kurum_kodu_veri()
     if kurum == "aziziye-asevi":
         return _kayit_sonucu_dogrula(supabase_veri_kaydet(kayit_id, veri, zorla=zorla))
