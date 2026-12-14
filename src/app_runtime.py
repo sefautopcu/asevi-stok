@@ -182,6 +182,7 @@ def _rapor_gonderim_tamamlandi(rapor_tipi, deger, claim_id):
     )
 
 
+from src.cekirdek import fernet_motoru
 if fernet_motoru is None:
     st.error(
         "🔐 **FERNET_KEY tanımlı değil veya geçersiz.** Güvenlik ve veri kaybını önlemek için "
