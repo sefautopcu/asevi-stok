@@ -326,6 +326,7 @@ def _yerel_lisans_dogrulama_bilgisi(kurum_id: str):
                             "bitis_tarihi": offline["bitis_tarihi"],
                             "paket_tipi": paket,
                             "maks_kullanici": offline.get("max_kullanici"),
+                            "maks_arac": offline.get("max_arac"),
                             "moduller": offline.get("moduller"),
                         }
                 except (OSError, ValueError):

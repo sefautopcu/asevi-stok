@@ -35,6 +35,7 @@ def offline_lisans_anahtari_uret(
     paket_adi: str = "Kurumsal",
     moduller: list[str] | None = None,
     gizli_anahtar: str | None = None,
+    max_arac: int | None = None,
 ) -> str:
     """
     Kurum kodu ve bitiş tarihini (YYYY-AA-GG) içeren HMAC-SHA256 imzalı offline lisans kodu üretir.
@@ -54,6 +55,8 @@ def offline_lisans_anahtari_uret(
     }
     if moduller is not None:
         yuk["m"] = sorted({str(modul).strip() for modul in moduller if str(modul).strip()})
+    if max_arac is not None:
+        yuk["a"] = max(int(max_arac), 0)
     ham_json = json.dumps(yuk, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     b64_yuk = base64.urlsafe_b64encode(ham_json).decode("ascii").rstrip("=")
 
@@ -127,6 +130,10 @@ def offline_lisans_anahtari_dogrula(
         bitis = datetime.date.fromisoformat(str(yuk.get("b")))
     except Exception:
         return {"gecerli": False, "mesaj": "Lisans bitiş tarihi geçersiz.", "kalan_gun": 0}
+    try:
+        max_arac = max(int(yuk["a"]), 0) if "a" in yuk else None
+    except (TypeError, ValueError):
+        return {"gecerli": False, "mesaj": "Araç limiti geçersiz.", "kalan_gun": 0}
 
     referans_gun = bugun or datetime.date.today()
     kalan_gun = (bitis - referans_gun).days
@@ -146,6 +153,7 @@ def offline_lisans_anahtari_dogrula(
         "bitis_tarihi": bitis.isoformat(),
         "kurum_id": kurum_kod,
         "max_kullanici": int(yuk.get("u") or 10),
+        "max_arac": max_arac,
         "paket_adi": str(yuk.get("p") or "Kurumsal"),
         "moduller": (
             [str(modul) for modul in yuk.get("m", []) if str(modul).strip()]
@@ -352,6 +360,7 @@ def satis_paketi_lisans_dosyasi_hazirla(
     max_kullanici: int = 15,
     paket_adi: str = "Kurumsal",
     moduller: list[str] | None = None,
+    max_arac: int | None = None,
 ) -> tuple[str, str]:
     """
     Satış/dağıtım .zip paketinin içine eklenecek (dosya_yolu, icerik) ikilisini üretir.
@@ -362,5 +371,6 @@ def satis_paketi_lisans_dosyasi_hazirla(
         max_kullanici=max_kullanici,
         paket_adi=paket_adi,
         moduller=moduller,
+        max_arac=max_arac,
     )
     return "data/offline_lisans.lic", kod
