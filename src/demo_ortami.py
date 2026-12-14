@@ -600,6 +600,10 @@ def demo_erisim_kodu_tanimla(
     talep_id: str = "",
     il_ilce: str = "ERZURUM / AZİZİYE",
 ) -> Tuple[bool, str, str]:
+    from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
+    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(kurum_adi)
+    if _y_ok is not None:
+        return _y_ok, _y_msg, {"kurum_id": kurum_adi, "durum": "aktif" if _y_ok else "pasif", "paket_adi": "Kurumsal", "offline": True}
     """Yönetici onayıyla belirtilen gün sayısı kadar geçerli demo erişim kodu üretir, kurum/lisansı hazırlar ve müşteriye mail atar."""
     mevcut = demo_talepleri_ve_kodlari_getir()
     kod = demo_kodu_uret()

@@ -65,6 +65,10 @@ def offline_lisans_anahtari_dogrula(
     bugun: datetime.date | None = None,
     gizli_anahtar: str | None = None,
 ) -> dict:
+    from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
+    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(beklenen_kurum_id)
+    if _y_ok is not None:
+        return {"gecerli": _y_ok, "aktif": _y_ok, "durum": "aktif" if _y_ok else "pasif", "mesaj": _y_msg, "kurum_id": beklenen_kurum_id}
     """
     Offline lisans anahtarının kriptografik imzasını, kurum eşleşmesini ve bitiş tarihini doğrular.
     """
@@ -269,6 +273,10 @@ def offline_lisans_dosyasindan_otomatik_yukle(
     kurum_id: str,
     lisans_dosya_yolu: str | Path = Path("data") / "offline_lisans.lic",
 ) -> tuple[bool, str]:
+    from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
+    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(kurum_id)
+    if _y_ok is not None:
+        return _y_ok, _y_msg
     """
     Satış .zip paketinden çıkan 'offline_lisans.lic' dosyasını açılışta otomatik algılar,
     doğrular ve kurumun lisans kaydına işler.

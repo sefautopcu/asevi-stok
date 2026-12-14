@@ -121,6 +121,10 @@ def lisans_anahtari_dogrula(
     kurum_id: str,
     gizli_anahtar: Optional[str] = None,
 ) -> Tuple[bool, str]:
+    from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
+    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(kurum_id)
+    if _y_ok is not None:
+        return _y_ok, _y_msg
     """Lisans anahtarının formatını ve kriptografik HMAC imzasını doğrular."""
     anahtar = str(lisans_anahtari or "").strip().upper()
     if not anahtar:

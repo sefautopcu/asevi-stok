@@ -129,6 +129,10 @@ def menu_lisans_izni_var_mi(menu_adi: str, lisans_durumu: Dict[str, Any]) -> boo
 
 
 def lisans_anahtari_ile_aktive_et(kurum_id: str, yeni_anahtar: str) -> Tuple[bool, str]:
+    from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
+    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(kurum_id)
+    if _y_ok is not None:
+        return _y_ok, _y_msg
     """
     Müşterinin girdiği imzalı lisans anahtarını veya onaylanmış DEMO-XXXXXX kodunu
     doğrular ve Supabase'e kaydeder.

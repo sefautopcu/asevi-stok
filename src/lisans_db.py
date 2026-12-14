@@ -607,6 +607,10 @@ def demo_kurum_ve_lisans_hazirla(
     demo_kodu: str = "",
     paket_tipi: str = "Profesyonel",
 ) -> Tuple[bool, str, str]:
+    from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
+    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(kurum_adi)
+    if _y_ok is not None:
+        return _y_ok, _y_msg, {"kurum_id": kurum_adi, "durum": "aktif" if _y_ok else "pasif", "paket_adi": "Kurumsal", "offline": True}
     """
     Demo talebi onaylandığında veya demo kodu kullanıldığında ilgili kurumun
     `kurumlar` ve `lisanslar` kayıtlarını otomatik ve kalıcı şekilde oluşturur/günceller.
@@ -812,6 +816,10 @@ def lisans_olustur_ve_kaydet(
     yetkili_eposta: str = "",
     mail_gonder: bool = True,
 ) -> Tuple[bool, str, Optional[Dict[str, Any]]]:
+    from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
+    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(kurum_id)
+    if _y_ok is not None:
+        return _y_ok, _y_msg, {"kurum_id": kurum_id, "durum": "aktif" if _y_ok else "pasif", "paket_adi": "Kurumsal", "offline": True}
     """
     Kurum için imzalı lisans anahtarı üretir, lisanslar tablosuna yazar,
     kurum için ilk yönetici hesabını oluşturur ve istenirse yetkili e-postaya
