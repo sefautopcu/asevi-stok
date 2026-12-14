@@ -165,7 +165,7 @@ def lisans_durumu_degerlendir(
     from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
     _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(lisans_kaydi)
     if _y_ok is not None:
-        return {"gecerli": _y_ok, "aktif": _y_ok, "durum": "aktif" if _y_ok else "pasif", "mesaj": _y_msg, "kurum_id": lisans_kaydi, "kalan_gun": 365, "uyari_seviyesi": "normal", "paket_tipi": (__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al(str(lisans_kaydi or "")) or "Kurumsal"), "paket_adi": (__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al(str(lisans_kaydi or "")) or "Kurumsal"), "maks_kullanici": 999, "maks_arac": 999, "moduller": __import__("src.lisans_yonetimi", fromlist=["_yerel_paket_modulleri_getir"])._yerel_paket_modulleri_getir(__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al(str(lisans_kaydi or "")) or "Kurumsal")}
+        return {"gecerli": _y_ok, "aktif": _y_ok, "durum": "aktif" if _y_ok else "pasif", "mesaj": _y_msg, "kurum_id": lisans_kaydi, "kalan_gun": 365, "uyari_seviyesi": "normal", "paket_tipi": (__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al(str(lisans_kaydi or "")) or "Kurumsal"), "paket_adi": (__import__("src.lisans_yonetimi", fromlist=["_yerel_paket_bilgisi_al"])._yerel_paket_bilgisi_al(str(lisans_kaydi or "")) or "Kurumsal"), "maks_kullanici": 999, "maks_arac": 999, "moduller": _yerel_secili_moduller_getir(str(kurum_id if "kurum_id" in locals() else ""), "")._yerel_paket_bilgisi_al(str(lisans_kaydi or "")) or "Kurumsal")}
     """
     Veritabanından gelen lisans kaydını inceler ve uygulamanın kullanacağı
     erişim kararını, kalan gün sayısını ve uyarı seviyesini döndürür.
@@ -412,17 +412,20 @@ def _yerel_paket_bilgisi_al(kurum_id: str) -> str:
         return "Kurumsal"
 
 
-TUM_SISTEM_SAYFALARI = {'aktif_kullanici': 'sistem', 'yemek_receteleri': 'Yemek Receteleri', 'personel': 'Personel', 'kullanici_meta': 'Kullanici Meta', 'ihtiyac_sahipleri': 'Ihtiyac Sahipleri', 'dagitim_loglari': 'Dagitim Loglari', 'personeller': 'Personeller', 'personel_izinleri': 'Personel Izinleri', 'yemek_uretim_arsivi': 'Yemek Uretim Arsivi', 'depolar': 'Depolar', 'demirbaslar': 'Demirbaslar', 'tedarikciler': 'Tedarikciler', 'arac_seferleri': 'Arac Seferleri', 'haftalik_menu': 'Haftalik Menu', 'rota_teslimat': 'Rota Teslimat', 'denetim_izi': 'Denetim Izi', 'sabah_brifingi_uyarilari': 'Sabah Brifingi Uyarilari', 'arayuz_sayfa_ayarlari': 'Arayuz Sayfa Ayarlari', 'kullanicilar': 'Kullanicilar', 'aktif_kullanici_bilgi': 'Aktif Kullanici Bilgi', 'depolar_listesi': 'Depolar Listesi', 'demirbaslar_listesi': 'Demirbaslar Listesi', 'kullanici_yetkileri': 'Kullanici Yetkileri', 'otomatik_yedek': 'Otomatik Yedek', 'kullanici': 'Kullanici', 'fire': 'Fire', 'yemek_kullanim': 'Yemek Kullanim', 'kullanilmayan_depo': 'Kullanilmayan Depo', 'depo': 'Depo', 'stok': 'Stok', 'yemek_arsivi': 'Yemek Arsivi', 'yemek_adi': 'Yemek Adi', 'dagitimlar': 'Dagitimlar', 'menu': 'Menu', 'personel_ad': 'Personel Ad', 'tedarikcileri_kaydet': 'Tedarikcileri Kaydet', 'yemek_uretim_arsivini_kaydet': 'Yemek Uretim Arsivini Kaydet', 'ihtiyac_sahiplerini_kaydet': 'Ihtiyac Sahiplerini Kaydet', 'dagitim_loglarini_kaydet': 'Dagitim Loglarini Kaydet', 'personelleri_kaydet': 'Personelleri Kaydet', 'personel_izinlerini_kaydet': 'Personel Izinlerini Kaydet', 'etiket_uretim_gecmisi': 'Etiket Uretim Gecmisi', 'arac_seferlerini_kaydet': 'Arac Seferlerini Kaydet', 'yemek_receteleri_listesini_kaydet': 'Yemek Receteleri Listesini Kaydet', 'haftalik_menu_kaydet': 'Haftalik Menu Kaydet', 'rota_teslimat_kaydet': 'Rota Teslimat Kaydet', 'denetim_izi_kaydet': 'Denetim Izi Kaydet', 'sabah_brifingi_kaydet': 'Sabah Brifingi Kaydet', 'uretim_id': 'Uretim Id', 'personel_silme_mesaji': 'Personel Silme Mesaji', 'dagitim_silme_mesaji': 'Dagitim Silme Mesaji', 'aktif_menu': 'Aktif Menu', 'maks_kullanici': 'Maks Kullanici', 'chk_demo_kvkk': 'Chk Demo Kvkk', 'yasakli_menuler': 'Yasakli Menuler', 'ayar_kurum_kimlik': 'Ayar Kurum Kimlik', 'yeni_kurum_kullanici_formu': 'Yeni Kurum Kullanici Formu', 'depo_sorumlusu': 'Depo Sorumlusu', 'rapor_gorevlisi': 'Rapor Gorevlisi'}
+GERCEK_PAKET_MODUL_ANAHTARLARI = ['faturalar', 'girisler', 'verileri_kaydet', 'tum', 'chk_demo_kvkk', 'large', 'adres', 'kvkk_anonim', 'kvkk_imha_tarihi', 'kvkk_imha_nedeni', 'kvkk_islem_yapan', 'kvkk_kayit_turu_radio', 'kvkk_secilen_ihtiyac_idler', 'kvkk_ihtiyac_neden', 'kvkk_ihtiyac_onay', 'primary', 'kvkk_ihtiyac_btn', 'kvkk_secilen_personel_idler', 'kvkk_personel_neden', 'kvkk_personel_onay', 'kvkk_personel_btn', 'fatura', 'stok', 'alan_maskeleme', 'uretim', 'recete', 'aylik_fiyat_tl', 'yillik_fiyat_tl', 'arac_rota', 'otomatik_rapor', 'denetim_izi', 'all']
 
 
-def _yerel_izinli_sayfalar_al(kurum_id: str = "") -> list:
+def _yerel_secili_moduller_getir(kurum_id: str = "", paket_adi: str = "") -> list:
+    import json
     import os
+    import sqlite3
     import tomllib
-    hedef_k = str(kurum_id or "").strip().lower()
-    if hedef_k == "aziziye-asevi":
-        return list(TUM_SISTEM_SAYFALARI.keys())
 
-    tum_anahtarlar = [k for k in TUM_SISTEM_SAYFALARI.keys() if "saas" not in k.lower()]
+    hedef_k = str(kurum_id or "").strip().lower()
+    p_norm = str(paket_adi or "").strip().lower()
+    tum = [m for m in GERCEK_PAKET_MODUL_ANAHTARLARI if "saas" not in m.lower()]
+
+    # 1) .streamlit/secrets.toml icinde acikca tanimli MODULLER / PAKET_ADI varsa oku
     for kok in (
         os.getcwd(),
         os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")),
@@ -442,34 +445,72 @@ def _yerel_izinli_sayfalar_al(kurum_id: str = "") -> list:
                                 stack.append(v)
                             elif v is not None:
                                 duz[str(k).strip().lower()] = v
-                if "izinli_sayfalar" in duz:
-                    ham = duz["izinli_sayfalar"]
-                    if isinstance(ham, list):
-                        sec = [str(x).strip() for x in ham if str(x).strip() and "saas" not in str(x).lower()]
-                        if sec:
-                            return list(dict.fromkeys(sec))
-                    elif isinstance(ham, str) and ham.strip():
-                        sec = [x.strip() for x in ham.split(",") if x.strip() and "saas" not in x.lower()]
-                        if sec:
-                            return list(dict.fromkeys(sec))
-                pkt = str(duz.get("paket_adi") or duz.get("paket") or "").lower()
-                if "kurumsal" in pkt:
-                    return tum_anahtarlar
+                s_k = str(duz.get("kurum_id") or duz.get("kurum_kodu") or duz.get("kurum") or "").strip().lower()
+                if not hedef_k or not s_k or s_k == hedef_k:
+                    ham_mod = duz.get("moduller") or duz.get("aktif_moduller") or duz.get("izinli_moduller")
+                    if isinstance(ham_mod, list) and ham_mod:
+                        return [str(x).strip() for x in ham_mod if str(x).strip() and "saas" not in str(x).lower()]
+                    if isinstance(ham_mod, str) and ham_mod.strip():
+                        try:
+                            parsed = json.loads(ham_mod)
+                            if isinstance(parsed, list) and parsed:
+                                return [str(x).strip() for x in parsed if str(x).strip() and "saas" not in str(x).lower()]
+                        except Exception:
+                            parcalar = [x.strip() for x in ham_mod.split(",") if x.strip() and "saas" not in x.lower()]
+                            if parcalar:
+                                return parcalar
+                    if not p_norm:
+                        p_norm = str(duz.get("paket_adi") or duz.get("paket_tipi") or duz.get("paket") or "").strip().lower()
             except Exception:
                 pass
-    return tum_anahtarlar
 
+        # 2) Yerel SQLite (data/asevi.db) icindeki paket_fiyat_ayarlari veya lisans_bilgileri tablosundan secili paketin modullerini oku
+        db_yol = os.path.join(kok, "data", "asevi.db")
+        if os.path.isfile(db_yol):
+            try:
+                conn = sqlite3.connect(db_yol)
+                cur = conn.cursor()
+                if hedef_k:
+                    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='lisans_bilgileri'")
+                    if cur.fetchone():
+                        cur.execute("PRAGMA table_info(lisans_bilgileri)")
+                        kols = [r[1] for r in cur.fetchall()]
+                        if "moduller" in kols:
+                            cur.execute("SELECT moduller FROM lisans_bilgileri WHERE LOWER(kurum_id)=? LIMIT 1", (hedef_k,))
+                            row = cur.fetchone()
+                            if row and row[0]:
+                                try:
+                                    ml = json.loads(row[0])
+                                except Exception:
+                                    ml = [x.strip() for x in str(row[0]).split(",") if x.strip()]
+                                if ml:
+                                    conn.close()
+                                    return [m for m in ml if "saas" not in str(m).lower()]
+                # Paket ayar tablosundan secili paketin modullerini cek
+                for tbl in ("paket_fiyat_ayarlari", "paket_ayarlari", "saas_paketler"):
+                    cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name=?", (tbl,))
+                    if cur.fetchone():
+                        cur.execute(f"SELECT * FROM {tbl}")
+                        rows = cur.fetchall()
+                        for r in rows:
+                            r_str = " ".join(str(x) for x in r if x is not None)
+                            if (p_norm and p_norm in r_str.lower()) or (not p_norm and "kurumsal" in r_str.lower()):
+                                for hucre in r:
+                                    if isinstance(hucre, str) and ("[" in hucre or "," in hucre):
+                                        try:
+                                            ml = json.loads(hucre)
+                                        except Exception:
+                                            ml = [x.strip() for x in hucre.split(",") if x.strip() in tum]
+                                        if isinstance(ml, list) and ml:
+                                            conn.close()
+                                            return [m for m in ml if "saas" not in str(m).lower()]
+                conn.close()
+            except Exception:
+                pass
 
-def _yerel_paket_modulleri_getir(paket_adi: str) -> list:
-    p_norm = (paket_adi or "Kurumsal").strip().lower()
-    tum_anahtarlar = [k for k in TUM_SISTEM_SAYFALARI.keys() if "saas" not in k.lower()]
-    ozel = _yerel_izinli_sayfalar_al("")
-    if "kurumsal" in p_norm:
-        return list(dict.fromkeys(tum_anahtarlar + ozel))
-    if ozel and len(ozel) < len(tum_anahtarlar):
-        return ozel
-    if "ba?lang??" in p_norm or "baslangic" in p_norm:
-        return [k for k in tum_anahtarlar if any(w in k for w in ("genel", "stok", "depo", "yemek", "recete", "rapor"))]
+    # 3) Kurumsal pakette SaaS haric tum modul anahtarlari aciktir
+    if not p_norm or "kurumsal" in p_norm:
+        return tum
     if "profesyonel" in p_norm:
-        return [k for k in tum_anahtarlar if not any(w in k for w in ("denetim", "kpi", "yedek", "kvkk"))]
-    return tum_anahtarlar
+        return [m for m in tum if not any(k in m for k in ("kvkk", "denetim", "audit"))]
+    return [m for m in tum if any(k in m for k in ("stok", "depo", "mal", "fatura", "yemek", "uretim", "rapor"))]
