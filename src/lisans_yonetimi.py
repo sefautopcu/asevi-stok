@@ -165,7 +165,7 @@ def lisans_durumu_degerlendir(
     from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
     _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(lisans_kaydi)
     if _y_ok is not None:
-        return {"gecerli": _y_ok, "aktif": _y_ok, "mesaj": _y_msg, "kurum_id": lisans_kaydi}
+        return {"gecerli": _y_ok, "aktif": _y_ok, "durum": "aktif" if _y_ok else "pasif", "mesaj": _y_msg, "kurum_id": lisans_kaydi}
     """
     Veritabanından gelen lisans kaydını inceler ve uygulamanın kullanacağı
     erişim kararını, kalan gün sayısını ve uyarı seviyesini döndürür.
@@ -301,17 +301,8 @@ def _yerel_secrets_lisans_dogrula(kurum_id: str):
             return out
 
         duz = _duzlestir(veri)
-        s_kurum = ""
-        for k_ad in ("kurum_id", "kurum_kodu", "kurum", "tenant_id"):
-            if k_ad in duz:
-                s_kurum = duz[k_ad].lower()
-                break
-
-        s_bitis = ""
-        for b_ad in ("lisans_bitis", "lisans_bitis_tarihi", "bitis_tarihi", "bitis"):
-            if b_ad in duz:
-                s_bitis = duz[b_ad]
-                break
+        s_kurum = next((duz[k].lower() for k in ("kurum_id", "kurum_kodu", "kurum", "tenant_id") if k in duz), "")
+        s_bitis = next((duz[k] for k in ("lisans_bitis", "lisans_bitis_tarihi", "bitis_tarihi", "bitis") if k in duz), "")
 
         if (s_kurum and s_kurum == hedef_k) or lic_eslesme:
             if s_bitis:
@@ -321,7 +312,7 @@ def _yerel_secrets_lisans_dogrula(kurum_id: str):
                 if kalan >= 0:
                     return True, f"Aktif Kurumsal Lisans (Biti\u015f: {temiz_t}, Kalan: {kalan} g\u00fcn)"
                 return False, f"Lisans s\u00fcresi {temiz_t} tarihinde dolmu\u015ftur."
-            return True, "Aktif Kurumsal Lisans (Yerel Paket Do\u011fruland\u0131)"
+            return True, "Aktif Kurumsal Lisans (Yerel Kurum Do\u011fruland\u0131)"
     except Exception:
         pass
     return None, ""
