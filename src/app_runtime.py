@@ -3597,12 +3597,14 @@ elif menu == "Kullanıcı Ayarları":
         ])
         from src.lisans_yonetimi import modul_erisimi_var_mi
 
+        st.session_state["_lisans_alan_maskeleme_aktif"] = bool(
+            saas_super_admin_modu
+            or modul_erisimi_var_mi(_kurum_lisans, "alan_maskeleme")
+        )
         kullanici_yonetim_sekmesini_goster(
             sekme_k, st, kullanici_db, ESKI_VARSAYILAN_HASHLER, gecerli_menuler,
             otomatik_yedek_al, kullanici_oturumlarini_kapat, kullanıcıları_kaydet,
             giris_logla, sifre_hashle_yeni, sifre_politika_hatasi, sifre_degistir,
-            alan_maskeleme_aktif=saas_super_admin_modu
-            or modul_erisimi_var_mi(_kurum_lisans, "alan_maskeleme"),
         )
         kendi_sifre_sekmesini_goster(
             sekme_s, st, kullanici_db, sifre_dogrula, sifre_politika_hatasi,

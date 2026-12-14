@@ -93,6 +93,7 @@ def test_user_management_receives_password_change_dependency():
     assert "kullanici_yonetim_sekmesini_goster(" in runtime
     assert "sifre_degistir," in runtime
     assert "def kullanici_yonetim_sekmesini_goster(" in user_ui
-    assert "sifre_degistir, alan_maskeleme_aktif=True)" in user_ui
-    assert "alan_maskeleme_aktif=" in runtime
+    assert "sifre_degistir)" in user_ui
+    assert '_lisans_alan_maskeleme_aktif' in runtime
+    assert '_lisans_alan_maskeleme_aktif' in user_ui
     assert "sifre_degistir(secilen_k_adi" in user_ui

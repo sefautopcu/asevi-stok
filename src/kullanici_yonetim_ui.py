@@ -40,7 +40,10 @@ def _kurum_bazli_kullanicilari_kaydet(st, kullanici_db, kullanıcıları_kaydet,
     st.session_state.kullanicilar = dict(kullanici_db)
 
 
-def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILAN_HASHLER, gecerli_menuler, otomatik_yedek_al, kullanici_oturumlarini_kapat, kullanıcıları_kaydet, giris_logla, sifre_hashle_yeni, sifre_politika_hatasi, sifre_degistir, alan_maskeleme_aktif=True):
+def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILAN_HASHLER, gecerli_menuler, otomatik_yedek_al, kullanici_oturumlarini_kapat, kullanıcıları_kaydet, giris_logla, sifre_hashle_yeni, sifre_politika_hatasi, sifre_degistir):
+    alan_maskeleme_aktif = bool(
+        st.session_state.get("_lisans_alan_maskeleme_aktif", True)
+    )
     with sekme_k:
         aktif_kurum_kodu = _aktif_kurum_kodunu_coz(st)
         for k_obj in kullanici_db.values():
