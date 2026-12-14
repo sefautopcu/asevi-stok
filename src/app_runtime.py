@@ -1,3 +1,41 @@
+import streamlit as st
+import io
+import requests
+import pandas as pd
+import hmac
+import secrets
+import os
+import sys
+import re
+import json
+import time
+import math
+import uuid
+import base64
+import hashlib
+import sqlite3
+import logging
+import datetime
+import tempfile
+import shutil
+import traceback
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+from concurrent.futures import ThreadPoolExecutor
+
+try:
+    from cryptography.fernet import Fernet
+except Exception:
+    Fernet = None
+
+try:
+    from src.guvenlik import fernet_motoru
+except Exception:
+    try:
+        from src.lisans_yonetimi import fernet_motoru
+    except Exception:
+        fernet_motoru = None
+
 SAYFA_ANAHTARI_YEMEK_RECETELERI = "yemek_receteleri"
 
 
