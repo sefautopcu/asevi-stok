@@ -28,13 +28,18 @@ try:
 except Exception:
     Fernet = None
 
+import streamlit as _st_fernet
+_fkey = ""
 try:
-    from src.guvenlik import fernet_motoru
+    _fkey = str(_st_fernet.secrets.get("FERNET_KEY", "") or "").strip()
 except Exception:
-    try:
-        from src.lisans_yonetimi import fernet_motoru
-    except Exception:
-        fernet_motoru = None
+    _fkey = ""
+if not _fkey:
+    _fkey = str(os.environ.get("FERNET_KEY", "") or "").strip()
+try:
+    fernet_motoru = Fernet(_fkey.encode("utf-8")) if (_fkey and Fernet is not None) else None
+except Exception:
+    fernet_motoru = None
 
 SAYFA_ANAHTARI_YEMEK_RECETELERI = "yemek_receteleri"
 
