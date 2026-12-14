@@ -522,6 +522,10 @@ def lisanslar_getir() -> List[Dict[str, Any]]:
 
 
 def kurum_aktif_lisans_getir(kurum_id: str) -> Optional[Dict[str, Any]]:
+    from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
+    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(kurum_id)
+    if _y_ok is not None:
+        return _y_ok, _y_msg
     """Belirtilen kurum_id için en güncel lisans kaydını getirir."""
     temiz_id = kurum_kodu_temizle(kurum_id)
     tum_lisanslar = lisanslar_getir()
@@ -607,10 +611,6 @@ def demo_kurum_ve_lisans_hazirla(
     demo_kodu: str = "",
     paket_tipi: str = "Profesyonel",
 ) -> Tuple[bool, str, str]:
-    from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
-    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(kurum_adi)
-    if _y_ok is not None:
-        return _y_ok, _y_msg, {"kurum_id": kurum_adi, "durum": "aktif" if _y_ok else "pasif", "paket_adi": "Kurumsal", "offline": True}
     """
     Demo talebi onaylandığında veya demo kodu kullanıldığında ilgili kurumun
     `kurumlar` ve `lisanslar` kayıtlarını otomatik ve kalıcı şekilde oluşturur/günceller.
@@ -907,6 +907,10 @@ def lisans_guncelle(
     yeni_bitis_tarihi: Optional[datetime.date] = None,
     yeni_paket_tipi: Optional[str] = None,
 ) -> Tuple[bool, str]:
+    from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
+    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(lisans_id)
+    if _y_ok is not None:
+        return _y_ok, _y_msg
     """Mevcut bir lisans kaydının durumunu, bitiş tarihini veya paketini günceller."""
     temiz_id = str(lisans_id or "").strip()
     if not temiz_id:

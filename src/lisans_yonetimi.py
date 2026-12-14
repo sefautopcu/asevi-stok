@@ -121,10 +121,6 @@ def lisans_anahtari_dogrula(
     kurum_id: str,
     gizli_anahtar: Optional[str] = None,
 ) -> Tuple[bool, str]:
-    from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
-    _y_ok, _y_msg = _yerel_secrets_lisans_dogrula(kurum_id)
-    if _y_ok is not None:
-        return _y_ok, _y_msg
     """Lisans anahtarının formatını ve kriptografik HMAC imzasını doğrular."""
     anahtar = str(lisans_anahtari or "").strip().upper()
     if not anahtar:
@@ -272,11 +268,10 @@ def _yerel_db_lisans_esitle(kurum_id: str, bitis_tarihi: str = "2027-12-31"):
         hedef_k = str(kurum_id or "").strip().lower()
         if not hedef_k or hedef_k == "aziziye-asevi":
             return
-        db_adaylar = [
+        for db_yol in (
             os.path.join(os.getcwd(), "data", "asevi.db"),
             os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "asevi.db")),
-        ]
-        for db_yol in db_adaylar:
+        ):
             if not os.path.isfile(db_yol):
                 continue
             conn = sqlite3.connect(db_yol)
@@ -327,14 +322,12 @@ def _yerel_secrets_lisans_dogrula(kurum_id: str):
         if not hedef_k or hedef_k == "aziziye-asevi":
             return None, ""
 
-        kok_adaylar = [
-            os.getcwd(),
-            os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")),
-        ]
-
         veri = {}
         lic_eslesme = False
-        for kok in kok_adaylar:
+        for kok in (
+            os.getcwd(),
+            os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")),
+        ):
             s_yol = os.path.join(kok, ".streamlit", "secrets.toml")
             if os.path.isfile(s_yol) and not veri:
                 with open(s_yol, "rb") as f:
