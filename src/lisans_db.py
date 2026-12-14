@@ -523,7 +523,7 @@ def lisanslar_getir() -> List[Dict[str, Any]]:
 
 def kurum_aktif_lisans_getir(kurum_id: str) -> Optional[Dict[str, Any]]:
     from src.lisans_yonetimi import _yerel_paket_bilgisi_al
-    _yp = _yerel_paket_bilgisi_al(kurum_id)
+    _yp = _yerel_paket_bilgisi_al("")
     if _yp:
         return {"kurum_id": kurum_id, "paket_adi": _yp, "durum": "aktif", "bitis_tarihi": "2027-12-31"}
     from src.lisans_yonetimi import _yerel_secrets_lisans_dogrula
