@@ -154,11 +154,19 @@ def _aktif_kurum_kodu_kullanici() -> str:
             st.session_state.get("aktif_kurum_id")
             or (st.session_state.get("kullanici_meta") or {}).get("kurum_id")
             or st.query_params.get("kurum")
-            or "aziziye-asevi"
+            or ""
         ).strip().lower()
-        return aktif_kurum or "aziziye-asevi"
+        if aktif_kurum:
+            return aktif_kurum
     except Exception:
-        return "aziziye-asevi"
+        pass
+    try:
+        configured_kurum = str(st.secrets.get("KURUM_ID") or "").strip().lower()
+        if configured_kurum:
+            return configured_kurum
+    except Exception:
+        pass
+    return "aziziye-asevi"
 
 
 def _kurum_kullanici_kayit_anahtari(kurum_id: str) -> str:

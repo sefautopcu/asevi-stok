@@ -200,6 +200,9 @@ def _aktif_kurum_kodu() -> str:
     qp_kurum = str(st.query_params.get("kurum", "")).strip().lower()
     if qp_kurum:
         return _kurum_kodu_normalize(qp_kurum)
+    configured_kurum = str(secret_deger("KURUM_ID", "") or "").strip().lower()
+    if configured_kurum:
+        return _kurum_kodu_normalize(configured_kurum)
     return "aziziye-asevi"
 
 
