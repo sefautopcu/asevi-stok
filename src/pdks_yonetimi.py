@@ -117,11 +117,16 @@ def _supabase_istemcisi():
         key = (
             st.secrets.get("SUPABASE_SERVICE_KEY")
             or st.secrets.get("SUPABASE_KEY")
+            or st.secrets.get("SUPABASE_ANON_KEY")
             or sb_dict.get("SUPABASE_SERVICE_KEY")
             or sb_dict.get("SUPABASE_KEY")
+            or sb_dict.get("SUPABASE_ANON_KEY")
             or sb_dict.get("key")
+            or os.getenv("SUPABASE_SERVICE_KEY")
             or os.getenv("SUPABASE_KEY")
+            or os.getenv("SUPABASE_ANON_KEY")
         )
+        
         if url and key and "your-project" not in str(url):
             return create_client(str(url), str(key))
     except Exception:

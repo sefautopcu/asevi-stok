@@ -12,6 +12,7 @@ import streamlit.components.v1 as components
 
 from src.pdks_yonetimi import (
     PDKS_MODLARI,
+    _supabase_istemcisi,
     pdks_ayarlarini_getir,
     pdks_ayarlarini_kaydet,
     pdks_cihaz_degisikligi_onayla,
@@ -315,6 +316,10 @@ def pdks_personel_qr_sayfasi_goster(
 ) -> None:
     """Kullanıcı adı ve şifresiyle giriş yapan personelin 'QR ile Giriş/Çıkış Yap' sayfası."""
     st.markdown("## 📲 QR ile Giriş / Çıkış Yap")
+    if _supabase_istemcisi() is not None:
+        st.caption("☁️ Veritabanı Modu: Supabase Bağlantısı Aktif (`pdks_hareketleri`)")
+    else:
+        st.caption("💾 Veritabanı Modu: Yerel SQLite (Supabase istemcisi bulunamadı)")
 
     ayarlar = pdks_ayarlarini_getir(kurum_kodu)
     mod = ayarlar.get("calisma_modu", "online_gps")
