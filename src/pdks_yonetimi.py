@@ -106,10 +106,20 @@ def _supabase_istemcisi():
     if create_client is None:
         return None
     try:
-        url = st.secrets.get("SUPABASE_URL") or os.getenv("SUPABASE_URL")
+        sb_bolum = st.secrets.get("supabase") if hasattr(st.secrets, "get") else None
+        sb_dict = sb_bolum if isinstance(sb_bolum, dict) else {}
+        url = (
+            st.secrets.get("SUPABASE_URL")
+            or sb_dict.get("SUPABASE_URL")
+            or sb_dict.get("url")
+            or os.getenv("SUPABASE_URL")
+        )
         key = (
             st.secrets.get("SUPABASE_SERVICE_KEY")
             or st.secrets.get("SUPABASE_KEY")
+            or sb_dict.get("SUPABASE_SERVICE_KEY")
+            or sb_dict.get("SUPABASE_KEY")
+            or sb_dict.get("key")
             or os.getenv("SUPABASE_KEY")
         )
         if url and key and "your-project" not in str(url):

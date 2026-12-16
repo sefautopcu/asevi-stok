@@ -424,14 +424,16 @@ def pdks_personel_qr_sayfasi_goster(
             cihaz_imzasi=cihaz_imzasi,
         )
         if basarili:
-            st.success(sonuc_mesaj)
+            if "(Supabase uyarısı:" in sonuc_mesaj:
+                st.warning(sonuc_mesaj)
+            else:
+                st.success(sonuc_mesaj)
             st.session_state.pop("bekleyen_pdks_token", None)
             st.session_state.pop("bekleyen_pdks_nokta", None)
             if "pdks_token" in st.query_params:
                 del st.query_params["pdks_token"]
         else:
             st.error(f"❌ {sonuc_mesaj}")
-
 
 def _kiosk_okutma_noktalari_yonetimi_goster(
     kurum_kodu: str,
