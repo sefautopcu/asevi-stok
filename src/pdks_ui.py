@@ -599,8 +599,10 @@ def pdks_yonetim_paneli_goster(
     if _supabase_istemcisi() is not None:
         st.caption("☁️ Veritabanı Modu: Supabase Bağlantısı Aktif (`pdks_hareketleri`)")
     else:
-        st.caption("💾 Veritabanı Modu: Yerel SQLite (Supabase istemcisi bulunamadı)")
-
+        hata_detay = str(st.session_state.get("pdks_sb_hata") or "").strip()
+        ek_bilgi = f" — {hata_detay}" if hata_detay else ""
+        st.caption(f"💾 Veritabanı Modu: Yerel SQLite (Supabase istemcisi bulunamadı{ek_bilgi})")
+        
     cihaz_kayitlari = pdks_cihaz_listesi_getir(kurum_kodu)
     bekleyen_sayisi = sum(1 for c in cihaz_kayitlari if c.get("durum") == "cihaz_degisiklik_bekliyor")
     cihaz_sekme_etiketi = (

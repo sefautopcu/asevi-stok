@@ -104,10 +104,12 @@ def _sqlite_baglanti() -> sqlite3.Connection:
 def _supabase_istemcisi():
     """Supabase yapılandırılmışsa istemci döner; yerel kurulumlarda None döner."""
     if create_client is None:
+        st.session_state["pdks_sb_hata"] = "supabase paketi yüklü değil"
         return None
     try:
         sb_bolum = st.secrets.get("supabase") if hasattr(st.secrets, "get") else None
-        sb_dict = sb_bolum if isinstance(sb_bolum, dict) else {}
+        sb_dict = dict(sb_bolum) if isinstance(sb_bolum, dict) else {}
+
         url = (
             st.secrets.get("SUPABASE_URL")
             or sb_dict.get("SUPABASE_URL")
@@ -116,22 +118,30 @@ def _supabase_istemcisi():
         )
         key = (
             st.secrets.get("SUPABASE_SERVICE_KEY")
+            or st.secrets.get("SUPABASE_SERVICE_ROLE_KEY")
             or st.secrets.get("SUPABASE_KEY")
             or st.secrets.get("SUPABASE_ANON_KEY")
             or sb_dict.get("SUPABASE_SERVICE_KEY")
+            or sb_dict.get("SUPABASE_SERVICE_ROLE_KEY")
             or sb_dict.get("SUPABASE_KEY")
             or sb_dict.get("SUPABASE_ANON_KEY")
             or sb_dict.get("key")
             or os.getenv("SUPABASE_SERVICE_KEY")
+            or os.getenv("SUPABASE_SERVICE_ROLE_KEY")
             or os.getenv("SUPABASE_KEY")
             or os.getenv("SUPABASE_ANON_KEY")
         )
-        
-        if url and key and "your-project" not in str(url):
-            return create_client(str(url), str(key))
-    except Exception:
+
+        if not url or not key or "your-project" in str(url):
+            st.session_state["pdks_sb_hata"] = "SUPABASE_URL veya KEY bulunamadı"
+            return None
+
+        istemci = create_client(str(url).strip(), str(key).strip())
+        st.session_state.pop("pdks_sb_hata", None)
+        return istemci
+    except Exception as exc:
+        st.session_state["pdks_sb_hata"] = str(exc)
         return None
-    return None
 
 
 def _pdks_gizli_anahtar(kurum_kodu: str) -> bytes:
@@ -489,23 +499,25 @@ def pdks_okutma_isle(
         yeni_konum = f"{acik_kayit.get('konum_bilgisi', '')} -> Çıkış: {konum_bilgisi}"
         if sb is not None:
             try:
-                sorgu = (
-                    sb.table("pdks_hareketleri")
-                    .update(
-                        {
-                            "cikis_saati": saat_str,
-                            "toplam_dakika": toplam_dk,
-                            "konum_bilgisi": yeni_konum,
-                        }
+                guncelle_veri = {
+                    "cikis_saati": saat_str,
+                    "toplam_dakika": toplam_dk,
+                    "konum_bilgisi": yeni_konum,
+                }
+                if acik_kayit.get("id"):
+                    sb.table("pdks_hareketleri").update(guncelle_veri).eq("id", acik_kayit["id"]).execute()
+                else:
+                    (
+                        sb.table("pdks_hareketleri")
+                        .update(guncelle_veri)
+                        .eq("kurum_kodu", kurum_kodu)
+                        .eq("personel_id", str(personel_id))
+                        .eq("tarih", bugun_str)
+                        .is_("cikis_saati", "null")
+                        .execute()
                     )
-                    .eq("kurum_kodu", kurum_kodu)
-                    .eq("personel_id", str(personel_id))
-                    .eq("tarih", bugun_str)
-                    .is_("cikis_saati", "null")
-                )
-                sorgu.execute()
             except Exception as exc:
-                sb_uyari = f" (Supabase uyarısı: {exc})"                
+                sb_uyari = f" (Supabase uyarısı: {exc})"
 
         conn = _sqlite_baglanti()
         try:
