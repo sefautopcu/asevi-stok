@@ -322,14 +322,15 @@ def pdks_ayarlarini_kaydet(kurum_kodu: str, ayarlar: Dict[str, Any]) -> Tuple[bo
         "qr_yenileme_saniye": max(5, min(30, int(ayarlar.get("qr_yenileme_saniye", 10)))),
         "okutma_noktalari": noktalar,
         "guncelleme_zamani": simdi_iso,
-    }   
+    }
 
+    sb_uyari = ""
     sb = _supabase_istemcisi()
     if sb is not None:
         try:
             sb.table("pdks_ayarlar").upsert(kayit, on_conflict="kurum_kodu").execute()
         except Exception as exc:
-            return False, f"Supabase kayıt hatası: {exc}"
+            sb_uyari = f" (Supabase uyarısı: {exc})"
 
     conn = _sqlite_baglanti()
     try:
@@ -363,6 +364,8 @@ def pdks_ayarlarini_kaydet(kurum_kodu: str, ayarlar: Dict[str, Any]) -> Tuple[bo
     finally:
         conn.close()
 
+    if sb_uyari:
+        return True, f"PDKS ayarları yerele kaydedildi{sb_uyari}"
     return True, "PDKS ayarları başarıyla kaydedildi."
 
 
@@ -464,19 +467,22 @@ def pdks_okutma_isle(
     )
 
     sb = _supabase_istemcisi()
+    sb_uyari = ""
+
     if acik_kayit:
         toplam_dk = _dakika_farki(str(acik_kayit.get("giris_saati", saat_str)), saat_str)
+        yeni_konum = f"{acik_kayit.get('konum_bilgisi', '')} -> Çıkış: {konum_bilgisi}"
         if sb is not None and acik_kayit.get("id"):
             try:
                 sb.table("pdks_hareketleri").update(
                     {
                         "cikis_saati": saat_str,
                         "toplam_dakika": toplam_dk,
-                        "konum_bilgisi": f"{acik_kayit.get('konum_bilgisi', '')} -> Çıkış: {konum_bilgisi}",
+                        "konum_bilgisi": yeni_konum,
                     }
                 ).eq("id", acik_kayit["id"]).execute()
             except Exception as exc:
-                return False, f"Çıkış kaydı güncellenemedi: {exc}"
+                sb_uyari = f" (Supabase uyarısı: {exc})"
 
         conn = _sqlite_baglanti()
         try:
@@ -489,7 +495,7 @@ def pdks_okutma_isle(
                 (
                     saat_str,
                     toplam_dk,
-                    f"{acik_kayit.get('konum_bilgisi', '')} -> Çıkış: {konum_bilgisi}",
+                    yeni_konum,
                     kurum_kodu,
                     str(personel_id),
                     bugun_str,
@@ -499,7 +505,7 @@ def pdks_okutma_isle(
         finally:
             conn.close()
 
-        return True, f"✅ ÇIKIŞ kaydedildi ({saat_str}) • Süre: {toplam_dk} dk • {konum_bilgisi}"
+        return True, f"✅ ÇIKIŞ kaydedildi ({saat_str}) • Süre: {toplam_dk} dk • {konum_bilgisi}{sb_uyari}"
 
     yeni_kayit = {
         "kurum_kodu": kurum_kodu,
@@ -521,7 +527,7 @@ def pdks_okutma_isle(
         try:
             sb.table("pdks_hareketleri").insert(yeni_kayit).execute()
         except Exception as exc:
-            return False, f"Giriş kaydı yazılamadı: {exc}"
+            sb_uyari = f" (Supabase uyarısı: {exc})"
 
     conn = _sqlite_baglanti()
     try:
@@ -553,7 +559,7 @@ def pdks_okutma_isle(
     finally:
         conn.close()
 
-    return True, f"✅ GİRİŞ kaydedildi ({saat_str}) • {konum_bilgisi}"
+    return True, f"✅ GİRİŞ kaydedildi ({saat_str}) • {konum_bilgisi}{sb_uyari}"
 
 def pdks_gunluk_kayitlari_getir(
     kurum_kodu: str = "default",
@@ -922,8 +928,9 @@ def pdks_cihaz_dogrula_veya_kilitle(
         return False, "Kullanıcı veya cihaz kimliği doğrulanamadı.", "gecersiz"
 
     harita = _pdks_cihaz_haritasi_yukle(kid)
-    simdi = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    simdi = _istanbul_simdi().strftime("%Y-%m-%d %H:%M:%S")
     mevcut = harita.get(k_ad)
+    
 
     if not mevcut or not mevcut.get("kayitli_cihaz_imzasi"):
         harita[k_ad] = {
@@ -976,8 +983,8 @@ def pdks_cihaz_degisikligi_onayla(kurum_kodu: str, kullanici_adi: str) -> Tuple[
     if not kayit or not kayit.get("bekleyen_cihaz_imzasi"):
         return False, "Onay bekleyen yeni cihaz talebi bulunamadı."
 
-    simdi = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    kayit["kayitli_cihaz_imzasi"] = kayit["bekleyen_cihaz_imzasi"]
+    simdi = _istanbul_simdi().strftime("%Y-%m-%d %H:%M:%S")
+    kayit["kayitli_cihaz_imzasi"] = kayit["bekleyen_cihaz_imzasi"]    
     kayit["kayitli_cihaz_bilgisi"] = kayit.get("bekleyen_cihaz_bilgisi", "")
     kayit["kayit_zamani"] = simdi
     kayit["bekleyen_cihaz_imzasi"] = ""
@@ -1089,29 +1096,28 @@ def pdks_kayitlari_filtreli_getir(
 
     conn = _sqlite_baglanti()
     try:
-        for tablo in ("pdks_kayitlari", "pdks_hareketleri"):
-            try:
-                if bas and bit:
-                    satirlar = conn.execute(
-                        f"SELECT * FROM {tablo} WHERE kurum_kodu = ? AND tarih >= ? AND tarih <= ?",
-                        (kid, bas, bit),
-                    ).fetchall()
-                elif bas:
-                    satirlar = conn.execute(
-                        f"SELECT * FROM {tablo} WHERE kurum_kodu = ? AND tarih = ?",
-                        (kid, bas),
-                    ).fetchall()
-                else:
-                    satirlar = conn.execute(
-                        f"SELECT * FROM {tablo} WHERE kurum_kodu = ?",
-                        (kid,),
-                    ).fetchall()
-                for idx, s in enumerate(satirlar):
-                    _ekle(dict(s), tablo, idx)
-            except Exception:
-                continue
+        try:
+            if bas and bit:
+                satirlar = conn.execute(
+                    "SELECT * FROM pdks_hareketleri WHERE kurum_kodu = ? AND tarih >= ? AND tarih <= ?",
+                    (kid, bas, bit),
+                ).fetchall()
+            elif bas:
+                satirlar = conn.execute(
+                    "SELECT * FROM pdks_hareketleri WHERE kurum_kodu = ? AND tarih = ?",
+                    (kid, bas),
+                ).fetchall()
+            else:
+                satirlar = conn.execute(
+                    "SELECT * FROM pdks_hareketleri WHERE kurum_kodu = ?",
+                    (kid,),
+                ).fetchall()
+            for idx, s in enumerate(satirlar):
+                _ekle(dict(s), "pdks_hareketleri", idx)
+        except Exception:
+            pass
     finally:
-        conn.close()
+        conn.close()        
 
     sb = _supabase_istemcisi()
     if sb is not None:
