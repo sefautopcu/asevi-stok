@@ -1006,66 +1006,135 @@ def pdks_kayitlari_filtreli_getir(
 ) -> List[Dict[str, Any]]:
     """
     Seçilen tarih aralığına veya tüm zamanlara ait PDKS kayıtlarını
-    hem yerel SQLite hem de Supabase üzerinden birleştirerek getirir.
+    hem yerel SQLite hem de Supabase üzerinden (pdks_kayitlari ve pdks_hareketleri)
+    birleştirerek getirir.
     """
     kid = str(kurum_kodu or "aziziye-asevi").strip().lower() or "aziziye-asevi"
     bas = str(baslangic_tarihi or "").strip()[:10]
     bit = str(bitis_tarihi or "").strip()[:10]
 
+    def _tarih_uygun_mu(t_str: str) -> bool:
+        t = str(t_str or "").strip()[:10]
+        if not t:
+            return False
+        if bas and bit:
+            return bas <= t <= bit
+        if bas and not bit:
+            return t == bas
+        if not bas and bit:
+            return t <= bit
+        return True
+
+    def _satir_normalize(raw: Dict[str, Any], kaynak_turu: str) -> Dict[str, Any]:
+        d = dict(raw)
+        tarih_degeri = str(
+            d.get("tarih")
+            or str(d.get("islem_zamani") or d.get("zaman") or d.get("created_at") or "")[:10]
+        ).strip()[:10]
+
+        saat_ham = str(
+            d.get("giris_saati")
+            or d.get("saat")
+            or d.get("islem_saati")
+            or ""
+        ).strip()
+        if not saat_ham and ("T" in str(d.get("islem_zamani") or "") or " " in str(d.get("islem_zamani") or "")):
+            ayirici = "T" if "T" in str(d.get("islem_zamani")) else " "
+            saat_ham = str(d.get("islem_zamani")).split(ayirici, 1)[1][:8]
+
+        islem_tipi = str(
+            d.get("islem_tipi")
+            or d.get("yon")
+            or d.get("hareket_tipi")
+            or ("Giriş" if saat_ham else "")
+        ).strip()
+
+        personel_id = str(d.get("personel_id") or d.get("sicil_no") or d.get("personel_kodu") or "").strip()
+        personel_ad = str(
+            d.get("personel_ad")
+            or d.get("personel_adi")
+            or d.get("ad_soyad")
+            or personel_id
+        ).strip()
+        nokta = str(d.get("okutma_noktasi") or d.get("nokta") or d.get("konum_adi") or "Ana Giriş").strip()
+        durum = str(d.get("durum") or d.get("onay_durumu") or "Onaylandı").strip()
+
+        d["tarih"] = tarih_degeri
+        d["giris_saati"] = saat_ham
+        d["saat"] = d.get("saat") or saat_ham
+        d["islem_tipi"] = islem_tipi
+        d["personel_id"] = personel_id
+        d["personel_ad"] = personel_ad
+        d["personel_adi"] = d.get("personel_adi") or personel_ad
+        d["okutma_noktasi"] = nokta
+        d["durum"] = durum
+        d["kaynak_tablo"] = kaynak_turu
+        return d
+
     kayit_haritasi: Dict[str, Dict[str, Any]] = {}
+
+    def _ekle(item: Dict[str, Any], kaynak_turu: str, idx: int) -> None:
+        norm = _satir_normalize(item, kaynak_turu)
+        if not _tarih_uygun_mu(norm.get("tarih", "")):
+            return
+        kayit_id = str(norm.get("id") or norm.get("hareket_id") or "").strip()
+        if kayit_id:
+            anahtar = f"{kaynak_turu}:{kayit_id}"
+        else:
+            anahtar = (
+                f"{kaynak_turu}:{norm.get('tarih', '')}:{norm.get('personel_id', '')}:"
+                f"{norm.get('islem_tipi', '')}:{norm.get('giris_saati', '')}:{idx}"
+            )
+        kayit_haritasi[anahtar] = norm
 
     conn = _sqlite_baglanti()
     try:
-        if bas and bit:
-            satirlar = conn.execute(
-                "SELECT * FROM pdks_kayitlari WHERE kurum_kodu = ? AND tarih >= ? AND tarih <= ? ORDER BY tarih DESC, giris_saati DESC",
-                (kid, bas, bit),
-            ).fetchall()
-        elif bas:
-            satirlar = conn.execute(
-                "SELECT * FROM pdks_kayitlari WHERE kurum_kodu = ? AND tarih = ? ORDER BY giris_saati DESC",
-                (kid, bas),
-            ).fetchall()
-        else:
-            satirlar = conn.execute(
-                "SELECT * FROM pdks_kayitlari WHERE kurum_kodu = ? ORDER BY tarih DESC, giris_saati DESC",
-                (kid,),
-            ).fetchall()
-        for s in satirlar:
-            d = dict(s)
-            anahtar = f"{d.get('tarih', '')}|{d.get('personel_id', '')}"
-            kayit_haritasi[anahtar] = d
-    except Exception:
-        pass
+        for tablo in ("pdks_kayitlari", "pdks_hareketleri"):
+            try:
+                if bas and bit:
+                    satirlar = conn.execute(
+                        f"SELECT * FROM {tablo} WHERE kurum_kodu = ? AND tarih >= ? AND tarih <= ?",
+                        (kid, bas, bit),
+                    ).fetchall()
+                elif bas:
+                    satirlar = conn.execute(
+                        f"SELECT * FROM {tablo} WHERE kurum_kodu = ? AND tarih = ?",
+                        (kid, bas),
+                    ).fetchall()
+                else:
+                    satirlar = conn.execute(
+                        f"SELECT * FROM {tablo} WHERE kurum_kodu = ?",
+                        (kid,),
+                    ).fetchall()
+                for idx, s in enumerate(satirlar):
+                    _ekle(dict(s), tablo, idx)
+            except Exception:
+                continue
     finally:
         conn.close()
 
     sb = _supabase_istemcisi()
     if sb is not None:
-        hedef_id = _izole_kv_anahtari(kid, "pdks_kayitlari")
-        try:
-            res = (
-                sb.table("asevi_veritabani")
-                .select("veri")
-                .eq("id", hedef_id)
-                .limit(1)
-                .execute()
-            )
-            if res.data and isinstance(res.data[0].get("veri"), list):
-                for item in res.data[0]["veri"]:
-                    if not isinstance(item, dict):
-                        continue
-                    t_str = str(item.get("tarih", ""))[:10]
-                    if bas and bit and not (bas <= t_str <= bit):
-                        continue
-                    elif bas and not bit and t_str != bas:
-                        continue
-                    anahtar = f"{t_str}|{item.get('personel_id', '')}"
-                    kayit_haritasi[anahtar] = item
-        except Exception:
-            pass
+        for anahtar_eki in ("pdks_kayitlari", "pdks_hareketleri"):
+            hedef_id = _izole_kv_anahtari(kid, anahtar_eki)
+            try:
+                res = (
+                    sb.table("asevi_veritabani")
+                    .select("veri")
+                    .eq("id", hedef_id)
+                    .limit(1)
+                    .execute()
+                )
+                if res.data and isinstance(res.data[0].get("veri"), list):
+                    for idx, item in enumerate(res.data[0]["veri"]):
+                        if isinstance(item, dict):
+                            _ekle(item, f"sb_{anahtar_eki}", idx)
+            except Exception:
+                continue
 
     sonuc = list(kayit_haritasi.values())
-    sonuc.sort(key=lambda x: (str(x.get("tarih", "")), str(x.get("giris_saati", ""))), reverse=True)
+    sonuc.sort(
+        key=lambda x: (str(x.get("tarih", "")), str(x.get("giris_saati", ""))),
+        reverse=True,
+    )
     return sonuc
-
