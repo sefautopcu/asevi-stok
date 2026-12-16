@@ -79,23 +79,75 @@ def _cihaz_imzasi_uret(kullanici_adi: str = "") -> str:
     return hashlib.sha256(ham).hexdigest()[:20]
 
 
-def _qr_gorselden_metin_coz(resim_bytes: bytes) -> str:
-    """Kameradan çekilen QR görselinin içindeki URL veya jetonu çözer."""
+def _qr_gorselden_metin_coz(goruntu_baytlari: bytes) -> str:
+    """Kamera görüntüsünden farklı kırpma ve kontrast varyasyonlarıyla QR metni çözer."""
+    if not goruntu_baytlari:
+        return ""
+
+    aday_gorseller = []
+
+    try:
+        import io
+        from PIL import Image, ImageEnhance, ImageOps
+
+        pil_img = Image.open(io.BytesIO(goruntu_baytlari))
+        pil_img = ImageOps.exif_transpose(pil_img).convert("RGB")
+
+        w, h = pil_img.size
+        # Merkez bölge kırpmaları (ekran kenarlarındaki gürültüyü azaltır)
+        kirpmalar = [
+            pil_img,
+            pil_img.crop((int(w * 0.15), int(h * 0.15), int(w * 0.85), int(h * 0.85))),
+            pil_img.crop((int(w * 0.25), int(h * 0.25), int(w * 0.75), int(h * 0.75))),
+        ]
+
+        for base in kirpmalar:
+            # Çok küçük görselleri büyütmek yoğun QR modüllerinde okunabilirliği artırır
+            if max(base.size) < 900:
+                olcek = 900 / max(base.size)
+                base = base.resize(
+                    (max(1, int(base.width * olcek)), max(1, int(base.height * olcek))),
+                    Image.Resampling.LANCZOS,
+                )
+            gri = ImageOps.grayscale(base)
+            kontrastli = ImageEnhance.Contrast(gri).enhance(1.8)
+            keskin = ImageEnhance.Sharpness(kontrastli).enhance(2.0)
+            esik = gri.point(lambda x: 255 if x > 145 else 0)
+            aday_gorseller.extend([base, gri, kontrastli, keskin, esik])
+    except Exception:
+        pass
+
+    # 1) OpenCV QRCodeDetector denemesi
     try:
         import cv2
         import numpy as np
 
-        dizi = np.frombuffer(resim_bytes, dtype=np.uint8)
-        img = cv2.imdecode(dizi, cv2.IMREAD_COLOR)
-        if img is not None:
-            detektor = cv2.QRCodeDetector()
-            veri, _, _ = detektor.detectAndDecode(img)
-            if veri:
-                return str(veri).strip()
+        if aday_gorseller:
+            dedektor = cv2.QRCodeDetector()
+            for gorsel in aday_gorseller:
+                dizi = np.array(gorsel)
+                if dizi.ndim == 3:
+                    dizi = cv2.cvtColor(dizi, cv2.COLOR_RGB2BGR)
+                metin, _, _ = dedektor.detectAndDecode(dizi)
+                if metin and metin.strip():
+                    return metin.strip()
     except Exception:
         pass
-    return ""
 
+    # 2) Varsa pyzbar ile ek deneme
+    try:
+        from pyzbar.pyzbar import decode as pyzbar_decode
+
+        for gorsel in aday_gorseller:
+            sonuclar = pyzbar_decode(gorsel)
+            for s in sonuclar:
+                veri = s.data.decode("utf-8", errors="ignore").strip()
+                if veri:
+                    return veri
+    except Exception:
+        pass
+
+    return ""
 
 def _qr_metninden_token_ayikla(ham_veri: str) -> tuple[str, str]:
     """QR koddan okunan tam URL veya ham jetondan (token, nokta) bilgisini çıkarır."""
