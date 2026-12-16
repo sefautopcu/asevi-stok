@@ -472,17 +472,25 @@ def pdks_okutma_isle(
     if acik_kayit:
         toplam_dk = _dakika_farki(str(acik_kayit.get("giris_saati", saat_str)), saat_str)
         yeni_konum = f"{acik_kayit.get('konum_bilgisi', '')} -> Çıkış: {konum_bilgisi}"
-        if sb is not None and acik_kayit.get("id"):
+        if sb is not None:
             try:
-                sb.table("pdks_hareketleri").update(
-                    {
-                        "cikis_saati": saat_str,
-                        "toplam_dakika": toplam_dk,
-                        "konum_bilgisi": yeni_konum,
-                    }
-                ).eq("id", acik_kayit["id"]).execute()
+                sorgu = (
+                    sb.table("pdks_hareketleri")
+                    .update(
+                        {
+                            "cikis_saati": saat_str,
+                            "toplam_dakika": toplam_dk,
+                            "konum_bilgisi": yeni_konum,
+                        }
+                    )
+                    .eq("kurum_kodu", kurum_kodu)
+                    .eq("personel_id", str(personel_id))
+                    .eq("tarih", bugun_str)
+                    .is_("cikis_saati", "null")
+                )
+                sorgu.execute()
             except Exception as exc:
-                sb_uyari = f" (Supabase uyarısı: {exc})"
+                sb_uyari = f" (Supabase uyarısı: {exc})"                
 
         conn = _sqlite_baglanti()
         try:
