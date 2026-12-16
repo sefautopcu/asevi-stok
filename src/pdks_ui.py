@@ -102,15 +102,19 @@ def _qr_metninden_token_ayikla(ham_veri: str) -> tuple[str, str]:
     metin = str(ham_veri or "").strip()
     if not metin:
         return "", ""
-    if "pdks_token=" in metin:
-        try:
-            parsed = urlparse(metin)
-            qs = parse_qs(parsed.query)
-            tok = (qs.get("pdks_token") or [""])[0].strip()
+    try:
+        parsed = urlparse(metin)
+        qs = parse_qs(parsed.query)
+        tok = (qs.get("pdks_token") or qs.get("token") or [""])[0].strip()
+        if tok:
             nokta = (qs.get("pdks_nokta") or ["Ana Giriş"])[0].strip() or "Ana Giriş"
             return tok, nokta
-        except Exception:
-            pass
+    except Exception:
+        pass
+    if "pdks_token=" in metin:
+        parca = metin.split("pdks_token=", 1)[1].split("&", 1)[0].strip()
+        if parca:
+            return parca, "Ana Giriş"
     return metin, "Ana Giriş"
 
 def _pdks_kayitlari_pdf_bytes_uret(
@@ -301,6 +305,9 @@ def pdks_personel_qr_sayfasi_goster(
         or "Ana Giriş"
     ).strip() or "Ana Giriş"
 
+    if "pdks_personel_token_in" not in st.session_state and gelen_token:
+        st.session_state["pdks_personel_token_in"] = gelen_token
+
     # Uygulama içi kamera ile QR okutma seçeneği
     with st.expander("📷 Uygulama Kamerası ile Kiosk QR Okut", expanded=not bool(gelen_token)):
         st.caption(
@@ -317,16 +324,19 @@ def pdks_personel_qr_sayfasi_goster(
                     gelen_nokta = nokta_okunan
                     st.session_state["bekleyen_pdks_token"] = tok
                     st.session_state["bekleyen_pdks_nokta"] = nokta_okunan
+                    if st.session_state.get("pdks_personel_token_in") != tok:
+                        st.session_state["pdks_personel_token_in"] = tok
+                        st.rerun()
                     st.success("✅ QR kod kameradan başarıyla okundu!")
             else:
                 st.warning("QR kod net okunamadı. Lütfen Kiosk ekranındaki QR kodu daha yakından ve net çekin veya telefonunuzun kendi kamerasıyla okutun.")
 
     manuel_token = st.text_input(
         "QR Doğrulama Jetonu",
-        value=gelen_token,
+        value=st.session_state.get("pdks_personel_token_in", gelen_token),
         help="Kiosk ekranındaki QR kodu okuttuğunuzda otomatik dolar.",
         key="pdks_personel_token_in",
-    )
+    ).strip()    
 
     enlem_val: Optional[float] = None
     boylam_val: Optional[float] = None
