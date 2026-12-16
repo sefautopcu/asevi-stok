@@ -596,6 +596,10 @@ def pdks_yonetim_paneli_goster(
 ) -> None:
     """Personel & Çalışma Süresi Takibi sayfasının en altında yer alan tam kapsamlı PDKS yönetim paneli."""
     st.markdown("## 🪪 QR Kodlu PDKS (Giriş / Çıkış & Cihaz Yönetimi)")
+    if _supabase_istemcisi() is not None:
+        st.caption("☁️ Veritabanı Modu: Supabase Bağlantısı Aktif (`pdks_hareketleri`)")
+    else:
+        st.caption("💾 Veritabanı Modu: Yerel SQLite (Supabase istemcisi bulunamadı)")
 
     cihaz_kayitlari = pdks_cihaz_listesi_getir(kurum_kodu)
     bekleyen_sayisi = sum(1 for c in cihaz_kayitlari if c.get("durum") == "cihaz_degisiklik_bekliyor")
