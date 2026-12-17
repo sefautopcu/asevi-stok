@@ -30,6 +30,8 @@ from src.pdks_yonetimi import (
     pdks_kiosk_pin_ile_okutma_isle,
     pdks_pin_onay_kuyrugu_getir,
     pdks_pin_kaydi_onayla_veya_reddet,
+    pdks_pin_haritasi_getir,
+    pdks_pin_kaydet,
 
 )
 
@@ -953,3 +955,60 @@ def pdks_yonetim_paneli_goster(
                 st.success(msg)
             else:
                 st.error(msg)
+
+        st.divider()
+        with st.expander("🔑 Personel 4 Haneli PIN Kodları (Görüntüle / Ata / Düzenle)", expanded=True):
+            aktif_personeller = pdks_aktif_personelleri_getir(
+                kurum_kodu=kurum_kodu,
+                session_personeller=personel_listesi,
+            )
+            pin_haritasi = pdks_pin_haritasi_getir(kurum_kodu=kurum_kodu)
+
+            if not aktif_personeller:
+                st.info("PIN tanımlanacak aktif personel kaydı bulunamadı.")
+            else:
+                st.caption(
+                    "Personelin 4 haneli PIN kodunu buradan görebilir veya değiştirebilirsiniz. "
+                    "Boş bırakılan personeller ilk PIN denemesinde otomatik 4 haneli kod alır; "
+                    "buradan özel 4 haneli PIN atayıp kaydettiğinizde o kod geçerli olur."
+                )
+                guncel_pinler: Dict[str, str] = {}
+                for idx, p in enumerate(aktif_personeller):
+                    pid = str(p["id"]).strip()
+                    pad = str(p["ad_soyad"]).strip()
+                    kayitli_pin = str(pin_haritasi.get(pid) or "").strip()
+
+                    col_p_ad, col_p_pin, col_p_durum = st.columns([2.2, 1.3, 1.5])
+                    with col_p_ad:
+                        st.markdown(f"**{pad}** (`{pid}`)")
+                        if p.get("gorev"):
+                            st.caption(p["gorev"])
+                    with col_p_pin:
+                        yeni_pin = st.text_input(
+                            "4 Haneli PIN",
+                            value=kayitli_pin,
+                            max_chars=4,
+                            placeholder="Örn: 1234",
+                            key=f"admin_pin_in_{kurum_kodu}_{pid}_{idx}",
+                        ).strip()
+                        guncel_pinler[pid] = yeni_pin
+                    with col_p_durum:
+                        if kayitli_pin:
+                            st.markdown(f"Kayıtlı PIN: **`{kayitli_pin}`**")
+                        else:
+                            st.caption("Henüz atanmadı (otomatik üretilir)")
+
+                if st.button("💾 Personel PIN Kodlarını Kaydet", type="primary", key=f"admin_pin_kaydet_btn_{kurum_kodu}"):
+                    kaydedilecek: Dict[str, str] = {}
+                    for pid, p_val in guncel_pinler.items():
+                        if p_val:
+                            kaydedilecek[pid] = p_val
+                        elif pin_haritasi.get(pid):
+                            kaydedilecek[pid] = str(pin_haritasi[pid]).strip()
+
+                    ok_p, msg_p = pdks_pin_kaydet(kurum_kodu=kurum_kodu, pin_haritasi=kaydedilecek)
+                    if ok_p:
+                        st.success(msg_p)
+                        st.rerun()
+                    else:
+                        st.error(msg_p)
