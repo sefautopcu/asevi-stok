@@ -26,6 +26,11 @@ from src.pdks_yonetimi import (
     qr_token_uret,
     temel_url_getir,
     yerel_ip_bul,
+    pdks_aktif_personelleri_getir,
+    pdks_kiosk_pin_ile_okutma_isle,
+    pdks_pin_onay_kuyrugu_getir,
+    pdks_pin_kaydi_onayla_veya_reddet,
+
 )
 
 
@@ -547,6 +552,39 @@ def _kiosk_qr_paneli_render(kurum_kodu: str, nokta: str, yenileme_sn: int) -> No
         )
         with st.expander("🔗 Test / Doğrudan Okutma Bağlantısı"):
             st.code(tam_url, language="text")
+    st.divider()
+    with st.expander("🔑 Telefonum Yok / Şarjım Bitti — 4 Haneli PIN ile Giriş/Çıkış", expanded=True):
+        personeller = pdks_aktif_personelleri_getir(kurum_kodu=kurum_kodu)
+        if not personeller:
+            st.info("PIN ile işlem yapabilmek için aktif personel kaydı bulunamadı.")
+        else:
+            secenek_etiketleri = [f"{p['ad_soyad']} ({p['id']})" for p in personeller]
+            secili_idx = st.selectbox(
+                "Personel Seçin",
+                options=list(range(len(personeller))),
+                format_func=lambda i: secenek_etiketleri[i],
+                key=f"kiosk_pin_personel_{kurum_kodu}_{nokta}",
+            )
+            girilen_pin = st.text_input(
+                "4 Haneli Kişisel PIN Kodunuz",
+                type="password",
+                max_chars=4,
+                key=f"kiosk_pin_girdi_{kurum_kodu}_{nokta}",
+            )
+            st.caption("⚠️ PIN ile yapılan kayıtlar yönetici onayına düşer ve onaylandıktan sonra kesinleşir.")
+            if st.button("🔐 PIN ile Giriş / Çıkış Yap (Yönetici Onayına Gönder)", type="primary", key=f"kiosk_pin_btn_{kurum_kodu}_{nokta}"):
+                sec_p = personeller[secili_idx]
+                ok_pin, msg_pin = pdks_kiosk_pin_ile_okutma_isle(
+                    kurum_kodu=kurum_kodu,
+                    personel_id=sec_p["id"],
+                    personel_adi=sec_p["ad_soyad"],
+                    girilen_pin=girilen_pin,
+                    nokta=nokta,
+                )
+                if ok_pin:
+                    st.success(msg_pin)
+                else:
+                    st.error(msg_pin)
 
 
 def pdks_bagimsiz_kiosk_ekrani_goster(varsayilan_kurum: str = "aziziye-asevi") -> None:
@@ -562,11 +600,15 @@ def pdks_bagimsiz_kiosk_ekrani_goster(varsayilan_kurum: str = "aziziye-asevi") -
         secilen_kurum = st.text_input("Kurum Kodu", value=kurum_kodu, key="bagimsiz_kiosk_kurum").strip().lower() or varsayilan_kurum
 
     ayarlar = pdks_ayarlarini_getir(secilen_kurum)
-    nokta_listesi = _kiosk_okutma_noktalari_yonetimi_goster(
-        kurum_kodu=secilen_kurum,
-        ayarlar=ayarlar,
-        key_prefix="bagimsiz_kiosk",
-    )
+    raw_noktalar = ayarlar.get("okutma_noktalari") or ["Ana Giriş"]
+    nokta_listesi: List[str] = []
+    for n in raw_noktalar:
+        ad = str(n or "").strip()
+        if ad and ad not in nokta_listesi:
+            nokta_listesi.append(ad)
+    if not nokta_listesi:
+        nokta_listesi = ["Ana Giriş"]
+
     with c2:
         nokta = st.selectbox(
             "Okutma Noktası",
@@ -575,7 +617,6 @@ def pdks_bagimsiz_kiosk_ekrani_goster(varsayilan_kurum: str = "aziziye-asevi") -
         )
 
     yenileme_sn = max(5, min(30, int(ayarlar.get("qr_yenileme_saniye", 10))))
-    
 
     if hasattr(st, "fragment"):
         @st.fragment(run_every=f"{yenileme_sn}s")
@@ -624,11 +665,16 @@ def pdks_yonetim_paneli_goster(
     yenileme_sn = max(5, min(30, int(ayarlar.get("qr_yenileme_saniye", 10))))
 
     with sekme_kiosk:
-        nokta_listesi = _kiosk_okutma_noktalari_yonetimi_goster(
-            kurum_kodu=kurum_kodu,
-            ayarlar=ayarlar,
-            key_prefix="yonetim_kiosk",
-        )
+        if yonetici_yetkisi:
+            nokta_listesi = _kiosk_okutma_noktalari_yonetimi_goster(
+                kurum_kodu=kurum_kodu,
+                ayarlar=ayarlar,
+                key_prefix="yonetim_kiosk",
+            )
+        else:
+            raw_noktalar = ayarlar.get("okutma_noktalari") or ["Ana Giriş"]
+            nokta_listesi = [str(n).strip() for n in raw_noktalar if str(n or "").strip()] or ["Ana Giriş"]
+        
         nokta = st.selectbox("Okutma Noktası", options=nokta_listesi, key="pdks_kiosk_nokta_sec")
         kiosk_url = f"{temel_url_getir(ayarlar.get('calisma_modu', 'online_gps'))}/?pdks_kiosk=1&kurum={quote(kurum_kodu)}"        
         st.caption(f"💡 TV/Tablet üzerinde giriş yapmadan tam ekran Kiosk açmak için tarayıcıda şu adresi sabitleyin: `{kiosk_url}`")
@@ -642,6 +688,46 @@ def pdks_yonetim_paneli_goster(
             _kiosk_qr_paneli_render(kurum_kodu=kurum_kodu, nokta=nokta, yenileme_sn=yenileme_sn)
 
     with sekme_kayitlar:
+        if yonetici_yetkisi:
+            bekleyen_pinler = [
+                k for k in pdks_pin_onay_kuyrugu_getir(kurum_kodu)
+                if str(k.get("onay_durumu", "")).startswith("Onay Bekliyor")
+            ]
+            if bekleyen_pinler:
+                with st.expander(f"⏳ PIN ile Yapılan Onay Bekleyen Hareketler ({len(bekleyen_pinler)})", expanded=True):
+                    for idx, pk in enumerate(bekleyen_pinler):
+                        c_bilgi, c_onay, c_red = st.columns([3, 1, 1])
+                        with c_bilgi:
+                            st.markdown(
+                                f"**{pk.get('personel_adi')}** (`{pk.get('personel_id')}`) — "
+                                f"`{pk.get('tarih')} {pk.get('saat')}` • **{pk.get('islem_tipi')}** • `{pk.get('okutma_noktasi')}`"
+                            )
+                        with c_onay:
+                            if st.button("✅ Onayla", key=f"pin_onayla_{pk.get('talep_id')}_{idx}", type="primary", use_container_width=True):
+                                ok_a, msg_a = pdks_pin_kaydi_onayla_veya_reddet(
+                                    kurum_kodu=kurum_kodu,
+                                    talep_id=str(pk.get("talep_id")),
+                                    onaylandi=True,
+                                    onaylayan_kullanici=aktif_kullanici_id or "admin",
+                                )
+                                if ok_a:
+                                    st.success(msg_a)
+                                    st.rerun()
+                                else:
+                                    st.error(msg_a)
+                        with c_red:
+                            if st.button("❌ Reddet", key=f"pin_reddet_{pk.get('talep_id')}_{idx}", use_container_width=True):
+                                ok_r, msg_r = pdks_pin_kaydi_onayla_veya_reddet(
+                                    kurum_kodu=kurum_kodu,
+                                    talep_id=str(pk.get("talep_id")),
+                                    onaylandi=False,
+                                    onaylayan_kullanici=aktif_kullanici_id or "admin",
+                                )
+                                if ok_r:
+                                    st.warning(msg_r)
+                                    st.rerun()
+                                else:
+                                    st.error(msg_r)
         filtre_tipi = st.radio(
             "Filtre Seçeneği",
             options=["Tek Tarih", "Tarih Aralığı", "Tüm Zamanlar"],

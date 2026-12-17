@@ -806,7 +806,7 @@ def pdks_kiosk_pin_ile_okutma_isle(
     girilen_pin: str,
     nokta: str = "Ana Giriş (Kiosk)",
 ) -> Tuple[bool, str]:
-    """İnternetsiz veya telefonsuz ortamlarda doğrudan Kiosk ekranından 4 haneli PIN ile giriş/çıkış işler."""
+    """Telefonu/şarjı olmayan personel için 4 haneli PIN ile 'Onay Bekliyor (PIN)' olarak giriş/çıkış işler."""
     pin_ok, pin_mesaj = pdks_personel_pin_dogrula(
         kurum_kodu=kurum_kodu,
         personel_id=personel_id,
@@ -815,16 +815,149 @@ def pdks_kiosk_pin_ile_okutma_isle(
     if not pin_ok:
         return False, pin_mesaj
 
-    gecici_kiosk_token = qr_token_uret(kurum_kodu=kurum_kodu, nokta=nokta, yenileme_saniye=10)
-    return pdks_okutma_isle(
-        kurum_kodu=kurum_kodu,
-        personel_id=personel_id,
-        personel_adi=personel_adi,
-        token=gecici_kiosk_token,
-        nokta=nokta,
-        istemci_ip=yerel_ip_bul(),
-        cihaz_imzasi="kiosk-terminali",
+    ayarlar = pdks_ayarlarini_getir(kurum_kodu)
+    simdi = _istanbul_simdi()
+    bugun_str = simdi.strftime("%Y-%m-%d")
+    saat_str = simdi.strftime("%H:%M:%S")
+    mod = ayarlar.get("calisma_modu", "online_gps")
+    kid = str(kurum_kodu or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+
+    mevcut_kayitlar = pdks_gunluk_kayitlari_getir(kurum_kodu=kurum_kodu, tarih=bugun_str)
+    acik_kayit = next(
+        (
+            k
+            for k in mevcut_kayitlar
+            if str(k.get("personel_id")) == str(personel_id) and not k.get("cikis_saati")
+        ),
+        None,
     )
+
+    sb = _supabase_istemcisi()
+    sb_uyari = ""
+    onay_bekliyor_etiketi = "Onay Bekliyor (PIN)"
+
+    if acik_kayit:
+        toplam_dk = _dakika_farki(str(acik_kayit.get("giris_saati", saat_str)), saat_str)
+        yeni_konum = f"{acik_kayit.get('konum_bilgisi', '')} -> Çıkış: PIN (Kiosk) [{onay_bekliyor_etiketi}]"
+        if sb is not None:
+            try:
+                guncelle_veri = {
+                    "cikis_saati": saat_str,
+                    "toplam_dakika": toplam_dk,
+                    "konum_bilgisi": yeni_konum,
+                }
+                if acik_kayit.get("id"):
+                    sb.table("pdks_hareketleri").update(guncelle_veri).eq("id", acik_kayit["id"]).execute()
+                else:
+                    (
+                        sb.table("pdks_hareketleri")
+                        .update(guncelle_veri)
+                        .eq("kurum_kodu", kurum_kodu)
+                        .eq("personel_id", str(personel_id))
+                        .eq("tarih", bugun_str)
+                        .is_("cikis_saati", "null")
+                        .execute()
+                    )
+            except Exception as exc:
+                sb_uyari = f" (Supabase uyarısı: {exc})"
+
+        conn = _sqlite_baglanti()
+        try:
+            conn.execute(
+                """
+                UPDATE pdks_hareketleri
+                SET cikis_saati = ?, toplam_dakika = ?, konum_bilgisi = ?
+                WHERE kurum_kodu = ? AND personel_id = ? AND tarih = ? AND cikis_saati IS NULL
+                """,
+                (saat_str, toplam_dk, yeni_konum, kurum_kodu, str(personel_id), bugun_str),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        _pdks_pin_onay_kaydi_ekle(
+            kurum_kodu=kid,
+            kayit={
+                "kurum_kodu": kid,
+                "personel_id": str(personel_id),
+                "personel_adi": str(personel_adi),
+                "tarih": bugun_str,
+                "saat": saat_str,
+                "islem_tipi": "Çıkış",
+                "okutma_noktasi": nokta,
+                "onay_durumu": onay_bekliyor_etiketi,
+                "olusturma_zamani": simdi.isoformat(),
+            },
+        )
+        return True, f"⏳ ÇIKIŞ kaydedildi ({saat_str}) • Süre: {toplam_dk} dk • {onay_bekliyor_etiketi}{sb_uyari}"
+
+    yeni_kayit = {
+        "kurum_kodu": kurum_kodu,
+        "personel_id": str(personel_id),
+        "personel_adi": str(personel_adi),
+        "tarih": bugun_str,
+        "giris_saati": saat_str,
+        "cikis_saati": None,
+        "toplam_dakika": 0,
+        "calisma_modu": mod,
+        "dogrulama_tipi": "PIN (Kiosk)",
+        "konum_bilgisi": f"PIN (Kiosk) • {onay_bekliyor_etiketi}",
+        "okutma_noktasi": nokta,
+        "cihaz_imzasi": "kiosk-pin",
+        "olusturma_zamani": simdi.isoformat(),
+    }
+
+    if sb is not None:
+        try:
+            sb.table("pdks_hareketleri").insert(yeni_kayit).execute()
+        except Exception as exc:
+            sb_uyari = f" (Supabase uyarısı: {exc})"
+
+    conn = _sqlite_baglanti()
+    try:
+        conn.execute(
+            """
+            INSERT INTO pdks_hareketleri (
+                kurum_kodu, personel_id, personel_adi, tarih, giris_saati,
+                cikis_saati, toplam_dakika, calisma_modu, dogrulama_tipi,
+                konum_bilgisi, okutma_noktasi, cihaz_imzasi, olusturma_zamani
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                yeni_kayit["kurum_kodu"],
+                yeni_kayit["personel_id"],
+                yeni_kayit["personel_adi"],
+                yeni_kayit["tarih"],
+                yeni_kayit["giris_saati"],
+                yeni_kayit["cikis_saati"],
+                yeni_kayit["toplam_dakika"],
+                yeni_kayit["calisma_modu"],
+                yeni_kayit["dogrulama_tipi"],
+                yeni_kayit["konum_bilgisi"],
+                yeni_kayit["okutma_noktasi"],
+                yeni_kayit["cihaz_imzasi"],
+                yeni_kayit["olusturma_zamani"],
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    _pdks_pin_onay_kaydi_ekle(
+        kurum_kodu=kid,
+        kayit={
+            "kurum_kodu": kid,
+            "personel_id": str(personel_id),
+            "personel_adi": str(personel_adi),
+            "tarih": bugun_str,
+            "saat": saat_str,
+            "islem_tipi": "Giriş",
+            "okutma_noktasi": nokta,
+            "onay_durumu": onay_bekliyor_etiketi,
+            "olusturma_zamani": simdi.isoformat(),
+        },
+    )
+    return True, f"⏳ GİRİŞ kaydedildi ({saat_str}) • {onay_bekliyor_etiketi}{sb_uyari}"
 
 # =========================================================================
 # TEK CİHAZ KİLİDİ & ADMİN ONAYLI CİHAZ DEĞİŞİKLİĞİ (SQLITE + SUPABASE)
@@ -1192,3 +1325,125 @@ def pdks_kayitlari_filtreli_getir(
         reverse=True,
     )
     return sonuc
+
+def _pin_onay_anahtari(kurum_kodu: str) -> str:
+    return _izole_kv_anahtari(kurum_kodu, "pdks_pin_onay_kuyrugu")
+
+
+def pdks_pin_onay_kuyrugu_getir(kurum_kodu: str) -> List[Dict[str, Any]]:
+    kid = str(kurum_kodu or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+    hedef_id = _pin_onay_anahtari(kid)
+    sb = _supabase_istemcisi()
+    if sb is not None:
+        try:
+            res = (
+                sb.table("asevi_veritabani")
+                .select("veri")
+                .eq("id", hedef_id)
+                .limit(1)
+                .execute()
+            )
+            if res.data and isinstance(res.data[0].get("veri"), list):
+                return [x for x in res.data[0]["veri"] if isinstance(x, dict)]
+        except Exception:
+            pass
+
+    try:
+        from src.yerel_db import yerel_ham_oku
+        durum, veri = yerel_ham_oku(hedef_id)
+        if durum == "ok" and isinstance(veri, list):
+            return [x for x in veri if isinstance(x, dict)]
+    except Exception:
+        pass
+    return []
+
+
+def _pdks_pin_onay_kuyrugu_kaydet(kurum_kodu: str, liste: List[Dict[str, Any]]) -> None:
+    kid = str(kurum_kodu or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+    hedef_id = _pin_onay_anahtari(kid)
+    try:
+        from src.yerel_db import yerel_ham_yaz
+        yerel_ham_yaz(hedef_id, liste)
+    except Exception:
+        pass
+
+    sb = _supabase_istemcisi()
+    if sb is not None:
+        try:
+            sb.table("asevi_veritabani").upsert(
+                {"id": hedef_id, "veri": liste}, on_conflict="id"
+            ).execute()
+        except Exception:
+            pass
+
+
+def _pdks_pin_onay_kaydi_ekle(kurum_kodu: str, kayit: Dict[str, Any]) -> None:
+    liste = pdks_pin_onay_kuyrugu_getir(kurum_kodu)
+    talep_id = hashlib.sha256(
+        f"{kayit.get('kurum_kodu')}|{kayit.get('personel_id')}|{kayit.get('tarih')}|{kayit.get('saat')}|{kayit.get('islem_tipi')}".encode()
+    ).hexdigest()[:14]
+    yeni = {"talep_id": talep_id, **kayit}
+    liste.insert(0, yeni)
+    _pdks_pin_onay_kuyrugu_kaydet(kurum_kodu, liste[:200])
+
+
+def pdks_pin_kaydi_onayla_veya_reddet(
+    kurum_kodu: str,
+    talep_id: str,
+    onaylandi: bool,
+    onaylayan_kullanici: str = "admin",
+) -> Tuple[bool, str]:
+    """Yöneticinin PIN ile yapılan giriş/çıkış hareketini onaylamasını veya reddetmesini sağlar."""
+    kid = str(kurum_kodu or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+    liste = pdks_pin_onay_kuyrugu_getir(kid)
+    hedef = next((x for x in liste if str(x.get("talep_id")) == str(talep_id)), None)
+    if not hedef:
+        return False, "Onay kaydı bulunamadı."
+
+    yeni_durum = "Onaylandı (PIN)" if onaylandi else "Reddedildi (PIN)"
+    simdi_str = _istanbul_simdi().strftime("%Y-%m-%d %H:%M:%S")
+    hedef["onay_durumu"] = yeni_durum
+    hedef["onaylayan"] = onaylayan_kullanici
+    hedef["onay_zamani"] = simdi_str
+    _pdks_pin_onay_kuyrugu_kaydet(kid, liste)
+
+    # Supabase ve SQLite pdks_hareketleri satırında da durumu görünür kıl
+    not_ek = f" • {yeni_durum} ({onaylayan_kullanici})"
+    sb = _supabase_istemcisi()
+    if sb is not None:
+        try:
+            res = (
+                sb.table("pdks_hareketleri")
+                .select("id,konum_bilgisi")
+                .eq("kurum_kodu", kid)
+                .eq("personel_id", str(hedef.get("personel_id")))
+                .eq("tarih", str(hedef.get("tarih")))
+                .limit(5)
+                .execute()
+            )
+            for row in res.data or []:
+                eski_konum = str(row.get("konum_bilgisi") or "")
+                temiz_konum = eski_konum.replace(" • Onay Bekliyor (PIN)", "")
+                sb.table("pdks_hareketleri").update(
+                    {"konum_bilgisi": f"{temiz_konum}{not_ek}"}
+                ).eq("id", row["id"]).execute()
+        except Exception:
+            pass
+
+    conn = _sqlite_baglanti()
+    try:
+        satirlar = conn.execute(
+            "SELECT id, konum_bilgisi FROM pdks_hareketleri WHERE kurum_kodu = ? AND personel_id = ? AND tarih = ?",
+            (kid, str(hedef.get("personel_id")), str(hedef.get("tarih"))),
+        ).fetchall()
+        for s in satirlar:
+            eski_konum = str(s["konum_bilgisi"] or "").replace(" • Onay Bekliyor (PIN)", "")
+            conn.execute(
+                "UPDATE pdks_hareketleri SET konum_bilgisi = ? WHERE id = ?",
+                (f"{eski_konum}{not_ek}", s["id"]),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return True, f"PIN hareketi '{yeni_durum}' olarak güncellendi."
