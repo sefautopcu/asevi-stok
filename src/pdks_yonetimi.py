@@ -1156,22 +1156,23 @@ def pdks_kayitlari_filtreli_getir(
 
     sb = _supabase_istemcisi()
     if sb is not None:
-        for anahtar_eki in ("pdks_kayitlari", "pdks_hareketleri"):
-            hedef_id = _izole_kv_anahtari(kid, anahtar_eki)
-            try:
-                res = (
-                    sb.table("asevi_veritabani")
-                    .select("veri")
-                    .eq("id", hedef_id)
-                    .limit(1)
-                    .execute()
-                )
-                if res.data and isinstance(res.data[0].get("veri"), list):
-                    for idx, item in enumerate(res.data[0]["veri"]):
-                        if isinstance(item, dict):
-                            _ekle(item, f"sb_{anahtar_eki}", idx)
-            except Exception:
-                continue
+        try:
+            sorgu = sb.table("pdks_hareketleri").select("*")
+            if kid:
+                sorgu = sorgu.eq("kurum_kodu", kid)
+            if bas and bit:
+                sorgu = sorgu.gte("tarih", bas).lte("tarih", bit)
+            elif bas:
+                sorgu = sorgu.eq("tarih", bas)
+            elif bit:
+                sorgu = sorgu.lte("tarih", bit)
+
+            res = sorgu.order("id", desc=True).execute()
+            for idx, item in enumerate(res.data or []):
+                if isinstance(item, dict):
+                    _ekle(item, "sb_pdks_hareketleri_tablo", idx)
+        except Exception:
+            pass            
 
     sonuc = list(kayit_haritasi.values())
     sonuc.sort(
