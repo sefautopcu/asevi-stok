@@ -1,0 +1,869 @@
+from __future__ import annotations
+
+import datetime
+import hashlib
+import io
+from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qs, quote, urlparse
+
+import pandas as pd
+import streamlit as st
+import streamlit.components.v1 as components
+
+from src.pdks_yonetimi import (
+    PDKS_MODLARI,
+    _supabase_istemcisi,
+    pdks_ayarlarini_getir,
+    pdks_ayarlarini_kaydet,
+    pdks_cihaz_degisikligi_onayla,
+    pdks_cihaz_dogrula_veya_kilitle,
+    pdks_kayitlari_filtreli_getir,
+    pdks_cihaz_kilidi_sifirla,
+    pdks_cihaz_listesi_getir,
+    pdks_gunluk_kayitlari_getir,
+    pdks_okutma_isle,
+    qr_gorsel_bytes_uret,
+    qr_token_uret,
+    temel_url_getir,
+    yerel_ip_bul,
+)
+
+
+def _istemci_ip_al() -> str:
+    """Streamlit oturumundan istemci IP adresini almaya çalışır; bulamazsa yerel ağ IP'sini döner."""
+    try:
+        headers = st.context.headers
+        forwarded = headers.get("X-Forwarded-For") or headers.get("x-forwarded-for")
+        if forwarded:
+            return str(forwarded).split(",")[0].strip()
+        real_ip = headers.get("X-Real-Ip") or headers.get("x-real-ip")
+        if real_ip:
+            return str(real_ip).strip()
+    except Exception:
+        pass
+    return yerel_ip_bul()
+
+
+def _cihaz_bilgisi_al() -> str:
+    """Tarayıcı User-Agent bilgisini okunabilir özet olarak döner."""
+    try:
+        ua = str(st.context.headers.get("User-Agent", "") or "").strip()
+    except Exception:
+        ua = ""
+    if not ua:
+        return "Bilinmeyen Tarayıcı / Cihaz"
+    if "iPhone" in ua:
+        platform = "iPhone (iOS)"
+    elif "iPad" in ua:
+        platform = "iPad (iPadOS)"
+    elif "Android" in ua:
+        platform = "Android Telefon"
+    elif "Windows" in ua:
+        platform = "Windows Bilgisayar"
+    elif "Mac" in ua:
+        platform = "Mac Bilgisayar"
+    else:
+        platform = "Mobil / Web Cihaz"
+    return f"{platform} | {ua[:90]}"
+
+
+def _cihaz_imzasi_uret(kullanici_adi: str = "") -> str:
+    """Tarayıcı ve cihaz özelliklerinden kararlı cihaz parmak izi üretir."""
+    try:
+        headers = st.context.headers
+        ua = str(headers.get("User-Agent", "bilinmeyen-cihaz"))
+        lang = str(headers.get("Accept-Language", ""))
+    except Exception:
+        ua = "bilinmeyen-cihaz"
+        lang = ""
+    ham = f"{ua}|{lang}".encode("utf-8")
+    return hashlib.sha256(ham).hexdigest()[:20]
+
+
+def _qr_gorselden_metin_coz(goruntu_baytlari: bytes) -> str:
+    """Kamera görüntüsünden farklı kırpma ve kontrast varyasyonlarıyla QR metni çözer."""
+    if not goruntu_baytlari:
+        return ""
+
+    aday_gorseller = []
+
+    try:
+        import io
+        from PIL import Image, ImageEnhance, ImageOps
+
+        pil_img = Image.open(io.BytesIO(goruntu_baytlari))
+        pil_img = ImageOps.exif_transpose(pil_img).convert("RGB")
+
+        w, h = pil_img.size
+        # Merkez bölge kırpmaları (ekran kenarlarındaki gürültüyü azaltır)
+        kirpmalar = [
+            pil_img,
+            pil_img.crop((int(w * 0.15), int(h * 0.15), int(w * 0.85), int(h * 0.85))),
+            pil_img.crop((int(w * 0.25), int(h * 0.25), int(w * 0.75), int(h * 0.75))),
+        ]
+
+        for base in kirpmalar:
+            # Çok küçük görselleri büyütmek yoğun QR modüllerinde okunabilirliği artırır
+            if max(base.size) < 900:
+                olcek = 900 / max(base.size)
+                base = base.resize(
+                    (max(1, int(base.width * olcek)), max(1, int(base.height * olcek))),
+                    Image.Resampling.LANCZOS,
+                )
+            gri = ImageOps.grayscale(base)
+            kontrastli = ImageEnhance.Contrast(gri).enhance(1.8)
+            keskin = ImageEnhance.Sharpness(kontrastli).enhance(2.0)
+            esik = gri.point(lambda x: 255 if x > 145 else 0)
+            aday_gorseller.extend([base, gri, kontrastli, keskin, esik])
+    except Exception:
+        pass
+
+    # 1) OpenCV QRCodeDetector denemesi
+    try:
+        import cv2
+        import numpy as np
+
+        if aday_gorseller:
+            dedektor = cv2.QRCodeDetector()
+            for gorsel in aday_gorseller:
+                dizi = np.array(gorsel)
+                if dizi.ndim == 3:
+                    dizi = cv2.cvtColor(dizi, cv2.COLOR_RGB2BGR)
+                metin, _, _ = dedektor.detectAndDecode(dizi)
+                if metin and metin.strip():
+                    return metin.strip()
+    except Exception:
+        pass
+
+    # 2) Varsa pyzbar ile ek deneme
+    try:
+        from pyzbar.pyzbar import decode as pyzbar_decode
+
+        for gorsel in aday_gorseller:
+            sonuclar = pyzbar_decode(gorsel)
+            for s in sonuclar:
+                veri = s.data.decode("utf-8", errors="ignore").strip()
+                if veri:
+                    return veri
+    except Exception:
+        pass
+
+    return ""
+
+def _qr_metninden_token_ayikla(ham_veri: str) -> tuple[str, str]:
+    """QR koddan okunan tam URL veya ham jetondan (token, nokta) bilgisini çıkarır."""
+    metin = str(ham_veri or "").strip()
+    if not metin:
+        return "", ""
+    try:
+        parsed = urlparse(metin)
+        qs = parse_qs(parsed.query)
+        tok = (qs.get("pdks_token") or qs.get("token") or [""])[0].strip()
+        if tok:
+            nokta = (qs.get("pdks_nokta") or ["Ana Giriş"])[0].strip() or "Ana Giriş"
+            return tok, nokta
+    except Exception:
+        pass
+    if "pdks_token=" in metin:
+        parca = metin.split("pdks_token=", 1)[1].split("&", 1)[0].strip()
+        if parca:
+            return parca, "Ana Giriş"
+    return metin, "Ana Giriş"
+
+def _pdks_kayitlari_pdf_bytes_uret(
+    kurum_kodu: str,
+    tarih_str: str,
+    satirlar: List[Dict[str, Any]],
+) -> Optional[bytes]:
+    """Günlük PDKS giriş-çıkış kayıtlarını Türkçe karakter destekli PDF (.pdf) olarak üretir."""
+    import os
+
+    try:
+        from fpdf import FPDF
+    except ImportError:
+        return None
+
+    pdf = FPDF(orientation="L", unit="mm", format="A4")
+    pdf.set_auto_page_break(auto=True, margin=12)
+    pdf.add_page()
+
+    font_adi = "Helvetica"
+    for aday_font in (
+        r"C:\Windows\Fonts\arial.ttf",
+        r"C:\Windows\Fonts\calibri.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ):
+        if os.path.isfile(aday_font):
+            pdf.add_font("TrFont", "", aday_font)
+            pdf.add_font("TrFont", "B", aday_font)
+            font_adi = "TrFont"
+            break
+
+    def _tr_guvenli(metin: Any) -> str:
+        s = str(metin if metin is not None else "-")
+        if font_adi == "TrFont":
+            return s
+        harita = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")
+        return s.translate(harita)
+
+    pdf.set_font(font_adi, "B", 14)
+    pdf.cell(0, 9, _tr_guvenli(f"QR Kodlu PDKS Günlük Giriş / Çıkış Raporu ({kurum_kodu})"), ln=True)
+    pdf.set_font(font_adi, "", 10)
+    pdf.cell(
+        0,
+        7,
+        _tr_guvenli(
+            f"Rapor Tarihi: {tarih_str}   |   Oluşturulma: {datetime.datetime.now().strftime('%d.%m.%Y %H:%M')}"
+        ),
+        ln=True,
+    )
+    pdf.ln(3)
+
+    basliklar = [
+        ("Tarih", 26),
+        ("Personel ID", 32),
+        ("Ad Soyad", 52),
+        ("Giriş", 22),
+        ("Çıkış", 22),
+        ("Süre (Dk)", 22),
+        ("Doğrulama", 42),
+        ("Nokta", 35),
+    ]
+
+    pdf.set_fill_color(16, 185, 129)
+    pdf.set_text_color(4, 17, 12)
+    pdf.set_font(font_adi, "B", 9)
+    for baslik, genislik in basliklar:
+        pdf.cell(genislik, 8, _tr_guvenli(baslik), border=1, align="C", fill=True)
+    pdf.ln()
+
+    pdf.set_text_color(20, 20, 20)
+    pdf.set_font(font_adi, "", 8.5)
+    if not satirlar:
+        toplam_genislik = sum(g for _, g in basliklar)
+        pdf.cell(
+            toplam_genislik,
+            9,
+            _tr_guvenli("Seçilen tarihte PDKS giriş/çıkış kaydı bulunmamaktadır."),
+            border=1,
+            align="C",
+        )
+        pdf.ln()
+    else:
+        for s in satirlar:
+            degerler = [
+                (s.get("tarih", tarih_str), 26),
+                (s.get("personel_id", "-"), 32),
+                (s.get("personel_adi", "-"), 52),
+                (s.get("giris_saati", "-"), 22),
+                (s.get("cikis_saati", "-"), 22),
+                (s.get("toplam_dakika", 0), 22),
+                (s.get("dogrulama_tipi", "-"), 42),
+                (s.get("okutma_noktasi", "-"), 35),
+            ]
+            for val, genislik in degerler:
+                pdf.cell(genislik, 7.5, _tr_guvenli(val)[:32], border=1, align="C")
+            pdf.ln()
+
+    cikti = pdf.output()
+    return bytes(cikti) if isinstance(cikti, (bytes, bytearray)) else str(cikti).encode("latin-1")
+
+def _gps_konum_bileseni_goster() -> None:
+    """Mobil tarayıcıdan HTML5 Geolocation API ile GPS koordinatını alıp URL'yi yeniler."""
+    components.html(
+        """
+        <div id="gps-durum" style="font-family:sans-serif;font-size:13px;color:#94a3b8;padding:6px 0;">
+            📍 Cihaz konumu (GPS) doğrulanıyor...
+        </div>
+        <script>
+        (function() {
+            const params = new URLSearchParams(window.parent.location.search);
+            if (params.get("pdks_lat") && params.get("pdks_lon")) {
+                document.getElementById("gps-durum").innerHTML =
+                    "✅ GPS konumu alındı (" + params.get("pdks_lat") + ", " + params.get("pdks_lon") + ")";
+                return;
+            }
+            if (!navigator.geolocation) {
+                document.getElementById("gps-durum").innerHTML =
+                    "⚠️ Tarayıcınız GPS konum servisini desteklemiyor.";
+                return;
+            }
+            navigator.geolocation.getCurrentPosition(
+                function(pos) {
+                    const lat = pos.coords.latitude.toFixed(6);
+                    const lon = pos.coords.longitude.toFixed(6);
+                    params.set("pdks_lat", lat);
+                    params.set("pdks_lon", lon);
+                    window.parent.location.replace(window.parent.location.pathname + "?" + params.toString());
+                },
+                function(err) {
+                    document.getElementById("gps-durum").innerHTML =
+                        "⚠️ Konum bilgisi alınamadı (" + err.message + "). Tarayıcıda site konum izninin Açık olduğundan ve HTTPS bağlantısı kullanıldığından emin olun.";
+                },
+                { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 }
+            );
+        })();
+        </script>
+        """,
+        height=44,
+    )
+
+
+def pdks_personel_qr_sayfasi_goster(
+    kurum_kodu: str,
+    aktif_kullanici_id: str,
+    aktif_kullanici_adi: str,
+) -> None:
+    """Kullanıcı adı ve şifresiyle giriş yapan personelin 'QR ile Giriş/Çıkış Yap' sayfası."""
+    st.markdown("## 📲 QR ile Giriş / Çıkış Yap")
+    if _supabase_istemcisi() is not None:
+        st.caption("☁️ Veritabanı Modu: Supabase Bağlantısı Aktif (`pdks_hareketleri`)")
+    else:
+        st.caption("💾 Veritabanı Modu: Yerel SQLite (Supabase istemcisi bulunamadı)")
+
+    ayarlar = pdks_ayarlarini_getir(kurum_kodu)
+    mod = ayarlar.get("calisma_modu", "online_gps")
+    cihaz_imzasi = _cihaz_imzasi_uret(aktif_kullanici_id)
+    cihaz_bilgisi = _cihaz_bilgisi_al()
+
+    st.info(
+        f"**Personel:** {aktif_kullanici_adi} (`{aktif_kullanici_id}`)  |  "
+        f"**Kurum:** `{kurum_kodu}`  |  **Mod:** {PDKS_MODLARI.get(mod, mod)}"
+    )
+
+    # Cihaz kilidi kontrolü (ilk okutmada kilitler, farklı cihazsa admin onayına düşürür)
+    cihaz_ok, cihaz_mesaj, cihaz_durum = pdks_cihaz_dogrula_veya_kilitle(
+        kurum_kodu=kurum_kodu,
+        kullanici_adi=aktif_kullanici_id,
+        personel_adi=aktif_kullanici_adi,
+        cihaz_imzasi=cihaz_imzasi,
+        cihaz_bilgisi=cihaz_bilgisi,
+    )
+    if not cihaz_ok:
+        st.error(f"🔒 {cihaz_mesaj}")
+        st.caption(f"Algılanan Cihaz: `{cihaz_bilgisi}`")
+        return
+
+    if cihaz_durum == "yeni_kayit":
+        st.success(f"📱 {cihaz_mesaj}")
+
+    if mod == "online_gps":
+        _gps_konum_bileseni_goster()
+
+    # URL veya oturum üzerinden gelen QR jetonunu yakala
+    gelen_token = str(
+        st.query_params.get("pdks_token")
+        or st.session_state.get("bekleyen_pdks_token")
+        or ""
+    ).strip()
+    gelen_nokta = str(
+        st.query_params.get("pdks_nokta")
+        or st.session_state.get("bekleyen_pdks_nokta")
+        or "Ana Giriş"
+    ).strip() or "Ana Giriş"
+
+    if "pdks_personel_token_in" not in st.session_state and gelen_token:
+        st.session_state["pdks_personel_token_in"] = gelen_token
+
+    # Uygulama içi kamera ile QR okutma seçeneği
+    with st.expander("📷 Uygulama Kamerası ile Kiosk QR Okut", expanded=not bool(gelen_token)):
+        st.caption(
+            "Telefonunuzun normal kamerasıyla TV/Tablet üzerindeki QR kodu okutabileceğiniz gibi, "
+            "doğrudan aşağıdaki kamera alanından da Kiosk QR kodunun fotoğrafını çekerek okutabilirsiniz."
+        )
+        kamera_goruntu = st.camera_input("Kiosk Ekranındaki QR Kodu Çerçeveye Alın", key="pdks_kamera_okuyucu")
+        if kamera_goruntu is not None:
+            cozulen_metin = _qr_gorselden_metin_coz(kamera_goruntu.getvalue())
+            if cozulen_metin:
+                tok, nokta_okunan = _qr_metninden_token_ayikla(cozulen_metin)
+                if tok:
+                    gelen_token = tok
+                    gelen_nokta = nokta_okunan
+                    st.session_state["bekleyen_pdks_token"] = tok
+                    st.session_state["bekleyen_pdks_nokta"] = nokta_okunan
+                    if st.session_state.get("pdks_personel_token_in") != tok:
+                        st.session_state["pdks_personel_token_in"] = tok
+                        st.rerun()
+                    st.success("✅ QR kod kameradan başarıyla okundu!")
+            else:
+                st.warning("QR kod net okunamadı. Lütfen Kiosk ekranındaki QR kodu daha yakından ve net çekin veya telefonunuzun kendi kamerasıyla okutun.")
+
+    manuel_token = st.text_input(
+        "QR Doğrulama Jetonu",
+        value=st.session_state.get("pdks_personel_token_in", gelen_token),
+        help="Kiosk ekranındaki QR kodu okuttuğunuzda otomatik dolar.",
+        key="pdks_personel_token_in",
+    ).strip()    
+
+    enlem_val: Optional[float] = None
+    boylam_val: Optional[float] = None
+    if mod == "online_gps":
+        c_lat, c_lon = st.columns(2)
+        ham_lat = str(st.query_params.get("pdks_lat", "")).strip()
+        ham_lon = str(st.query_params.get("pdks_lon", "")).strip()
+        with c_lat:
+            lat_girdi = st.text_input("Enlem (GPS)", value=ham_lat, key="pdks_p_lat_in")
+        with c_lon:
+            lon_girdi = st.text_input("Boylam (GPS)", value=ham_lon, key="pdks_p_lon_in")
+        try:
+            if lat_girdi and lon_girdi:
+                enlem_val = float(lat_girdi)
+                boylam_val = float(lon_girdi)
+        except ValueError:
+            enlem_val, boylam_val = None, None
+
+    if st.button("✅ Giriş / Çıkış Kaydını Tamamla", type="primary", use_container_width=True, key="pdks_personel_onay_btn"):
+        if not manuel_token:
+            st.error("Geçerli bir QR doğrulama jetonu bulunamadı. Lütfen TV/Tablet üzerindeki Kiosk QR kodunu okutun.")
+            return
+
+        basarili, sonuc_mesaj = pdks_okutma_isle(
+            kurum_kodu=kurum_kodu,
+            personel_id=aktif_kullanici_id,
+            personel_adi=aktif_kullanici_adi,
+            token=manuel_token,
+            nokta=gelen_nokta,
+            enlem=enlem_val,
+            boylam=boylam_val,
+            istemci_ip=_istemci_ip_al(),
+            cihaz_imzasi=cihaz_imzasi,
+        )
+        if basarili:
+            if "(Supabase uyarısı:" in sonuc_mesaj:
+                st.warning(sonuc_mesaj)
+            else:
+                st.success(sonuc_mesaj)
+            st.session_state.pop("bekleyen_pdks_token", None)
+            st.session_state.pop("bekleyen_pdks_nokta", None)
+            if "pdks_token" in st.query_params:
+                del st.query_params["pdks_token"]
+        else:
+            st.error(f"❌ {sonuc_mesaj}")
+
+def _kiosk_okutma_noktalari_yonetimi_goster(
+    kurum_kodu: str,
+    ayarlar: Dict[str, Any],
+    key_prefix: str,
+) -> List[str]:
+    """Kiosk ekranı için tanımlı okutma noktalarını ekleme ve silme paneli."""
+    raw_noktalar = ayarlar.get("okutma_noktalari") or ["Ana Giriş"]
+    noktalar: List[str] = []
+    for n in raw_noktalar:
+        ad = str(n or "").strip()
+        if ad and ad not in noktalar:
+            noktalar.append(ad)
+    if not noktalar:
+        noktalar = ["Ana Giriş"]
+
+    with st.expander("📍 Okutma Noktaları Yönetimi (Ekle / Sil)", expanded=False):
+        c_ekle_txt, c_ekle_btn = st.columns([3, 1])
+        with c_ekle_txt:
+            yeni_nokta = st.text_input(
+                "Yeni Okutma Noktası Adı",
+                placeholder="Örn: Ana Kapı, Mutfak Girişi",
+                key=f"{key_prefix}_yeni_nokta_in",
+            ).strip()
+        with c_ekle_btn:
+            st.markdown("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
+            if st.button("➕ Ekle", key=f"{key_prefix}_nokta_ekle_btn", use_container_width=True):
+                if not yeni_nokta:
+                    st.warning("Lütfen bir okutma noktası adı girin.")
+                elif yeni_nokta in noktalar:
+                    st.info("Bu okutma noktası zaten listede mevcut.")
+                else:
+                    guncel = noktalar + [yeni_nokta]
+                    ok_k, msg_k = pdks_ayarlarini_kaydet(
+                        kurum_kodu=kurum_kodu,
+                        ayarlar={**ayarlar, "okutma_noktalari": guncel},
+                    )
+                    if ok_k:
+                        st.success(f"'{yeni_nokta}' eklendi.")
+                        st.rerun()
+                    else:
+                        st.error(msg_k)
+
+        if len(noktalar) > 1:
+            c_sil_sec, c_sil_btn = st.columns([3, 1])
+            with c_sil_sec:
+                silinecek_nokta = st.selectbox(
+                    "Silinecek Okutma Noktası",
+                    options=noktalar,
+                    key=f"{key_prefix}_nokta_sil_sec",
+                )
+            with c_sil_btn:
+                st.markdown("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
+                if st.button("🗑️ Sil", key=f"{key_prefix}_nokta_sil_btn", use_container_width=True):
+                    guncel = [n for n in noktalar if n != silinecek_nokta] or ["Ana Giriş"]
+                    ok_s, msg_s = pdks_ayarlarini_kaydet(
+                        kurum_kodu=kurum_kodu,
+                        ayarlar={**ayarlar, "okutma_noktalari": guncel},
+                    )
+                    if ok_s:
+                        st.success(f"'{silinecek_nokta}' silindi.")
+                        st.rerun()
+                    else:
+                        st.error(msg_s)
+        else:
+            st.caption("En az 1 okutma noktası bulunmalıdır.")
+
+    return noktalar
+
+
+def _kiosk_qr_paneli_render(kurum_kodu: str, nokta: str, yenileme_sn: int) -> None:
+    ayarlar = pdks_ayarlarini_getir(kurum_kodu)
+    mod = ayarlar.get("calisma_modu", "online_gps")
+    temel_url = temel_url_getir(mod)
+    token = qr_token_uret(kurum_kodu=kurum_kodu, nokta=nokta, yenileme_saniye=yenileme_sn)
+    tam_url = (
+        f"{temel_url}/?kurum={quote(kurum_kodu)}"
+        f"&pdks_token={quote(token)}&pdks_nokta={quote(nokta)}"
+    )
+
+    try:
+        from zoneinfo import ZoneInfo
+
+        simdi_ist = datetime.datetime.now(ZoneInfo("Europe/Istanbul"))
+    except Exception:
+        simdi_ist = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=3)
+    simdi_str = simdi_ist.strftime("%H:%M:%S")    
+    col_qr, col_bilgi = st.columns([1, 1.35])
+
+    with col_qr:
+        qr_bytes = qr_gorsel_bytes_uret(tam_url)
+        if qr_bytes:
+            st.image(qr_bytes, caption=f"Son Güncelleme: {simdi_str} ({yenileme_sn} sn'de bir yenilenir)", width=300)
+        else:
+            st.warning("QR görseli için `qrcode[pil]` paketi yüklü değil. Bağlantı adresi aşağıdadır.")
+
+    with col_bilgi:
+        st.markdown(f"#### 🕒 Saat: `{simdi_str}`")
+        st.markdown(f"**Kurum Kodu:** `{kurum_kodu}`")
+        st.markdown(f"**Aktif Çalışma Modu:** `{PDKS_MODLARI.get(mod, mod)}`")
+        st.markdown(f"**Okutma Noktası:** `{nokta}`")
+        st.markdown(f"**Erişim Adresi:** `{temel_url}`")
+        st.info(
+            "📲 **Nasıl Kullanılır?** Personel kendi telefonundan kullanıcı adı ve şifresiyle sisteme giriş yapar, "
+            "bu ekrandaki QR kodu okutarak tek tıkla giriş veya çıkış kaydını tamamlar."
+        )
+        with st.expander("🔗 Test / Doğrudan Okutma Bağlantısı"):
+            st.code(tam_url, language="text")
+
+
+def pdks_bagimsiz_kiosk_ekrani_goster(varsayilan_kurum: str = "aziziye-asevi") -> None:
+    """Bağlantı üzerinden TV/Tablet üzerinde sabitlenen Kiosk QR ekranı."""
+    q_kurum = str(st.query_params.get("kurum", "")).strip().lower()
+    kurum_kodu = q_kurum or varsayilan_kurum
+
+    st.markdown("## 🖥️ PDKS Kiosk QR Ekranı (Europe/Istanbul · UTC+03:00)")
+    st.caption("Bu ekran giriş kapısındaki TV, tablet veya bilgisayarda açık bırakılmak içindir; sistem verilerine erişim içermez.")
+
+    c1, c2 = st.columns([1.4, 1.4])
+    with c1:
+        secilen_kurum = st.text_input("Kurum Kodu", value=kurum_kodu, key="bagimsiz_kiosk_kurum").strip().lower() or varsayilan_kurum
+
+    ayarlar = pdks_ayarlarini_getir(secilen_kurum)
+    nokta_listesi = _kiosk_okutma_noktalari_yonetimi_goster(
+        kurum_kodu=secilen_kurum,
+        ayarlar=ayarlar,
+        key_prefix="bagimsiz_kiosk",
+    )
+    with c2:
+        nokta = st.selectbox(
+            "Okutma Noktası",
+            options=nokta_listesi,
+            key="bagimsiz_kiosk_nokta_sec",
+        )
+
+    yenileme_sn = max(5, min(30, int(ayarlar.get("qr_yenileme_saniye", 10))))
+    
+
+    if hasattr(st, "fragment"):
+        @st.fragment(run_every=f"{yenileme_sn}s")
+        def _kiosk_canli() -> None:
+            _kiosk_qr_paneli_render(kurum_kodu=secilen_kurum, nokta=nokta, yenileme_sn=yenileme_sn)
+
+        _kiosk_canli()
+    else:
+        _kiosk_qr_paneli_render(kurum_kodu=secilen_kurum, nokta=nokta, yenileme_sn=yenileme_sn)
+
+
+def pdks_yonetim_paneli_goster(
+    kurum_kodu: str = "aziziye-asevi",
+    aktif_kullanici_id: str = "",
+    aktif_kullanici_adi: str = "",
+    personel_listesi: Optional[List[Dict[str, Any]]] = None,
+    yonetici_yetkisi: bool = True,
+) -> None:
+    """Personel & Çalışma Süresi Takibi sayfasının en altında yer alan tam kapsamlı PDKS yönetim paneli."""
+    st.markdown("## 🪪 QR Kodlu PDKS (Giriş / Çıkış & Cihaz Yönetimi)")
+    if _supabase_istemcisi() is not None:
+        st.caption("☁️ Veritabanı Modu: Supabase Bağlantısı Aktif (`pdks_hareketleri`)")
+    else:
+        hata_detay = str(st.session_state.get("pdks_sb_hata") or "").strip()
+        ek_bilgi = f" — {hata_detay}" if hata_detay else ""
+        st.caption(f"💾 Veritabanı Modu: Yerel SQLite (Supabase istemcisi bulunamadı{ek_bilgi})")
+        
+    cihaz_kayitlari = pdks_cihaz_listesi_getir(kurum_kodu)
+    bekleyen_sayisi = sum(1 for c in cihaz_kayitlari if c.get("durum") == "cihaz_degisiklik_bekliyor")
+    cihaz_sekme_etiketi = (
+        f"📱 Cihaz Kilitleri & Onay Talepleri ({bekleyen_sayisi} Bekleyen)"
+        if bekleyen_sayisi > 0
+        else "📱 Cihaz Kilitleri & Onay Talepleri"
+    )
+
+    sekme_kiosk, sekme_kayitlar, sekme_cihazlar, sekme_ayar = st.tabs(
+        [
+            "🖥️ Kiosk QR Ekranı (Canlı)",
+            "📋 Günlük Giriş-Çıkış Kayıtları",
+            cihaz_sekme_etiketi,
+            "⚙️ PDKS Çalışma Modu & Lokasyon Ayarları",
+        ]
+    )
+
+    ayarlar = pdks_ayarlarini_getir(kurum_kodu)
+    yenileme_sn = max(5, min(30, int(ayarlar.get("qr_yenileme_saniye", 10))))
+
+    with sekme_kiosk:
+        nokta_listesi = _kiosk_okutma_noktalari_yonetimi_goster(
+            kurum_kodu=kurum_kodu,
+            ayarlar=ayarlar,
+            key_prefix="yonetim_kiosk",
+        )
+        nokta = st.selectbox("Okutma Noktası", options=nokta_listesi, key="pdks_kiosk_nokta_sec")
+        kiosk_url = f"{temel_url_getir(ayarlar.get('calisma_modu', 'online_gps'))}/?pdks_kiosk=1&kurum={quote(kurum_kodu)}"        
+        st.caption(f"💡 TV/Tablet üzerinde giriş yapmadan tam ekran Kiosk açmak için tarayıcıda şu adresi sabitleyin: `{kiosk_url}`")
+        if hasattr(st, "fragment"):
+            @st.fragment(run_every=f"{yenileme_sn}s")
+            def _canli_qr_fragment() -> None:
+                _kiosk_qr_paneli_render(kurum_kodu=kurum_kodu, nokta=nokta, yenileme_sn=yenileme_sn)
+
+            _canli_qr_fragment()
+        else:
+            _kiosk_qr_paneli_render(kurum_kodu=kurum_kodu, nokta=nokta, yenileme_sn=yenileme_sn)
+
+    with sekme_kayitlar:
+        filtre_tipi = st.radio(
+            "Filtre Seçeneği",
+            options=["Tek Tarih", "Tarih Aralığı", "Tüm Zamanlar"],
+            horizontal=True,
+            key="pdks_rapor_filtre_tipi",
+        )
+
+        bugun = datetime.date.today()
+        if filtre_tipi == "Tek Tarih":
+            secilen_tarih = st.date_input(
+                "Tarih Seçin",
+                value=bugun,
+                key="pdks_rapor_tek_tarih",
+            )
+            bas_iso = secilen_tarih.strftime("%Y-%m-%d")
+            bit_iso = bas_iso
+            rapor_etiketi = secilen_tarih.strftime("%d.%m.%Y")
+            dosya_eki = secilen_tarih.strftime("%Y_%m_%d")
+        elif filtre_tipi == "Tarih Aralığı":
+            c_t1, c_t2 = st.columns(2)
+            with c_t1:
+                bas_tarih = st.date_input(
+                    "Başlangıç Tarihi",
+                    value=bugun.replace(day=1),
+                    key="pdks_rapor_bas_tarih",
+                )
+            with c_t2:
+                bit_tarih = st.date_input(
+                    "Bitiş Tarihi",
+                    value=bugun,
+                    key="pdks_rapor_bit_tarih",
+                )
+            if bas_tarih > bit_tarih:
+                bas_tarih, bit_tarih = bit_tarih, bas_tarih
+            bas_iso = bas_tarih.strftime("%Y-%m-%d")
+            bit_iso = bit_tarih.strftime("%Y-%m-%d")
+            rapor_etiketi = f"{bas_tarih.strftime('%d.%m.%Y')} - {bit_tarih.strftime('%d.%m.%Y')}"
+            dosya_eki = f"{bas_tarih.strftime('%Y_%m_%d')}_{bit_tarih.strftime('%Y_%m_%d')}"
+        else:
+            bas_iso = None
+            bit_iso = None
+            rapor_etiketi = "Tüm Zamanlar"
+            dosya_eki = "tum_zamanlar"
+
+        kayitlar = pdks_kayitlari_filtreli_getir(
+            kurum_kodu=kurum_kodu,
+            baslangic_tarihi=bas_iso,
+            bitis_tarihi=bit_iso,
+        )
+
+        gosterilecek_kolonlar = [
+            "tarih",
+            "personel_id",
+            "personel_adi",
+            "giris_saati",
+            "cikis_saati",
+            "toplam_dakika",
+            "dogrulama_tipi",
+            "konum_bilgisi",
+            "okutma_noktasi",
+        ]
+
+        if not kayitlar:
+            st.info(f"Seçilen dönem ({rapor_etiketi}) için henüz PDKS giriş/çıkış kaydı bulunmuyor.")
+            df_export = pd.DataFrame(columns=gosterilecek_kolonlar)
+        else:
+            df = pd.DataFrame(kayitlar)
+            mevcut_kolonlar = [k for k in gosterilecek_kolonlar if k in df.columns]
+            df_export = df[mevcut_kolonlar]
+            st.dataframe(df_export, use_container_width=True, hide_index=True)
+
+        excel_tampon = io.BytesIO()
+        with pd.ExcelWriter(excel_tampon, engine="openpyxl") as writer:
+            df_export.to_excel(writer, index=False, sheet_name="PDKS_Kayitlari")
+
+        pdf_bytes = _pdks_kayitlari_pdf_bytes_uret(
+            kurum_kodu=kurum_kodu,
+            tarih_str=rapor_etiketi,
+            satirlar=kayitlar or [],
+        )
+
+        col_xl, col_pdf = st.columns(2)
+        with col_xl:
+            st.download_button(
+                label="📥 Excel (.xlsx) Olarak Dışa Aktar",
+                data=excel_tampon.getvalue(),
+                file_name=f"pdks_kayitlari_{dosya_eki}.xlsx",
+                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                use_container_width=True,
+                key="pdks_excel_indir_btn",
+            )
+        with col_pdf:
+            if pdf_bytes:
+                st.download_button(
+                    label="📄 PDF (.pdf) Olarak Dışa Aktar",
+                    data=pdf_bytes,
+                    file_name=f"pdks_kayitlari_{dosya_eki}.pdf",
+                    mime="application/pdf",
+                    use_container_width=True,
+                    key="pdks_pdf_indir_btn",
+                )
+            else:
+                st.warning("PDF çıktısı için terminalde `pip install fpdf2` çalıştırın.")            
+    
+    with sekme_cihazlar:
+        if not yonetici_yetkisi:
+            st.warning("Cihaz kilitlerini ve değişiklik taleplerini yalnızca kurum yöneticisi yönetebilir.")
+        else:
+            st.caption(
+                "Her personel ilk QR okuttuğunda kendi telefonuna kilitlenir. Farklı bir telefondan giriş yapıp "
+                "okutma denerse talep buraya düşer; onayladığınızda yeni cihaz aktif olur."
+            )
+            if not cihaz_kayitlari:
+                st.info("Henüz cihaz kilidi oluşturulmuş personel kaydı bulunmuyor.")
+            else:
+                for idx, c in enumerate(cihaz_kayitlari):
+                    k_ad = str(c.get("kullanici_adi", ""))
+                    p_ad = str(c.get("personel_adi") or k_ad)
+                    durum = str(c.get("durum", "aktif"))
+                    with st.container(border=True):
+                        col_info, col_act = st.columns([2.4, 1])
+                        with col_info:
+                            if durum == "cihaz_degisiklik_bekliyor":
+                                st.markdown(f"🟠 **{p_ad}** (`{k_ad}`) — **YENİ CİHAZ ONAYI BEKLİYOR**")
+                                st.caption(
+                                    f"Mevcut Cihaz: `{c.get('kayitli_cihaz_bilgisi', '-')}` ({c.get('kayit_zamani', '-')})\n\n"
+                                    f"Talep Edilen Yeni Cihaz: `{c.get('bekleyen_cihaz_bilgisi', '-')}` ({c.get('talep_zamani', '-')})"
+                                )
+                            else:
+                                st.markdown(f"🟢 **{p_ad}** (`{k_ad}`) — Aktif Cihaz Kilitli")
+                                st.caption(
+                                    f"Kayıtlı Cihaz: `{c.get('kayitli_cihaz_bilgisi', '-')}`  |  "
+                                    f"Kayıt Tarihi: {c.get('kayit_zamani', '-')}"
+                                )
+                        with col_act:
+                            if durum == "cihaz_degisiklik_bekliyor":
+                                if st.button("✅ Yeni Cihazı Onayla", key=f"cihaz_onay_{k_ad}_{idx}", type="primary", use_container_width=True):
+                                    ok_o, msg_o = pdks_cihaz_degisikligi_onayla(kurum_kodu, k_ad)
+                                    if ok_o:
+                                        st.success(msg_o)
+                                        st.rerun()
+                                    else:
+                                        st.error(msg_o)
+                            if st.button("🔄 Cihaz Kilidini Sıfırla", key=f"cihaz_sifirla_{k_ad}_{idx}", use_container_width=True):
+                                ok_s, msg_s = pdks_cihaz_kilidi_sifirla(kurum_kodu, k_ad)
+                                if ok_s:
+                                    st.success(msg_s)
+                                    st.rerun()
+
+    with sekme_ayar:
+        if not yonetici_yetkisi:
+            st.warning("Bu ayarları yalnızca kurum yöneticisi değiştirebilir.")
+            return
+
+        mod_anahtarlari = list(PDKS_MODLARI.keys())
+        mevcut_mod = ayarlar.get("calisma_modu", "online_gps")
+        mod_indeks = mod_anahtarlari.index(mevcut_mod) if mevcut_mod in mod_anahtarlari else 0
+
+        secilen_mod = st.selectbox(
+            "Kurum PDKS Çalışma Modu",
+            options=mod_anahtarlari,
+            index=mod_indeks,
+            format_func=lambda k: PDKS_MODLARI[k],
+            key="pdks_ayar_mod_sec",
+        )
+
+        col_a, col_b, col_c = st.columns(3)
+        with col_a:
+            yeni_yenileme = st.number_input(
+                "QR Yenileme Süresi (Saniye)",
+                min_value=5,
+                max_value=30,
+                value=int(ayarlar.get("qr_yenileme_saniye", 10)),
+                step=1,
+                key="pdks_ayar_yenileme",
+            )
+        with col_b:
+            yeni_enlem = st.number_input(
+                "Kurum Merkez Enlem (Online GPS Modu)",
+                value=float(ayarlar.get("merkez_enlem", 0.0)),
+                format="%.6f",
+                key="pdks_ayar_enlem",
+            )
+        with col_c:
+            yeni_boylam = st.number_input(
+                "Kurum Merkez Boylam (Online GPS Modu)",
+                value=float(ayarlar.get("merkez_boylam", 0.0)),
+                format="%.6f",
+                key="pdks_ayar_boylam",
+            )
+
+        col_d, col_e = st.columns(2)
+        with col_d:
+            yeni_yaricap = st.number_input(
+                "İzinli GPS Yarıçapı (Metre)",
+                min_value=20,
+                max_value=5000,
+                value=int(ayarlar.get("izinli_yaricap_metre", 150)),
+                step=10,
+                key="pdks_ayar_yaricap",
+            )
+        with col_e:
+            yeni_ag_oneki = st.text_input(
+                "İzinli Yerel Ağ IP Öneki (Yerel / Kapalı Devre Modu)",
+                value=str(ayarlar.get("yerel_ag_oneki", "192.168.")),
+                help="Örn: 192.168. veya 10.0.",
+                key="pdks_ayar_ag",
+            )
+
+        if st.button("💾 PDKS Ayarlarını Kaydet", type="primary"):
+            ok, msg = pdks_ayarlarini_kaydet(
+                kurum_kodu=kurum_kodu,
+                ayarlar={
+                    "calisma_modu": secilen_mod,
+                    "merkez_enlem": yeni_enlem,
+                    "merkez_boylam": yeni_boylam,
+                    "izinli_yaricap_metre": yeni_yaricap,
+                    "yerel_ag_oneki": yeni_ag_oneki,
+                    "qr_yenileme_saniye": yeni_yenileme,
+                },
+            )
+            if ok:
+                st.success(msg)
+            else:
+                st.error(msg)
