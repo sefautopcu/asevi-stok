@@ -1119,15 +1119,27 @@ def pdks_kayitlari_filtreli_getir(
         norm = _satir_normalize(item, kaynak_turu)
         if not _tarih_uygun_mu(norm.get("tarih", "")):
             return
-        kayit_id = str(norm.get("id") or norm.get("hareket_id") or "").strip()
-        if kayit_id:
-            anahtar = f"{kaynak_turu}:{kayit_id}"
+
+        # Aynı hareketin SQLite ve Supabase kopyalarını tekilleştir
+        ortak_anahtar = (
+            f"{norm.get('kurum_kodu', kid).strip().lower()}|"
+            f"{norm.get('tarih', '').strip()}|"
+            f"{norm.get('personel_id', '').strip().lower()}|"
+            f"{norm.get('giris_saati', '').strip()}"
+        )
+        if any(k.strip() for k in (
+            norm.get("tarih", ""),
+            norm.get("personel_id", ""),
+            norm.get("giris_saati", ""),
+        )):
+            anahtar = f"hareket:{ortak_anahtar}"
         else:
-            anahtar = (
-                f"{kaynak_turu}:{norm.get('tarih', '')}:{norm.get('personel_id', '')}:"
-                f"{norm.get('islem_tipi', '')}:{norm.get('giris_saati', '')}:{idx}"
-            )
-        kayit_haritasi[anahtar] = norm
+            kayit_id = str(norm.get("id") or norm.get("hareket_id") or "").strip()
+            anahtar = kayit_id or f"{kaynak_turu}:{idx}"
+
+        # Supabase kaydı varsa güncel veri olarak önceliklendir
+        if anahtar not in kayit_haritasi or kaynak_turu.startswith("sb_"):
+            kayit_haritasi[anahtar] = norm        
 
     conn = _sqlite_baglanti()
     try:
