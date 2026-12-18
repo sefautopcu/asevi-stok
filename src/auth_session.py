@@ -80,28 +80,28 @@ def cerez_okuma_hazir(anahtar=COOKIE_ADI):
         return True
     return bool(st.session_state.get(f"_aziziye_cookie_read_ready_{anahtar}", False))
 
-
-def cerez_oku(anahtar=COOKIE_ADI):
+def cerez_oku(anahtar="aziziye_oturum"):
     try:
-        if hasattr(st, "context") and hasattr(st.context, "cookies"):
-            deger = st.context.cookies.get(anahtar)
-            if deger:
-                return str(deger)
+        cerezler = getattr(st.context, "cookies", None)
+        if cerezler and anahtar in cerezler and cerezler[anahtar]:
+            return cerezler[anahtar]
     except Exception:
         pass
-    if cerez_kontrol is None:
-        return ""
     try:
-        return str(cerez_kontrol.get(anahtar) or "")
+        cerez_kontrol = _SessionCookieManager()
+        deger = cerez_kontrol.get(anahtar)
+        return deger or ""
     except Exception:
         return ""
 
-
-def cerez_yaz(deger, anahtar=COOKIE_ADI, max_age=OTURUM_SURESI_SN):
-    if cerez_kontrol is None:
+def cerez_yaz(deger, max_age=None, anahtar="aziziye_oturum"):
+    if not deger:
         return
+    if max_age is None:
+        max_age = oturum_suresi_sn()
+    bitis = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=int(max_age))
     try:
-        bitis = datetime.datetime.now() + datetime.timedelta(seconds=max_age)
+        cerez_kontrol = _SessionCookieManager()
         cerez_kontrol.set(anahtar, deger, expires_at=bitis, path="/")
     except Exception:
         pass
@@ -196,8 +196,10 @@ def oturum_dogrula(token):
         return None
     kayit = oturumlar.get(_token_hashle(token))
     if kayit and kayit.get("bitis", 0) > time.time():
+        son_etkinlik = kayit.get("son_etkinlik", kayit.get("giris_zamani", 0))
+        if son_etkinlik and (time.time() - float(son_etkinlik)) > bosta_kalma_suresi_sn():
+            return None
         return kayit
-    return None
 
 
 def oturum_sil(token):
@@ -268,9 +270,13 @@ def hatali_giris_kaydet(anahtar, maks=MAKS_HATALI_GIRIS, taban_sn=KILIT_SURESI_S
 
     durum, _ = _atomik_dict_guncelle("giris_denemeleri", _guncelle)
     if durum != "ok":
+        try:
+            import logging
+            logging.getLogger("aziziye").warning("giris_denemeleri güncellenemedi: %s", durum)
+        except Exception:
+            pass
         return 0, True
     return sonuc["kalan"], sonuc["kilit"]
-
 
 def giris_denemesini_sifirla(anahtar=None, *ek_anahtarlar):
     if anahtar is None:

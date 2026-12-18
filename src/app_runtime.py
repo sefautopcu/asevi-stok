@@ -594,7 +594,7 @@ def otomatik_yedek_al(neden):
         kayit_id = (
             f"demo__{_aktif_kurum_kodu()}__otomatik_yedek"
             if st.session_state.get("demo_modu", False)
-            else "otomatik_yedek"
+            else _izole_kayit_id("otomatik_yedek")
         )
         yerel_kaydet(kayit_id, paket)
         try:
@@ -686,7 +686,6 @@ def _yerel_demo_oturum_kodu_sil() -> None:
     except Exception:
         pass
 
-
 def oturumu_baslat(kullanici_adi, kurum_id=None):
     k_adi = str(kullanici_adi or "").strip()
     _etkin_kurum = _kurum_kodu_normalize(
@@ -749,9 +748,25 @@ def oturumu_baslat(kullanici_adi, kurum_id=None):
 
     if k_adi != "misafir":
         st.session_state.pop("ilk_kurulum_sifreleri", None)
-    if cerez_kontrol is not None:
+
+    cerez_yazildi = False
+    if "cerez_yaz" in globals() and callable(globals()["cerez_yaz"]):
+        try:
+            globals()["cerez_yaz"](token)
+            cerez_yazildi = True
+        except Exception:
+            cerez_yazildi = False
+
+    if not cerez_yazildi and cerez_kontrol is not None:
         st.session_state["_bekleyen_cerez_token"] = token
+
+    try:
+        st.query_params["oturum"] = token
+    except Exception:
+        pass
+
     st.rerun()
+
 
 def sifre_degistir(kullanici, yeni_sifre, haric_token=None, zorunlu=False):
     kullanicilar = st.session_state.setdefault("kullanicilar", {})
@@ -795,7 +810,6 @@ def sifre_degistir(kullanici, yeni_sifre, haric_token=None, zorunlu=False):
     kullanici_oturumlarini_kapat(kullanici, haric_token)
     giris_logla(kullanici, "şifre değiştirildi")
 
-
 def oturumu_kapat():
     kullanici = st.session_state.get("aktif_kullanici", "misafir")
     token = st.session_state.get("oturum_token", "")
@@ -819,8 +833,12 @@ def oturumu_kapat():
     st.session_state.pop("demo_modu", None)
     st.session_state.pop("demo_kurum_adi", None)
     _yerel_demo_oturum_kodu_sil()
+    try:
+        if "oturum" in st.query_params:
+            del st.query_params["oturum"]
+    except Exception:
+        pass
     st.query_params.clear()
-
 
 def oturumu_zorla_kapat(mesaj, log_durumu):
     kullanici = st.session_state.get("aktif_kullanici", "misafir")
@@ -1511,8 +1529,10 @@ def test_verilerini_temizle(sayfa, secimler):
                 supabase_veri_kaydet("kategoriler_listesi", yeni_kayitlar)
             else:
                 st.session_state[state_key] = yeni_kayitlar
-                globals()[kaydet_fonksiyonu](yeni_kayitlar)
-
+                kaydet_fn = globals().get(kaydet_fonksiyonu)
+                if callable(kaydet_fn):
+                    kaydet_fn(yeni_kayitlar)
+                    
     if silinen_kayitlar_toplami and st.session_state.get("girisler"):
         from src.veri_yonetimi import test_silme_stoku_iade_et as _test_silme_stoku_iade_et
 
@@ -1631,6 +1651,8 @@ if not st.session_state.oturum_aktif:
             except Exception:
                 pass
 
+    if not aday_token:
+        aday_token = str(st.query_params.get("oturum", "") or "").strip()
     if aday_token:
         kayit = oturum_dogrula(aday_token)
         if isinstance(kayit, dict) and kayit.get("kullanici"):
@@ -1726,7 +1748,10 @@ if st.session_state.oturum_aktif and not st.session_state.get("demo_modu", False
     _simdi = time.time()
     if _simdi - st.session_state.get("_oturum_son_dogrulama", 0) > OTURUM_DOGRULAMA_ARALIGI_SN:
         st.session_state["_oturum_son_dogrulama"] = _simdi
-        _d, _oturumlar = _supabase_ham_oku("aktif_oturumlar")
+        _oturum_anahtari = _izole_kayit_id("aktif_oturumlar")
+        _d, _oturumlar = _supabase_ham_oku(_oturum_anahtari)
+        if _d == "yok" and _oturum_anahtari != "aktif_oturumlar":
+            _d, _oturumlar = _supabase_ham_oku("aktif_oturumlar")
         if _d in ("ok", "yok"):
             _mevcut_hash = _token_hashle(st.session_state.oturum_token)
             _kayit = (_oturumlar or {}).get(_mevcut_hash) if isinstance(_oturumlar, dict) else None
@@ -1742,12 +1767,16 @@ if st.session_state.oturum_aktif and not st.session_state.get("demo_modu", False
                 _aktif_k_adi = st.session_state.get("aktif_kullanici", "")
                 if (
                     st.session_state.get("_sifre_degisimi_tamamlandi_kullanici") == _aktif_k_adi
-                    and _aktif_k_adi in _guncel_k_sozluk
+                    and isinstance(_guncel_k_sozluk.get(_aktif_k_adi), dict)
                 ):
                     _guncel_k_sozluk[_aktif_k_adi].pop("sifre_degistirilmeli", None)
-                    _mevcut_hash = st.session_state.get("kullanicilar", {}).get(_aktif_k_adi, {}).get("sifre")
+                    _mevcut_hash = (
+                        (st.session_state.get("kullanicilar") or {})
+                        .get(_aktif_k_adi, {})
+                        .get("sifre")
+                    )
                     if _mevcut_hash:
-                        _guncel_k_sozluk[_aktif_k_adi]["sifre"] = _mevcut_hash
+                        _guncel_k_sozluk[_aktif_k_adi]["sifre"] = _mevcut_hash                        
                 st.session_state.kullanicilar = _guncel_k_sozluk
                 if _aktif_k_adi in _guncel_k_sozluk:
                     _guncel_bilgi = dict(_guncel_k_sozluk[_aktif_k_adi])
@@ -1762,12 +1791,11 @@ if st.session_state.oturum_aktif and not st.session_state.get("demo_modu", False
 _bekleyen_cerez = st.session_state.pop("_bekleyen_cerez_token", "")
 if (
     _bekleyen_cerez
-    and cerez_kontrol is not None
     and st.session_state.get("oturum_aktif")
     and _bekleyen_cerez == st.session_state.get("oturum_token")
 ):
     cerez_yaz(_bekleyen_cerez)
-    
+
 if str(st.query_params.get("pdks_kiosk", "")).strip().lower() in ("1", "true", "evet"):
     from src.pdks_ui import pdks_bagimsiz_kiosk_ekrani_goster
 
@@ -2312,7 +2340,8 @@ if not st.session_state.oturum_aktif:
                         st.rerun()
                     else:
                         st.error(d_mesaj)
-                        st.stop()
+                        st.info("Farklı bir demo kodu deneyebilir veya normal kullanıcı bilgilerinizle giriş yapabilirsiniz.")
+                        st.stop()                        
 
                 hedef_kurum_kodu = _kurum_kodu_normalize(kurum_kodu_inp)
                 if not k_adi_inp or not sifre_inp:
@@ -2372,7 +2401,8 @@ if not st.session_state.oturum_aktif:
                                 st.session_state.aktif_kullanici_bilgi = {}
                                 st.success(f"**{k_adi_inp}** için geçici şifre üretildi. Lütfen bu şifreyle giriş yapın:")
                                 st.code(gecici_sifre)
-                                st.stop()
+                                st.caption("Yeni şifreyle giriş yaptıktan sonra zorunlu şifre değiştirme ekranı açılacaktır.")
+                                st.stop()                                
 
                         elif k_adi_inp not in _hedef_kullanicilar:
                             if ip_anahtar:
@@ -2886,7 +2916,7 @@ def _ana_arayuzu_ciz():
                     st.session_state.aktif_menu = "Kritik Uyarı Merkezi & Sabah Brifingi"
                     st.query_params["menu"] = "Kritik Uyarı Merkezi & Sabah Brifingi"
                     st.rerun()
-st.markdown("---")
+    st.markdown("---")
 
 kullanici_adi_goruntule = html_escape(
     st.session_state.aktif_kullanici.upper() if st.session_state.oturum_aktif else ""
@@ -3123,7 +3153,7 @@ for grup_adi, alt_menuler in filtrelenmis_gruplar.items():
                 "primary" if st.session_state.aktif_menu == m else "secondary"
             )
             if st.button(
-                btn_label, width="stretch", type=btn_type, key=f"menu_btn_{grup_adi}_{abs(hash((grup_adi, btn_label)))}",
+                btn_label, width="stretch", type=btn_type, key=f"menu_btn_{grup_adi}_{hashlib.sha256(f'{grup_adi}|{btn_label}'.encode('utf-8')).hexdigest()[:12]}",
             ):
                 st.session_state.aktif_menu = m
                 st.query_params["menu"] = m
