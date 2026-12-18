@@ -94,6 +94,15 @@ def cerez_oku(anahtar="aziziye_oturum"):
     except Exception:
         return ""
 
+def oturum_suresi_sn():
+    try:
+        import os
+        deger = int(os.environ.get("OTURUM_SURESI_SN", "86400"))
+        return deger if deger > 0 else 86400
+    except Exception:
+        return 86400
+
+
 def cerez_yaz(deger, max_age=None, anahtar="aziziye_oturum"):
     if not deger:
         return
