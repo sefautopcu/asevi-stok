@@ -70,6 +70,7 @@ import tempfile
 import zipfile
 from typing import Any, Dict, List, Tuple
 import streamlit as st
+import hashlib
 
 from src.lisans_db import (
     MODUL_ETIKETLERI,
@@ -237,6 +238,31 @@ def _secrets_lisans_imzasi_hesapla(
         ozel_anahtar=ozel_anahtar,
     )
 
+def _pdks_secrets_satirlari_uret(
+    paket_turu: str,          # "musteri" | "demo" | "admin"
+    kurum_kodu: str,
+    fernet_key: str,
+    yerel_port: int = 8501,
+    yerel_ip: str = "",
+    bulut_url: str = "",
+) -> list[str]:
+    paket = (paket_turu or "musteri").strip().lower()
+    kid = (kurum_kodu or "kurum").strip().lower()
+
+    pdks_secret = hashlib.sha256(
+        f"pdks|{paket}|{kid}|{fernet_key}".encode("utf-8")
+    ).hexdigest()
+
+    satirlar = [f'PDKS_SECRET_KEY = "{pdks_secret}"']
+
+    if paket == "admin":
+        if bulut_url:
+            satirlar.append(f'PDKS_BASE_URL = "{bulut_url.rstrip("/")}"')
+    else:
+        hedef_ip = (yerel_ip or "").strip() or "192.168.1.50"
+        satirlar.append(f'PDKS_YEREL_URL = "http://{hedef_ip}:{yerel_port}"')
+
+    return satirlar
 
 def _musteri_secrets_toml_olustur(
     kurum_id: str,
@@ -260,6 +286,14 @@ def _musteri_secrets_toml_olustur(
         paket_modulleri=paket_modulleri,
     )
     f_key = fernet_key.strip() or _yeni_fernet_anahtari_uret()
+    _pdks_blok = "\n".join(
+     _pdks_secrets_satirlari_uret(
+         paket_turu="musteri",
+         kurum_kodu=temiz_kurum,
+         fernet_key=f_key,
+         yerel_port=8501,
+     )
+ )
     m_key = master_key.strip() or random_secrets.token_urlsafe(32)
     urun_adi = str(
         st.secrets.get("URUN_ADI", "sefaasevi — Kurumsal Aşevi, Stok & Mutfak Yönetim Sistemi")
@@ -311,6 +345,7 @@ SUPABASE_KEY = ""
 
 # Bu kuruma özel şifreleme anahtarı (Teslimattan sonra değiştirmeyin)
 FERNET_KEY = {json.dumps(f_key, ensure_ascii=False)}
+{_pdks_blok}
 MASTER_KEY = {json.dumps(m_key, ensure_ascii=False)}
 
 # Lisans ve Süre Doğrulama (Tarihe müdahale edilirse imza uyuşmaz ve sistem kilitlenir)
@@ -357,7 +392,15 @@ def _demo_secrets_toml_olustur(
         datetime.date.today() + datetime.timedelta(days=max(1, int(gecerlilik_gun)))
     ).strftime("%Y-%m-%d")
     imza_kodu = _secrets_lisans_imzasi_hesapla(temiz_kurum, bitis_tarihi_str)
-    f_key = _yeni_fernet_anahtari_uret()
+    f_key = _yeni_fernet_anahtari_uret()        
+    _pdks_blok = "\n".join(
+        _pdks_secrets_satirlari_uret(
+            paket_turu="demo",
+            kurum_kodu=temiz_kurum,
+            fernet_key=f_key,
+            yerel_port=8503,
+        )
+    )
     from src.imza_ed25519 import ayar_degerini_al, acik_anahtari_ozelden_uret
 
     lisans_dogrulama_anahtari = ayar_degerini_al(
@@ -398,6 +441,7 @@ SUPABASE_URL = ""
 SUPABASE_KEY = ""
 
 FERNET_KEY = "{f_key}"
+{_pdks_blok}
 MASTER_KEY = "{random_secrets.token_urlsafe(32)}"
 
 # Süreli Demo Kimlik & Lisans İmza Doğrulaması
@@ -433,6 +477,15 @@ def _admin_secrets_toml_olustur(
 ) -> str:
     """Süper Admin (aziziye-asevi / admin) klasörü için sabit secrets.toml içeriği üretir."""
     f_key = _yeni_fernet_anahtari_uret()
+    _pdks_blok = "\n".join(
+     _pdks_secrets_satirlari_uret(
+         paket_turu="admin",
+         kurum_kodu=aziziye-asevi,
+         fernet_key=f_key,
+         yerel_port=8502,
+         bulut_url="https://aziziyeasevitakip.streamlit.app",
+     )
+ )
     urun_adi = str(
         st.secrets.get("URUN_ADI", "sefaasevi — Kurumsal Aşevi, Stok & Mutfak Yönetim Sistemi")
     ).strip()
@@ -456,6 +509,7 @@ SUPABASE_URL = ""
 SUPABASE_KEY = ""
 
 FERNET_KEY = {json.dumps(f_key, ensure_ascii=False)}
+{_pdks_blok}
 MASTER_KEY = {json.dumps(admin_master_key, ensure_ascii=False)}
 
 # Süper Admin Kimliği
