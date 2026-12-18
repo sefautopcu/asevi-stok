@@ -480,7 +480,7 @@ def _admin_secrets_toml_olustur(
     _pdks_blok = "\n".join(
      _pdks_secrets_satirlari_uret(
          paket_turu="admin",
-         kurum_kodu=aziziye-asevi,
+         kurum_kodu="aziziye-asevi",
          fernet_key=f_key,
          yerel_port=8502,
          bulut_url="https://aziziyeasevitakip.streamlit.app",
