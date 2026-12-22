@@ -770,28 +770,61 @@ def _kiosk_qr_paneli_render(kurum_kodu: str, nokta: str, yenileme_sn: int) -> No
         simdi_ist = datetime.datetime.now(ZoneInfo("Europe/Istanbul"))
     except Exception:
         simdi_ist = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=3)
-    simdi_str = simdi_ist.strftime("%H:%M:%S")    
-    col_qr, col_bilgi = st.columns([1, 1.35])
+    simdi_str = simdi_ist.strftime("%H:%M:%S")
+    col_qr, col_bilgi = st.columns([1, 1.3], gap="large")
 
     with col_qr:
         qr_bytes = qr_gorsel_bytes_uret(tam_url)
         if qr_bytes:
-            st.image(qr_bytes, caption=f"Son Güncelleme: {simdi_str} ({yenileme_sn} sn'de bir yenilenir)", width=300)
+            import base64
+            qr_b64 = base64.b64encode(qr_bytes).decode("ascii")
+            st.markdown(
+                f"""
+                <div class="kiosk-qr-card">
+                    <img src="data:image/png;base64,{qr_b64}" alt="PDKS QR" style="width:270px;height:270px;border-radius:12px;display:block;margin:0 auto;" />
+                    <div class="kiosk-qr-caption">
+                        🔄 Son güncelleme: <strong>{simdi_str}</strong> · Her {yenileme_sn} sn'de yenilenir
+                    </div>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
         else:
             st.warning("QR görseli için `qrcode[pil]` paketi yüklü değil. Bağlantı adresi aşağıdadır.")
 
     with col_bilgi:
-        st.markdown(f"#### 🕒 Saat: `{simdi_str}`")
-        st.markdown(f"**Kurum Kodu:** `{kurum_kodu}`")
-        st.markdown(f"**Aktif Çalışma Modu:** `{PDKS_MODLARI.get(mod, mod)}`")
-        st.markdown(f"**Okutma Noktası:** `{nokta}`")
-        st.markdown(f"**Erişim Adresi:** `{temel_url}`")
-        st.info(
-            "📲 **Nasıl Kullanılır?** Personel kendi telefonundan kullanıcı adı ve şifresiyle sisteme giriş yapar, "
-            "bu ekrandaki QR kodu okutarak tek tıkla giriş veya çıkış kaydını tamamlar."
+        st.markdown(
+            f"""
+            <div class="kiosk-clock-card">
+                <span class="kiosk-clock-label">CANLI SAAT</span>
+                <span class="kiosk-clock-time">{simdi_str}</span>
+            </div>
+            <div class="kiosk-info-grid">
+                <div class="kiosk-info-item">
+                    <div class="kiosk-info-lbl">🏢 Kurum Kodu</div>
+                    <div class="kiosk-info-val">{kurum_kodu}</div>
+                </div>
+                <div class="kiosk-info-item">
+                    <div class="kiosk-info-lbl">📍 Okutma Noktası</div>
+                    <div class="kiosk-info-val">{nokta}</div>
+                </div>
+                <div class="kiosk-info-item">
+                    <div class="kiosk-info-lbl">⚙️ Çalışma Modu</div>
+                    <div class="kiosk-info-val">{PDKS_MODLARI.get(mod, mod)}</div>
+                </div>
+                <div class="kiosk-info-item">
+                    <div class="kiosk-info-lbl">🌐 Erişim Adresi</div>
+                    <div class="kiosk-info-val" style="font-size:0.80rem;word-break:break-all;">{temel_url}</div>
+                </div>
+            </div>
+            <div class="kiosk-guide-box">
+                📲 <strong>Nasıl Kullanılır?</strong> Personel telefonundan sisteme giriş yapar, bu ekrandaki QR kodu okutarak tek tıkla giriş veya çıkış kaydını tamamlar.
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
         with st.expander("🔗 Test / Doğrudan Okutma Bağlantısı"):
-            st.code(tam_url, language="text")
+            st.code(tam_url, language="text")            
     st.divider()
     with st.expander("🔑 Telefonum Yok / Şarjım Bitti — 4 Haneli PIN ile Giriş/Çıkış", expanded=True):
         personeller = pdks_aktif_personelleri_getir(kurum_kodu=kurum_kodu)
@@ -834,15 +867,166 @@ def _kiosk_qr_paneli_render(kurum_kodu: str, nokta: str, yenileme_sn: int) -> No
         _kiosk_cevrimdisi_tampon_bileseni_goster(kurum_kodu=kurum_kodu, nokta=nokta)
 
 
-def pdks_bagimsiz_kiosk_ekrani_goster(varsayilan_kurum: str = "aziziye-asevi") -> None:    
+def pdks_bagimsiz_kiosk_ekrani_goster(varsayilan_kurum: str = "aziziye-asevi") -> None:
     """Bağlantı üzerinden TV/Tablet üzerinde sabitlenen Kiosk QR ekranı."""
     q_kurum = str(st.query_params.get("kurum", "")).strip().lower()
     kurum_kodu = q_kurum or varsayilan_kurum
 
-    st.markdown("## 🖥️ PDKS Kiosk QR Ekranı (Europe/Istanbul · UTC+03:00)")
-    st.caption("Bu ekran giriş kapısındaki TV, tablet veya bilgisayarda açık bırakılmak içindir; sistem verilerine erişim içermez.")
+    st.markdown(
+        """
+        <style>
+        .block-container {
+            max-width: 1080px !important;
+            padding-top: 2rem !important;
+            padding-bottom: 2.5rem !important;
+        }
+        .kiosk-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.72));
+            border: 1px solid rgba(56, 189, 248, 0.25);
+            border-radius: 16px;
+            padding: 18px 24px;
+            margin-bottom: 18px;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+        }
+        .kiosk-header-title {
+            font-size: 1.55rem;
+            font-weight: 800;
+            color: #f8fafc;
+            letter-spacing: -0.02em;
+            margin: 0;
+        }
+        .kiosk-header-sub {
+            font-size: 0.86rem;
+            color: #94a3b8;
+            margin-top: 4px;
+        }
+        .kiosk-live-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 6px 13px;
+            border-radius: 999px;
+            background: rgba(16, 185, 129, 0.14);
+            border: 1px solid rgba(16, 185, 129, 0.45);
+            color: #34d399;
+            font-size: 0.78rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+        }
+        .kiosk-qr-card {
+            background: #ffffff;
+            border-radius: 20px;
+            padding: 20px 18px 14px 18px;
+            text-align: center;
+            box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+            border: 2px solid rgba(16, 185, 129, 0.35);
+            transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+        }
+        .kiosk-qr-card:hover {
+            transform: translateY(-4px);
+            border-color: #10b981;
+            box-shadow: 0 20px 42px rgba(16, 185, 129, 0.25);
+        }
+        .kiosk-qr-caption {
+            margin-top: 12px;
+            font-size: 0.80rem;
+            color: #334155;
+        }
+        .kiosk-clock-card {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(15, 23, 42, 0.90));
+            border: 1px solid rgba(16, 185, 129, 0.32);
+            border-radius: 14px;
+            padding: 14px 20px;
+            margin-bottom: 12px;
+            transition: transform 0.2s ease, border-color 0.2s ease;
+        }
+        .kiosk-clock-card:hover {
+            transform: translateY(-2px);
+            border-color: rgba(16, 185, 129, 0.70);
+        }
+        .kiosk-clock-label {
+            font-size: 0.75rem;
+            font-weight: 800;
+            letter-spacing: 0.1em;
+            color: #34d399;
+        }
+        .kiosk-clock-time {
+            font-size: 2.1rem;
+            font-weight: 800;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            color: #f8fafc;
+            letter-spacing: 0.04em;
+        }
+        .kiosk-info-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+        .kiosk-info-item {
+            background: rgba(15, 23, 42, 0.86);
+            border: 1px solid rgba(148, 163, 184, 0.20);
+            border-radius: 12px;
+            padding: 11px 14px;
+            transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+        }
+        .kiosk-info-item:hover {
+            transform: translateY(-2px);
+            border-color: rgba(56, 189, 248, 0.55);
+            background: rgba(30, 41, 59, 0.92);
+        }
+        .kiosk-info-lbl {
+            font-size: 0.74rem;
+            color: #94a3b8;
+            font-weight: 600;
+            margin-bottom: 3px;
+        }
+        .kiosk-info-val {
+            font-size: 0.90rem;
+            color: #f1f5f9;
+            font-weight: 700;
+        }
+        .kiosk-guide-box {
+            background: rgba(56, 189, 248, 0.10);
+            border: 1px solid rgba(56, 189, 248, 0.28);
+            border-radius: 12px;
+            padding: 11px 14px;
+            font-size: 0.84rem;
+            color: #e2e8f0;
+            line-height: 1.45;
+            margin-bottom: 10px;
+        }
+        div[data-testid="stExpander"] {
+            background: rgba(15, 23, 42, 0.78) !important;
+            border: 1px solid rgba(148, 163, 184, 0.22) !important;
+            border-radius: 12px !important;
+            transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
+        }
+        div[data-testid="stExpander"]:hover {
+            border-color: rgba(251, 191, 36, 0.50) !important;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35) !important;
+        }
+        </style>
+        <div class="kiosk-header">
+            <div>
+                <div class="kiosk-header-title">🖥️ PDKS Kiosk QR Ekranı</div>
+                <div class="kiosk-header-sub">Giriş kapısındaki TV, tablet veya bilgisayarda açık bırakılmak için tasarlanmıştır · Sistem verilerine erişim içermez.</div>
+            </div>
+            <div class="kiosk-live-badge">● CANLI YAYIN</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-    c1, c2 = st.columns([1.4, 1.4])
+    c1, c2 = st.columns([1.4, 1.4], gap="medium")   
     with c1:
         secilen_kurum = st.text_input("Kurum Kodu", value=kurum_kodu, key="bagimsiz_kiosk_kurum").strip().lower() or varsayilan_kurum
 
