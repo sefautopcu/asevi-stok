@@ -1083,6 +1083,46 @@ def pdks_yonetim_paneli_goster(
         else "📱 Cihaz Kilitleri & Onay Talepleri"
     )
 
+    st.markdown(
+        """
+        <style>
+        /* PDKS panelindeki secondary/primary butonlari kibar ve kompakt yap */
+        div[data-testid="stTabs"] button[kind="secondary"],
+        div[data-testid="stTabs"] button[kind="primary"] {
+            min-height: 38px !important;
+            height: 38px !important;
+            padding: 0 16px !important;
+            border-radius: 10px !important;
+            font-size: 0.85rem !important;
+            font-weight: 600 !important;
+            text-align: center !important;
+            justify-content: center !important;
+            align-items: center !important;
+            box-shadow: none !important;
+            transition: all 0.18s ease !important;
+        }
+        div[data-testid="stTabs"] button[kind="secondary"] p,
+        div[data-testid="stTabs"] button[kind="primary"] p {
+            font-size: 0.85rem !important;
+            font-weight: 600 !important;
+            text-align: center !important;
+            white-space: nowrap !important;
+        }
+        div[data-testid="stTabs"] button[kind="secondary"]:hover {
+            transform: translateY(-1px) !important;
+            border-color: rgba(56, 189, 248, 0.55) !important;
+            background: rgba(30, 41, 59, 0.92) !important;
+        }
+        div[data-testid="stTabs"] div[data-testid="stVerticalBlockBorderWrapper"] {
+            background: rgba(15, 23, 42, 0.65) !important;
+            border: 1px solid rgba(148, 163, 184, 0.18) !important;
+            border-radius: 12px !important;
+            padding: 12px 16px !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
     sekme_kiosk, sekme_kayitlar, sekme_cihazlar, sekme_ayar = st.tabs(
         [
             "🖥️ Kiosk QR Ekranı (Canlı)",
@@ -1622,6 +1662,7 @@ def pdks_yonetim_paneli_goster(
                             value=kayitli_pin,
                             max_chars=4,
                             placeholder="Örn: 1234",
+                            label_visibility="collapsed",
                             key=f"admin_pin_in_{kurum_kodu}_{pid}_{idx}",
                         ).strip()
                         guncel_pinler[pid] = yeni_pin
