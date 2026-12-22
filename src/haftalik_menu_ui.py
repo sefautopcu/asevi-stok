@@ -453,35 +453,38 @@ def haftalik_menu_planlama_sayfasi(
     # SEKME 2: OTOMATİK MALZEME & SATIN ALMA LİSTESİ
     # ---------------------------------------------------------
     with sekme_ihtiyac:
-        st.markdown("#### 🛒 Seçili Hafta İçin Otomatik Malzeme İhtiyaç ve Eksik Stok Analizi")
+        st.markdown(f"#### 🛒 Seçili Hafta ({secili_hafta}) İçin Otomatik Malzeme İhtiyaç ve Eksik Stok Analizi")
         st.caption(
             "Kayıtlı **Hazır Yemek Reçeteleri** malzeme gramajları, planlanan porsiyon sayılarıyla çarpılır; "
             "mevcut depo stoğu ve kritik eşiklerle kıyaslanır."
         )
+        secili_hafta_analiz = recete_malzeme_ihtiyaci_hesapla(
+            gosterilecek, receteler, girisler, kritik_seviyeler
+        )
         if not receteler:
             st.info("ℹ️ Reçete malzeme çarpanlarının hesaplanabilmesi için 'Hazır Yemek Reçeteleri' modülünde reçete tanımlı olmalıdır.")
 
-        if analiz["ihtiyac_satirlari"]:
+        if secili_hafta_analiz["ihtiyac_satirlari"]:
             st.markdown("**📋 Tüm Malzeme İhtiyaç Tablosu**")
-            ozel_html_tablo_goster(analiz["ihtiyac_satirlari"])
+            ozel_html_tablo_goster(secili_hafta_analiz["ihtiyac_satirlari"])
 
             st.markdown("**🚨 Satın Alınması Gereken Eksik Malzemeler**")
-            if analiz["eksik_satirlari"]:
-                ozel_html_tablo_goster(analiz["eksik_satirlari"])
+            if secili_hafta_analiz["eksik_satirlari"]:
+                ozel_html_tablo_goster(secili_hafta_analiz["eksik_satirlari"])
                 eksik_excel = tablo_to_excel_bytes(
-                    analiz["eksik_satirlari"],
+                    secili_hafta_analiz["eksik_satirlari"],
                     f"Aziziye Aşevi - Eksik Malzeme Satın Alma Listesi ({secili_hafta})",
                 )
                 eksik_pdf = tablo_to_html_pdf_bytes(
                     f"Aziziye Aşevi - Eksik Malzeme Satın Alma Listesi ({secili_hafta})",
-                    analiz["eksik_satirlari"],
+                    secili_hafta_analiz["eksik_satirlari"],
                 )
                 ortak_indirme_alani(eksik_excel, eksik_pdf, f"eksik_malzeme_{secili_hafta}", "eksik_malzeme_rapor")
             else:
                 st.success("✅ Seçili haftadaki tüm reçete malzemeleri için mevcut depo stoğu ve kritik eşik yeterlidir!")
         else:
             st.info("📭 Hesaplanacak eşleşmiş reçete/malzeme ihtiyacı bulunmuyor.")
-
+            
     # ---------------------------------------------------------
     # SEKME 3: DURUM GÜNCELLEME & SİLME
     # ---------------------------------------------------------

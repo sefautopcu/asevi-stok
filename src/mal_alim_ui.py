@@ -292,6 +292,32 @@ def mal_alimi_sayfasi(
                         "islem_yapan": islem_yapan_kisi,
                     }
 
+                    # --- BİRİM FİYAT ARTIŞ ALARMI (%15 VE ÜZERİ) ---
+                    onceki_alimlar = [
+                        g for g in st.session_state.girisler
+                        if isinstance(g, dict) and str(g.get("urun", "")).strip().upper() == urun_temiz
+                    ]
+                    fiyat_alarm_mesaji = ""
+                    if onceki_alimlar:
+                        son_alim = onceki_alimlar[-1]
+                        try:
+                            if son_alim.get("birim_fiyat") is not None:
+                                eski_birim_fiyat = float(son_alim.get("birim_fiyat") or 0)
+                            else:
+                                eski_mik = float(son_alim.get("miktar") or 0)
+                                eski_birim_fiyat = (float(son_alim.get("fiyat") or 0) / eski_mik) if eski_mik > 0 else 0.0
+                        except (TypeError, ValueError):
+                            eski_birim_fiyat = 0.0
+
+                        if eski_birim_fiyat > 0:
+                            artis_yuzde = ((float(fiyat) - eski_birim_fiyat) / eski_birim_fiyat) * 100.0
+                            if artis_yuzde >= 15.0:
+                                fiyat_alarm_mesaji = (
+                                    f"🚨 **Birim Fiyat Artış Alarmı!** **{urun_temiz}** ürününün birim fiyatı "
+                                    f"bir önceki alıma göre (**{eski_birim_fiyat:,.2f} ₺** → **{float(fiyat):,.2f} ₺**) "
+                                    f"**%{artis_yuzde:.1f}** arttı."
+                                )
+
                     st.session_state.girisler.append(yeni_kayit_obj)
                     st.session_state["son_eklenen_fatura_id"] = yeni_kayit_id
                     verileri_kaydet(st.session_state.girisler)
@@ -301,6 +327,8 @@ def mal_alimi_sayfasi(
                         if yeni_firma_eklendi_mi
                         else ""
                     )
+                    if fiyat_alarm_mesaji:
+                        st.warning(fiyat_alarm_mesaji)
                     st.markdown(
                         f"""
                         <div style="background-color: rgba(16, 185, 129, 0.15); border: 1px solid #10b981; color: #10b981; padding: 14px 18px; border-radius: 14px; margin: 16px 0; font-weight: 600; font-size: 15px;">
@@ -310,8 +338,8 @@ def mal_alimi_sayfasi(
                         unsafe_allow_html=True,
                     )
                     st.balloons()
-                    time.sleep(1)
-                    st.rerun()
+                    time.sleep(2.5 if fiyat_alarm_mesaji else 1)
+                    st.rerun()                    
 
         # --- KAYIT GÜNCELLEME (DÜZENLEME - TEKİL & TOPLU) BÖLÜMÜ ---
         st.markdown("---")

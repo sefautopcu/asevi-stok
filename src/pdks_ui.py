@@ -650,6 +650,109 @@ def _kiosk_okutma_noktalari_yonetimi_goster(
 
     return noktalar
 
+def _kiosk_cevrimdisi_tampon_bileseni_goster(kurum_kodu: str, nokta: str) -> None:
+    """İnternet kesintisinde Kiosk hareketlerini tarayıcı localStorage'ında tutar."""
+    safe_kurum = str(kurum_kodu or "").replace('"', "")
+    safe_nokta = str(nokta or "").replace('"', "")
+    components.html(
+        f"""
+        <div id="pdks-offline-kutu" style="font-family:sans-serif;background:rgba(15,23,42,0.88);
+             border:1px solid rgba(148,163,184,0.28);border-radius:10px;padding:12px 14px;color:#e2e8f0;font-size:13px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <span id="pdks-net-durum" style="font-weight:700;color:#34d399;">🟢 Bağlantı Aktif</span>
+                <span id="pdks-kuyruk-sayisi" style="color:#94a3b8;">Tamponda: 0 kayıt</span>
+            </div>
+            <div id="pdks-offline-form" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <input id="off-pid" type="text" placeholder="Personel ID (örn: PER-001)"
+                       style="padding:6px 8px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#f8fafc;width:180px;" />
+                <input id="off-pin" type="password" maxlength="4" placeholder="4 Haneli PIN"
+                       style="padding:6px 8px;border-radius:6px;border:1px solid #334155;background:#0f172a;color:#f8fafc;width:110px;" />
+                <button id="off-kaydet-btn" type="button"
+                        style="padding:6px 12px;border-radius:6px;border:none;background:#f59e0b;color:#0f172a;font-weight:700;cursor:pointer;">
+                    💾 Tampona Kaydet
+                </button>
+                <button id="off-temizle-btn" type="button"
+                        style="padding:6px 10px;border-radius:6px;border:1px solid #475569;background:transparent;color:#cbd5e1;cursor:pointer;">
+                    Tamponu Temizle
+                </button>
+            </div>
+            <div id="pdks-offline-mesaj" style="margin-top:6px;color:#fde68a;font-size:12px;"></div>
+            <pre id="pdks-offline-liste" style="display:none;margin-top:8px;max-height:110px;overflow:auto;
+                 background:#020617;padding:8px;border-radius:6px;font-size:11px;color:#93c5fd;"></pre>
+        </div>
+        <script>
+        (function() {{
+            const KEY = "asevi_pdks_offline_queue_{safe_kurum}";
+            const durumEl = document.getElementById("pdks-net-durum");
+            const sayacEl = document.getElementById("pdks-kuyruk-sayisi");
+            const mesajEl = document.getElementById("pdks-offline-mesaj");
+            const listeEl = document.getElementById("pdks-offline-liste");
+
+            function kuyrukOku() {{
+                try {{
+                    return JSON.parse(window.parent.localStorage.getItem(KEY) || "[]");
+                }} catch (e) {{
+                    return [];
+                }}
+            }}
+
+            function kuyrukYaz(liste) {{
+                try {{
+                    window.parent.localStorage.setItem(KEY, JSON.stringify(liste));
+                }} catch (e) {{}}
+            }}
+
+            function ekraniGuncelle() {{
+                const online = navigator.onLine;
+                durumEl.textContent = online ? "🟢 Bağlantı Aktif" : "🟠 Çevrimdışı Mod (Tampon Devrede)";
+                durumEl.style.color = online ? "#34d399" : "#fbbf24";
+                const liste = kuyrukOku();
+                sayacEl.textContent = "Tamponda: " + liste.length + " kayıt";
+                if (liste.length > 0) {{
+                    listeEl.style.display = "block";
+                    listeEl.textContent = liste.map((k, i) =>
+                        (i + 1) + ". " + k.zaman + " | " + k.personel_id + " | " + k.nokta
+                    ).join("\\n");
+                }} else {{
+                    listeEl.style.display = "none";
+                }}
+            }}
+
+            document.getElementById("off-kaydet-btn").addEventListener("click", function() {{
+                const pid = (document.getElementById("off-pid").value || "").trim();
+                const pin = (document.getElementById("off-pin").value || "").trim();
+                if (!pid || pin.length !== 4) {{
+                    mesajEl.textContent = "Lütfen Personel ID ve 4 haneli PIN girin.";
+                    return;
+                }}
+                const liste = kuyrukOku();
+                liste.push({{
+                    kurum_kodu: "{safe_kurum}",
+                    nokta: "{safe_nokta}",
+                    personel_id: pid,
+                    pin: pin,
+                    zaman: new Date().toISOString().slice(0, 19).replace("T", " ")
+                }});
+                kuyrukYaz(liste);
+                document.getElementById("off-pin").value = "";
+                mesajEl.textContent = "✅ Hareket çevrimdışı tampona kaydedildi (" + pid + "). Bağlantı gelince işleyin.";
+                ekraniGuncelle();
+            }});
+
+            document.getElementById("off-temizle-btn").addEventListener("click", function() {{
+                kuyrukYaz([]);
+                mesajEl.textContent = "Tampon temizlendi.";
+                ekraniGuncelle();
+            }});
+
+            window.addEventListener("online", ekraniGuncelle);
+            window.addEventListener("offline", ekraniGuncelle);
+            ekraniGuncelle();
+        }})();
+        </script>
+        """,
+        height=170,
+    )
 
 def _kiosk_qr_paneli_render(kurum_kodu: str, nokta: str, yenileme_sn: int) -> None:
     ayarlar = pdks_ayarlarini_getir(kurum_kodu)
@@ -723,8 +826,15 @@ def _kiosk_qr_paneli_render(kurum_kodu: str, nokta: str, yenileme_sn: int) -> No
                 else:
                     st.error(msg_pin)
 
+    with st.expander("📡 Çevrimdışı Tampon (İnternet Kesintisi Yedek Kuyruğu)", expanded=False):
+        st.caption(
+            "İnternet kesildiğinde personelin giriş/çıkış hareketi tarayıcı hafızasında güvenle bekletilir. "
+            "Bağlantı geri geldiğinde listeden kontrol edip işleyebilirsiniz."
+        )
+        _kiosk_cevrimdisi_tampon_bileseni_goster(kurum_kodu=kurum_kodu, nokta=nokta)
 
-def pdks_bagimsiz_kiosk_ekrani_goster(varsayilan_kurum: str = "aziziye-asevi") -> None:
+
+def pdks_bagimsiz_kiosk_ekrani_goster(varsayilan_kurum: str = "aziziye-asevi") -> None:    
     """Bağlantı üzerinden TV/Tablet üzerinde sabitlenen Kiosk QR ekranı."""
     q_kurum = str(st.query_params.get("kurum", "")).strip().lower()
     kurum_kodu = q_kurum or varsayilan_kurum
