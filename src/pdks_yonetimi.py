@@ -4,8 +4,10 @@ import datetime
 import hashlib
 import hmac
 import io
+import json
 import math
 import os
+import secrets
 import socket
 import sqlite3
 import time
@@ -73,11 +75,23 @@ def _sqlite_baglanti() -> sqlite3.Connection:
             izinli_yaricap_metre INTEGER NOT NULL DEFAULT 150,
             yerel_ag_oneki TEXT DEFAULT '192.168.',
             qr_yenileme_saniye INTEGER NOT NULL DEFAULT 10,
+            okutma_noktalari TEXT DEFAULT '["Ana Giriş", "Mutfak Kapısı", "Depo Girişi"]',
             guncelleme_zamani TEXT NOT NULL
         )
         """
     )
-    conn.execute(
+    # Mevcut veritabanlarında eksikse okutma_noktalari sütununu güvenle ekle
+    mevcut_sutunlar = [
+        row["name"] for row in conn.execute("PRAGMA table_info(pdks_ayarlar)").fetchall()
+    ]
+    if "okutma_noktalari" not in mevcut_sutunlar:
+        conn.execute(
+            """
+            ALTER TABLE pdks_ayarlar
+            ADD COLUMN okutma_noktalari TEXT DEFAULT '["Ana Giriş", "Mutfak Kapısı", "Depo Girişi"]'
+            """
+        )
+    conn.execute(        
         """
         CREATE TABLE IF NOT EXISTS pdks_hareketleri (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -282,9 +296,19 @@ def haversine_mesafe_metre(lat1: float, lon1: float, lat2: float, lon2: float) -
     return 2.0 * r * math.atan2(math.sqrt(a), math.sqrt(1.0 - a))
 
 
+@st.cache_data(ttl=60, show_spinner=False)
+def _pdks_ayarlarini_getir_onbellekli(kurum_kodu: str) -> Dict[str, Any]:
+    """Kurumun PDKS ayarlarını 60 saniye önbellekli olarak okur."""
+    return _pdks_ayarlarini_getir_ham(kurum_kodu)
+
+
 def pdks_ayarlarini_getir(kurum_kodu: str = "default") -> Dict[str, Any]:
     """Kurumun PDKS ayarlarını önce Supabase'den, yoksa yerel SQLite'tan okur."""
-    sb = _supabase_istemcisi()
+    return dict(_pdks_ayarlarini_getir_onbellekli(kurum_kodu))
+
+
+def _pdks_ayarlarini_getir_ham(kurum_kodu: str = "default") -> Dict[str, Any]:
+    sb = _supabase_istemcisi()  
     if sb is not None:
         try:
             res = (
@@ -308,8 +332,15 @@ def pdks_ayarlarini_getir(kurum_kodu: str = "default") -> Dict[str, Any]:
         ).fetchone()
         if satir:
             veri = dict(VARSAYILAN_AYARLAR)
-            veri.update(dict(satir))
-            return veri
+            satir_dict = dict(satir)
+            ham_nokta = satir_dict.get("okutma_noktalari")
+            if isinstance(ham_nokta, str):
+                try:
+                    satir_dict["okutma_noktalari"] = json.loads(ham_nokta)
+                except Exception:
+                    satir_dict["okutma_noktalari"] = list(VARSAYILAN_AYARLAR["okutma_noktalari"])
+            veri.update(satir_dict)
+            return veri        
     finally:
         conn.close()
 
@@ -363,8 +394,9 @@ def pdks_ayarlarini_kaydet(kurum_kodu: str, ayarlar: Dict[str, Any]) -> Tuple[bo
             """
             INSERT INTO pdks_ayarlar (
                 kurum_kodu, calisma_modu, merkez_enlem, merkez_boylam,
-                izinli_yaricap_metre, yerel_ag_oneki, qr_yenileme_saniye, guncelleme_zamani
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                izinli_yaricap_metre, yerel_ag_oneki, qr_yenileme_saniye,
+                okutma_noktalari, guncelleme_zamani
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(kurum_kodu) DO UPDATE SET
                 calisma_modu = excluded.calisma_modu,
                 merkez_enlem = excluded.merkez_enlem,
@@ -372,6 +404,7 @@ def pdks_ayarlarini_kaydet(kurum_kodu: str, ayarlar: Dict[str, Any]) -> Tuple[bo
                 izinli_yaricap_metre = excluded.izinli_yaricap_metre,
                 yerel_ag_oneki = excluded.yerel_ag_oneki,
                 qr_yenileme_saniye = excluded.qr_yenileme_saniye,
+                okutma_noktalari = excluded.okutma_noktalari,
                 guncelleme_zamani = excluded.guncelleme_zamani
             """,
             (
@@ -382,17 +415,22 @@ def pdks_ayarlarini_kaydet(kurum_kodu: str, ayarlar: Dict[str, Any]) -> Tuple[bo
                 kayit["izinli_yaricap_metre"],
                 kayit["yerel_ag_oneki"],
                 kayit["qr_yenileme_saniye"],
+                json.dumps(kayit["okutma_noktalari"], ensure_ascii=False),
                 kayit["guncelleme_zamani"],
             ),
-        )
+        )            
         conn.commit()
     finally:
         conn.close()
 
+    try:
+        _pdks_ayarlarini_getir_onbellekli.clear()
+    except Exception:
+        pass
+
     if sb_uyari:
         return True, f"PDKS ayarları yerele kaydedildi{sb_uyari}"
     return True, "PDKS ayarları başarıyla kaydedildi."
-
 
 def lokasyon_dogrula(
     ayarlar: Dict[str, Any],
@@ -428,15 +466,26 @@ def lokasyon_dogrula(
     return True, "Standart", "Doğrulandı"
 
 
-def _dakika_farki(giris_saati: str, cikis_saati: str) -> int:
+def _dakika_farki(
+    giris_saati: str,
+    cikis_saati: str,
+    giris_tarihi: Optional[str] = None,
+    cikis_tarihi: Optional[str] = None,
+) -> int:
     try:
-        t1 = datetime.datetime.strptime(giris_saati[:5], "%H:%M")
-        t2 = datetime.datetime.strptime(cikis_saati[:5], "%H:%M")
-        fark = int((t2 - t1).total_seconds() // 60)
+        t1_saat = datetime.datetime.strptime(giris_saati[:5], "%H:%M")
+        t2_saat = datetime.datetime.strptime(cikis_saati[:5], "%H:%M")
+        if giris_tarihi and cikis_tarihi:
+            dt1 = datetime.datetime.strptime(f"{giris_tarihi[:10]} {giris_saati[:5]}", "%Y-%m-%d %H:%M")
+            dt2 = datetime.datetime.strptime(f"{cikis_tarihi[:10]} {cikis_saati[:5]}", "%Y-%m-%d %H:%M")
+            return max(0, int((dt2 - dt1).total_seconds() // 60))
+        fark = int((t2_saat - t1_saat).total_seconds() // 60)
+        if fark < 0:
+            # Gece vardiyası: çıkış ertesi güne sarkmışsa 24 saat (1440 dk) ekle
+            fark += 1440
         return max(0, fark)
     except Exception:
         return 0
-
 
 def pdks_okutma_isle(
     kurum_kodu: str,
@@ -490,12 +539,30 @@ def pdks_okutma_isle(
         ),
         None,
     )
+    if acik_kayit is None:
+        dun_str = (simdi - datetime.timedelta(days=1)).strftime("%Y-%m-%d")
+        dunku_kayitlar = pdks_gunluk_kayitlari_getir(kurum_kodu=kurum_kodu, tarih=dun_str)
+
+        acik_kayit = next(
+            (
+                k
+                for k in dunku_kayitlar
+                if str(k.get("personel_id")) == str(personel_id) and not k.get("cikis_saati")
+            ),
+            None,
+        )
 
     sb = _supabase_istemcisi()
     sb_uyari = ""
 
     if acik_kayit:
-        toplam_dk = _dakika_farki(str(acik_kayit.get("giris_saati", saat_str)), saat_str)
+        acik_tarih = str(acik_kayit.get("tarih") or bugun_str)
+        toplam_dk = _dakika_farki(
+            str(acik_kayit.get("giris_saati", saat_str)),
+            saat_str,
+            giris_tarihi=acik_tarih,
+            cikis_tarihi=bugun_str,
+        )
         yeni_konum = f"{acik_kayit.get('konum_bilgisi', '')} -> Çıkış: {konum_bilgisi}"
         if sb is not None:
             try:
@@ -512,7 +579,7 @@ def pdks_okutma_isle(
                         .update(guncelle_veri)
                         .eq("kurum_kodu", kurum_kodu)
                         .eq("personel_id", str(personel_id))
-                        .eq("tarih", bugun_str)
+                        .eq("tarih", acik_tarih)
                         .is_("cikis_saati", "null")
                         .execute()
                     )
@@ -533,13 +600,13 @@ def pdks_okutma_isle(
                     yeni_konum,
                     kurum_kodu,
                     str(personel_id),
-                    bugun_str,
+                    acik_tarih,
                 ),
             )
             conn.commit()
         finally:
             conn.close()
-
+            
         return True, f"✅ ÇIKIŞ kaydedildi ({saat_str}) • Süre: {toplam_dk} dk • {konum_bilgisi}{sb_uyari}"
 
     yeni_kayit = {
@@ -789,11 +856,10 @@ def pdks_personel_pin_dogrula(
     harita = pdks_pin_haritasi_getir(kurum_kodu)
     kayitli_pin = harita.get(str(personel_id).strip())
     if not kayitli_pin and otomatik_ata:
-        # Henüz PIN tanımlanmamışsa deterministik 4 haneli başlangıç PIN'i üret ve kaydet
-        ham_sayi = int(hashlib.sha256(f"{kurum_kodu}:{personel_id}".encode()).hexdigest()[:8], 16)
-        kayitli_pin = f"{1000 + (ham_sayi % 9000)}"
+        # Henüz PIN tanımlanmamışsa kriptografik olarak güvenli rastgele 4 haneli PIN üret
+        kayitli_pin = f"{1000 + secrets.randbelow(9000)}"
         harita[str(personel_id).strip()] = kayitli_pin
-        pdks_pin_kaydet(kurum_kodu, harita)
+        pdks_pin_kaydet(kurum_kodu, harita)        
 
     if not kayitli_pin or not hmac.compare_digest(pin_temiz, str(kayitli_pin)):
         return False, "Girdiğiniz 4 haneli PDKS PIN kodu hatalı!"
@@ -1407,43 +1473,228 @@ def pdks_pin_kaydi_onayla_veya_reddet(
     hedef["onay_zamani"] = simdi_str
     _pdks_pin_onay_kuyrugu_kaydet(kid, liste)
 
-    # Supabase ve SQLite pdks_hareketleri satırında da durumu görünür kıl
+    # Supabase ve SQLite pdks_hareketleri satırında yalnızca ilgili hareketi güncelle
     not_ek = f" • {yeni_durum} ({onaylayan_kullanici})"
+    hedef_saat = str(hedef.get("saat") or "").strip()
+    hedef_tip = str(hedef.get("islem_tipi") or "").strip()
+    saat_kolonu = "cikis_saati" if hedef_tip == "Çıkış" else "giris_saati"
+
+    def _konum_guncelle(eski_konum_str: str) -> str:
+        if hedef_tip == "Çıkış":
+            return eski_konum_str.replace(" [Onay Bekliyor (PIN)]", f" [{yeni_durum} ({onaylayan_kullanici})]")
+        temiz = eski_konum_str.replace(" • Onay Bekliyor (PIN)", "")
+        return f"{temiz}{not_ek}"
+
     sb = _supabase_istemcisi()
     if sb is not None:
         try:
-            res = (
+            sorgu = (
                 sb.table("pdks_hareketleri")
-                .select("id,konum_bilgisi")
+                .select("id,konum_bilgisi,giris_saati,cikis_saati")
                 .eq("kurum_kodu", kid)
                 .eq("personel_id", str(hedef.get("personel_id")))
                 .eq("tarih", str(hedef.get("tarih")))
-                .limit(5)
-                .execute()
             )
+            if hedef_saat:
+                sorgu = sorgu.eq(saat_kolonu, hedef_saat)
+            res = sorgu.limit(1).execute()
             for row in res.data or []:
-                eski_konum = str(row.get("konum_bilgisi") or "")
-                temiz_konum = eski_konum.replace(" • Onay Bekliyor (PIN)", "")
+                yeni_konum = _konum_guncelle(str(row.get("konum_bilgisi") or ""))
                 sb.table("pdks_hareketleri").update(
-                    {"konum_bilgisi": f"{temiz_konum}{not_ek}"}
+                    {"konum_bilgisi": yeni_konum}
                 ).eq("id", row["id"]).execute()
         except Exception:
             pass
 
     conn = _sqlite_baglanti()
     try:
-        satirlar = conn.execute(
-            "SELECT id, konum_bilgisi FROM pdks_hareketleri WHERE kurum_kodu = ? AND personel_id = ? AND tarih = ?",
-            (kid, str(hedef.get("personel_id")), str(hedef.get("tarih"))),
-        ).fetchall()
+        if hedef_saat:
+            satirlar = conn.execute(
+                f"SELECT id, konum_bilgisi FROM pdks_hareketleri WHERE kurum_kodu = ? AND personel_id = ? AND tarih = ? AND {saat_kolonu} = ?",
+                (kid, str(hedef.get("personel_id")), str(hedef.get("tarih")), hedef_saat),
+            ).fetchall()
+        else:
+            satirlar = conn.execute(
+                "SELECT id, konum_bilgisi FROM pdks_hareketleri WHERE kurum_kodu = ? AND personel_id = ? AND tarih = ? ORDER BY id DESC LIMIT 1",
+                (kid, str(hedef.get("personel_id")), str(hedef.get("tarih"))),
+            ).fetchall()
         for s in satirlar:
-            eski_konum = str(s["konum_bilgisi"] or "").replace(" • Onay Bekliyor (PIN)", "")
+            yeni_konum = _konum_guncelle(str(s["konum_bilgisi"] or ""))
             conn.execute(
                 "UPDATE pdks_hareketleri SET konum_bilgisi = ? WHERE id = ?",
-                (f"{eski_konum}{not_ek}", s["id"]),
+                (yeni_konum, s["id"]),
             )
         conn.commit()
     finally:
-        conn.close()
+        conn.close()        
 
     return True, f"PIN hareketi '{yeni_durum}' olarak güncellendi."
+
+def pdks_puantaj_ozeti_hesapla(
+    kayitlar: List[Dict[str, Any]],
+    gunluk_mesai_dakika: int = 480,
+    ucret_haritasi: Optional[Dict[str, Dict[str, float]]] = None,
+    varsayilan_fazla_carpani: float = 1.5,
+    sgk_isci_orani: float = 0.14,
+    issizlik_orani: float = 0.01,
+    gelir_vergisi_orani: float = 0.15,
+    damga_vergisi_orani: float = 0.00759,
+) -> List[Dict[str, Any]]:   
+    """
+    Verilen PDKS hareket listesinden (QR ve PIN) personel bazlı otomatik puantaj özeti çıkarır.
+    - Onayı reddedilen PIN hareketlerini ('Reddedildi (PIN)') hesaba dahil etmez.
+    - Günlük standart mesai (varsayılan 480 dk / 8 saat) üzerinden fazla mesai ve eksik süreyi hesaplar.
+    """
+    standart_dk = max(60, int(gunluk_mesai_dakika or 480))
+    personel_map: Dict[str, Dict[str, Any]] = {}
+
+    for k in kayitlar or []:
+        konum = str(k.get("konum_bilgisi") or "")
+        if "Reddedildi (PIN)" in konum:
+            continue
+
+        pid = str(k.get("personel_id") or "").strip()
+        if not pid:
+            continue
+        pad = str(k.get("personel_adi") or k.get("personel_ad") or pid).strip()
+        tarih = str(k.get("tarih") or "").strip()[:10]
+        toplam_dk = int(k.get("toplam_dakika") or 0)
+        giris = str(k.get("giris_saati") or "").strip()
+        cikis = str(k.get("cikis_saati") or "").strip()
+
+        # Eğer çıkış yapılmış ama toplam_dakika 0 kalmışsa yeniden hesapla
+        if toplam_dk <= 0 and giris and cikis:
+            toplam_dk = _dakika_farki(giris, cikis)
+
+        if pid not in personel_map:
+            personel_map[pid] = {
+                "personel_id": pid,
+                "personel_adi": pad,
+                "gunler": set(),
+                "toplam_dakika": 0,
+                "acik_kayit_sayisi": 0,
+                "pin_onay_bekleyen": 0,
+            }
+
+        p = personel_map[pid]
+        if tarih:
+            p["gunler"].add(tarih)
+        p["toplam_dakika"] += max(0, toplam_dk)
+        if giris and not cikis:
+            p["acik_kayit_sayisi"] += 1
+        if "Onay Bekliyor (PIN)" in konum:
+            p["pin_onay_bekleyen"] += 1
+
+    ozet: List[Dict[str, Any]] = []
+    for p in personel_map.values():
+        gun_sayisi = len(p["gunler"])
+        hedef_dk = gun_sayisi * standart_dk
+        calisilan_dk = p["toplam_dakika"]
+        fark_dk = calisilan_dk - hedef_dk
+        fazla_dk = max(0, fark_dk)
+        eksik_dk = max(0, -fark_dk)
+
+        durum_parcalari: List[str] = []
+        if p["acik_kayit_sayisi"] > 0:
+            durum_parcalari.append(f"{p['acik_kayit_sayisi']} Çıkış Eksik")
+        if p["pin_onay_bekleyen"] > 0:
+            durum_parcalari.append(f"{p['pin_onay_bekleyen']} PIN Onay Bekliyor")
+        durum_metni = " | ".join(durum_parcalari) if durum_parcalari else "Tam"
+
+        # Opsiyonel ücret & tahmini kesinti hesaplaması
+        ucret_bilgi = (ucret_haritasi or {}).get(p["personel_id"], {})
+        saatlik_ucret = float(ucret_bilgi.get("saatlik_ucret", 0.0) or 0.0)
+        fazla_carpani = float(ucret_bilgi.get("fazla_carpani", varsayilan_fazla_carpani) or varsayilan_fazla_carpani)
+        normal_saat = max(0.0, (calisilan_dk - fazla_dk) / 60.0)
+        fazla_saat = fazla_dk / 60.0
+
+        brut_hakedis = round((normal_saat * saatlik_ucret) + (fazla_saat * saatlik_ucret * fazla_carpani), 2)
+        if brut_hakedis > 0:
+            sgk_kesinti = round(brut_hakedis * sgk_isci_orani, 2)
+            issizlik_kesinti = round(brut_hakedis * issizlik_orani, 2)
+            gv_matrahi = max(0.0, brut_hakedis - sgk_kesinti - issizlik_kesinti)
+            gelir_vergisi = round(gv_matrahi * gelir_vergisi_orani, 2)
+            damga_vergisi = round(brut_hakedis * damga_vergisi_orani, 2)
+            net_hakedis = round(brut_hakedis - sgk_kesinti - issizlik_kesinti - gelir_vergisi - damga_vergisi, 2)
+        else:
+            sgk_kesinti = 0.0
+            issizlik_kesinti = 0.0
+            gelir_vergisi = 0.0
+            damga_vergisi = 0.0
+            net_hakedis = 0.0
+
+        ozet.append(
+            {
+                "personel_id": p["personel_id"],
+                "personel_adi": p["personel_adi"],
+                "calisilan_gun": gun_sayisi,
+                "toplam_dakika": calisilan_dk,
+                "toplam_saat": round(calisilan_dk / 60.0, 2),
+                "hedef_dakika": hedef_dk,
+                "fazla_mesai_dakika": fazla_dk,
+                "fazla_mesai_saat": round(fazla_dk / 60.0, 2),
+                "eksik_sure_dakika": eksik_dk,
+                "eksik_sure_saat": round(eksik_dk / 60.0, 2),
+                "saatlik_ucret_tl": round(saatlik_ucret, 2),
+                "brut_hakedis_tl": brut_hakedis,
+                "tahmini_kesinti_tl": round(sgk_kesinti + issizlik_kesinti + gelir_vergisi + damga_vergisi, 2),
+                "tahmini_net_tl": net_hakedis,
+                "durum": durum_metni,
+            }
+        )            
+
+    ozet.sort(key=lambda x: str(x["personel_adi"]).lower())
+    return ozet
+
+def pdks_ucret_haritasi_getir(kurum_kodu: str = "aziziye-asevi") -> Dict[str, Dict[str, float]]:
+    """Kurumdaki personellerin saatlik ücret ve kesinti parametrelerini getirir."""
+    kid = str(kurum_kodu or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+    hedef_id = _izole_kv_anahtari(kid, "pdks_personel_ucretler")
+    sb = _supabase_istemcisi()
+    if sb is not None:
+        try:
+            res = (
+                sb.table("asevi_veritabani")
+                .select("veri")
+                .eq("id", hedef_id)
+                .limit(1)
+                .execute()
+            )
+            if res.data and isinstance(res.data[0].get("veri"), dict):
+                return dict(res.data[0]["veri"])
+        except Exception:
+            pass
+
+    try:
+        from src.yerel_db import yerel_ham_oku
+        durum, veri = yerel_ham_oku(hedef_id)
+        if durum == "ok" and isinstance(veri, dict):
+            return dict(veri)
+    except Exception:
+        pass
+    return {}
+
+
+def pdks_ucret_haritasi_kaydet(
+    kurum_kodu: str,
+    ucret_haritasi: Dict[str, Dict[str, float]],
+) -> Tuple[bool, str]:
+    """Personel bazlı saatlik ücret ve kesinti ayarlarını kaydeder."""
+    kid = str(kurum_kodu or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+    hedef_id = _izole_kv_anahtari(kid, "pdks_personel_ucretler")
+    try:
+        from src.yerel_db import yerel_ham_yaz
+        yerel_ham_yaz(hedef_id, ucret_haritasi)
+    except Exception:
+        pass
+
+    sb = _supabase_istemcisi()
+    if sb is not None:
+        try:
+            sb.table("asevi_veritabani").upsert(
+                {"id": hedef_id, "veri": ucret_haritasi}, on_conflict="id"
+            ).execute()
+        except Exception as exc:
+            return True, f"Ücret ayarları yerele kaydedildi (Supabase uyarısı: {exc})"
+
+    return True, "Personel ücret ayarları başarıyla kaydedildi."

@@ -32,7 +32,9 @@ from src.pdks_yonetimi import (
     pdks_pin_kaydi_onayla_veya_reddet,
     pdks_pin_haritasi_getir,
     pdks_pin_kaydet,
-
+    pdks_puantaj_ozeti_hesapla,
+    pdks_ucret_haritasi_getir,
+    pdks_ucret_haritasi_kaydet,
 )
 
 
@@ -73,9 +75,48 @@ def _cihaz_bilgisi_al() -> str:
         platform = "Mobil / Web Cihaz"
     return f"{platform} | {ua[:90]}"
 
+def _cihaz_id_bileseni_goster() -> None:
+    """Tarayıcı localStorage üzerinde kalıcı benzersiz cihaz kimliği üretir ve URL'ye ekler."""
+    components.html(
+        """
+        <script>
+        (function() {
+            const key = "asevi_pdks_device_id";
+            let did = "";
+            try {
+                did = window.parent.localStorage.getItem(key) || "";
+                if (!did) {
+                    const rand = (window.crypto && window.crypto.randomUUID)
+                        ? window.crypto.randomUUID().replace(/-/g, "")
+                        : (Date.now().toString(36) + Math.random().toString(36).slice(2, 12));
+                    did = "dev_" + rand.slice(0, 20);
+                    window.parent.localStorage.setItem(key, did);
+                }
+            } catch (e) {
+                return;
+            }
+            const params = new URLSearchParams(window.parent.location.search);
+            if (params.get("pdks_did") !== did) {
+                params.set("pdks_did", did);
+                window.parent.location.replace(window.parent.location.pathname + "?" + params.toString());
+            }
+        })();
+        </script>
+        """,
+        height=0,
+    )
+
 
 def _cihaz_imzasi_uret(kullanici_adi: str = "") -> str:
-    """Tarayıcı ve cihaz özelliklerinden kararlı cihaz parmak izi üretir."""
+    """Önce kalıcı cihaz kimliğini (localStorage), yoksa tarayıcı başlıklarını kullanır."""
+    cihaz_did = str(
+        st.query_params.get("pdks_did")
+        or st.session_state.get("pdks_device_id")
+        or ""
+    ).strip()
+    if cihaz_did:
+        st.session_state["pdks_device_id"] = cihaz_did
+        return hashlib.sha256(cihaz_did.encode("utf-8")).hexdigest()[:20]
     try:
         headers = st.context.headers
         ua = str(headers.get("User-Agent", "bilinmeyen-cihaz"))
@@ -85,6 +126,7 @@ def _cihaz_imzasi_uret(kullanici_adi: str = "") -> str:
         lang = ""
     ham = f"{ua}|{lang}".encode("utf-8")
     return hashlib.sha256(ham).hexdigest()[:20]
+
 
 
 def _qr_gorselden_metin_coz(goruntu_baytlari: bytes) -> str:
@@ -275,6 +317,98 @@ def _pdks_kayitlari_pdf_bytes_uret(
     cikti = pdf.output()
     return bytes(cikti) if isinstance(cikti, (bytes, bytearray)) else str(cikti).encode("latin-1")
 
+def _pdks_puantaj_pdf_bytes_uret(
+    kurum_kodu: str,
+    donem_etiketi: str,
+    satirlar: List[Dict[str, Any]],
+) -> Optional[bytes]:
+    """Otomatik puantaj özetini Türkçe karakter destekli yatay PDF (.pdf) olarak üretir."""
+    import os
+
+    try:
+        from fpdf import FPDF
+    except ImportError:
+        return None
+
+    pdf = FPDF(orientation="L", unit="mm", format="A4")
+    pdf.set_auto_page_break(auto=True, margin=12)
+    pdf.add_page()
+
+    font_adi = "Helvetica"
+    for aday_font in (
+        r"C:\Windows\Fonts\arial.ttf",
+        r"C:\Windows\Fonts\calibri.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ):
+        if os.path.isfile(aday_font):
+            pdf.add_font("TrFont", "", aday_font)
+            pdf.add_font("TrFont", "B", aday_font)
+            font_adi = "TrFont"
+            break
+
+    def _tr_guvenli(metin: Any) -> str:
+        s = str(metin if metin is not None else "-")
+        if font_adi == "TrFont":
+            return s
+        harita = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")
+        return s.translate(harita)
+
+    pdf.set_font(font_adi, "B", 14)
+    pdf.cell(0, 9, _tr_guvenli(f"PDKS Otomatik Puantaj Özeti Raporu ({kurum_kodu})"), ln=True)
+    pdf.set_font(font_adi, "", 10)
+    pdf.cell(
+        0,
+        7,
+        _tr_guvenli(
+            f"Dönem: {donem_etiketi}   |   Oluşturulma: {datetime.datetime.now().strftime('%d.%m.%Y %H:%M')}"
+        ),
+        ln=True,
+    )
+    pdf.ln(3)
+
+    basliklar = [
+        ("Personel ID", 30),
+        ("Ad Soyad", 52),
+        ("Gün", 16),
+        ("Toplam (Dk)", 24),
+        ("Toplam (Saat)", 25),
+        ("Fazla (Saat)", 25),
+        ("Eksik (Saat)", 25),
+        ("Durum", 55),
+    ]
+
+    pdf.set_fill_color(16, 185, 129)
+    pdf.set_text_color(4, 17, 12)
+    pdf.set_font(font_adi, "B", 9)
+    for baslik, genislik in basliklar:
+        pdf.cell(genislik, 8, _tr_guvenli(baslik), border=1, align="C", fill=True)
+    pdf.ln()
+
+    pdf.set_text_color(20, 20, 20)
+    pdf.set_font(font_adi, "", 8.5)
+    if not satirlar:
+        pdf.cell(sum(g for _, g in basliklar), 9, _tr_guvenli("Seçilen dönemde puantaj verisi bulunmuyor."), border=1, align="C")
+        pdf.ln()
+    else:
+        for s in satirlar:
+            degerler = [
+                (s.get("personel_id", "-"), 30),
+                (s.get("personel_adi", "-"), 52),
+                (s.get("calisilan_gun", 0), 16),
+                (s.get("toplam_dakika", 0), 24),
+                (s.get("toplam_saat", 0), 25),
+                (s.get("fazla_mesai_saat", 0), 25),
+                (s.get("eksik_sure_saat", 0), 25),
+                (s.get("durum", "-"), 55),
+            ]
+            for val, genislik in degerler:
+                pdf.cell(genislik, 7.5, _tr_guvenli(val)[:32], border=1, align="C")
+            pdf.ln()
+
+    cikti = pdf.output()
+    return bytes(cikti) if isinstance(cikti, (bytes, bytearray)) else str(cikti).encode("latin-1")
+
+
 def _gps_konum_bileseni_goster() -> None:
     """Mobil tarayıcıdan HTML5 Geolocation API ile GPS koordinatını alıp URL'yi yeniler."""
     components.html(
@@ -328,11 +462,12 @@ def pdks_personel_qr_sayfasi_goster(
     else:
         st.caption("💾 Veritabanı Modu: Yerel SQLite (Supabase istemcisi bulunamadı)")
 
+    _cihaz_id_bileseni_goster()
     ayarlar = pdks_ayarlarini_getir(kurum_kodu)
     mod = ayarlar.get("calisma_modu", "online_gps")
     cihaz_imzasi = _cihaz_imzasi_uret(aktif_kullanici_id)
     cihaz_bilgisi = _cihaz_bilgisi_al()
-
+    
     st.info(
         f"**Personel:** {aktif_kullanici_adi} (`{aktif_kullanici_id}`)  |  "
         f"**Kurum:** `{kurum_kodu}`  |  **Mod:** {PDKS_MODLARI.get(mod, mod)}"
@@ -832,9 +967,120 @@ def pdks_yonetim_paneli_goster(
                     key="pdks_pdf_indir_btn",
                 )
             else:
-                st.warning("PDF çıktısı için terminalde `pip install fpdf2` çalıştırın.")            
-    
+                st.warning("PDF çıktısı için terminalde `pip install fpdf2` çalıştırın.")
+
+        st.divider()
+        st.markdown("### 📊 Otomatik Puantaj Özeti")
+        c_m1, c_m2, c_m3 = st.columns(3)
+        with c_m1:
+            gunluk_saat = st.number_input(
+                "Günlük Standart Mesai (Saat)",
+                min_value=1.0,
+                max_value=16.0,
+                value=8.0,
+                step=0.5,
+                key="pdks_puantaj_gunluk_saat",
+            )
+        with c_m2:
+            fazla_carpani = st.number_input(
+                "Fazla Mesai Çarpanı",
+                min_value=1.0,
+                max_value=3.0,
+                value=1.5,
+                step=0.25,
+                key="pdks_puantaj_fazla_carpani",
+            )
+        with c_m3:
+            gv_yuzde = st.number_input(
+                "Tahmini Gelir Vergisi (%)",
+                min_value=0.0,
+                max_value=40.0,
+                value=15.0,
+                step=1.0,
+                key="pdks_puantaj_gv_orani",
+            )
+
+        ucret_haritasi = pdks_ucret_haritasi_getir(kurum_kodu)
+        if yonetici_yetkisi:
+            with st.expander("💰 Personel Bazlı Saatlik Ücret Tanımları (Opsiyonel)", expanded=False):
+                aktif_p_ucret = pdks_aktif_personelleri_getir(
+                    kurum_kodu=kurum_kodu,
+                    session_personeller=personel_listesi,
+                )
+                if not aktif_p_ucret:
+                    st.info("Aktif personel kaydı bulunamadı.")
+                else:
+                    yeni_ucret_map: Dict[str, Dict[str, float]] = {}
+                    for idx, p in enumerate(aktif_p_ucret):
+                        pid = str(p["id"]).strip()
+                        mevcut_u = ucret_haritasi.get(pid, {})
+                        c_u_ad, c_u_val = st.columns([2.2, 1.3])
+                        with c_u_ad:
+                            st.markdown(f"**{p['ad_soyad']}** (`{pid}`)")
+                        with c_u_val:
+                            val = st.number_input(
+                                "Saatlik Ücret (₺)",
+                                min_value=0.0,
+                                value=float(mevcut_u.get("saatlik_ucret", 0.0) or 0.0),
+                                step=10.0,
+                                key=f"pdks_ucret_{kurum_kodu}_{pid}_{idx}",
+                            )
+                            yeni_ucret_map[pid] = {
+                                "saatlik_ucret": val,
+                                "fazla_carpani": fazla_carpani,
+                            }
+                    if st.button("💾 Ücret Tanımlarını Kaydet", key=f"pdks_ucret_kaydet_{kurum_kodu}"):
+                        ok_u, msg_u = pdks_ucret_haritasi_kaydet(kurum_kodu, yeni_ucret_map)
+                        if ok_u:
+                            st.success(msg_u)
+                            st.rerun()
+                        else:
+                            st.error(msg_u)
+
+        puantaj_ozet = pdks_puantaj_ozeti_hesapla(
+            kayitlar=kayitlar,
+            gunluk_mesai_dakika=int(round(gunluk_saat * 60)),
+            ucret_haritasi=ucret_haritasi,
+            varsayilan_fazla_carpani=fazla_carpani,
+            gelir_vergisi_orani=gv_yuzde / 100.0,
+        )
+        if puantaj_ozet:
+            df_puantaj = pd.DataFrame(puantaj_ozet)
+            st.dataframe(df_puantaj, use_container_width=True, hide_index=True)
+
+            puantaj_tampon = io.BytesIO()
+            with pd.ExcelWriter(puantaj_tampon, engine="openpyxl") as writer:
+                df_puantaj.to_excel(writer, index=False, sheet_name="Puantaj_Ozeti")
+            puantaj_pdf_bytes = _pdks_puantaj_pdf_bytes_uret(
+                kurum_kodu=kurum_kodu,
+                donem_etiketi=rapor_etiketi,
+                satirlar=puantaj_ozet,
+            )
+            c_p_xl, c_p_pdf = st.columns(2)
+            with c_p_xl:
+                st.download_button(
+                    label="📥 Puantaj Özetini Excel (.xlsx) İndir",
+                    data=puantaj_tampon.getvalue(),
+                    file_name=f"pdks_puantaj_{dosya_eki}.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True,
+                    key="pdks_puantaj_excel_indir_btn",
+                )
+            with c_p_pdf:
+                if puantaj_pdf_bytes:
+                    st.download_button(
+                        label="📄 Puantaj Özetini PDF (.pdf) İndir",
+                        data=puantaj_pdf_bytes,
+                        file_name=f"pdks_puantaj_{dosya_eki}.pdf",
+                        mime="application/pdf",
+                        use_container_width=True,
+                        key="pdks_puantaj_pdf_indir_btn",
+                    )
+                else:
+                    st.warning("PDF çıktısı için terminalde `pip install fpdf2` çalıştırın.")
+                    
     with sekme_cihazlar:
+        
         if not yonetici_yetkisi:
             st.warning("Cihaz kilitlerini ve değişiklik taleplerini yalnızca kurum yöneticisi yönetebilir.")
         else:
