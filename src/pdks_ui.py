@@ -826,7 +826,7 @@ def _kiosk_qr_paneli_render(kurum_kodu: str, nokta: str, yenileme_sn: int) -> No
         with st.expander("🔗 Test / Doğrudan Okutma Bağlantısı"):
             st.code(tam_url, language="text")            
     st.divider()
-    with st.expander("🔑 Telefonum Yok / Şarjım Bitti — 4 Haneli PIN ile Giriş/Çıkış", expanded=True):
+    with st.expander("🔑 Telefonum Yok / Şarjım Bitti — 4 Haneli PIN ile Giriş/Çıkış", expanded=False):
         personeller = pdks_aktif_personelleri_getir(kurum_kodu=kurum_kodu)
         if not personeller:
             st.info("PIN ile işlem yapabilmek için aktif personel kaydı bulunamadı.")
