@@ -1096,6 +1096,99 @@ def pdks_yonetim_paneli_goster(
     yenileme_sn = max(5, min(30, int(ayarlar.get("qr_yenileme_saniye", 10))))
 
     with sekme_kiosk:
+        st.markdown(
+            """
+            <style>
+            .kiosk-qr-card {
+                background: #ffffff;
+                border-radius: 20px;
+                padding: 20px 18px 14px 18px;
+                text-align: center;
+                box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+                border: 2px solid rgba(16, 185, 129, 0.35);
+                transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+            }
+            .kiosk-qr-card:hover {
+                transform: translateY(-4px);
+                border-color: #10b981;
+                box-shadow: 0 20px 42px rgba(16, 185, 129, 0.25);
+            }
+            .kiosk-qr-caption {
+                margin-top: 12px;
+                font-size: 0.80rem;
+                color: #334155;
+            }
+            .kiosk-clock-card {
+                display: flex;
+                align-items: baseline;
+                justify-content: space-between;
+                background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(15, 23, 42, 0.90));
+                border: 1px solid rgba(16, 185, 129, 0.32);
+                border-radius: 14px;
+                padding: 14px 20px;
+                margin-bottom: 12px;
+                transition: transform 0.2s ease, border-color 0.2s ease;
+            }
+            .kiosk-clock-card:hover {
+                transform: translateY(-2px);
+                border-color: rgba(16, 185, 129, 0.70);
+            }
+            .kiosk-clock-label {
+                font-size: 0.75rem;
+                font-weight: 800;
+                letter-spacing: 0.1em;
+                color: #34d399;
+            }
+            .kiosk-clock-time {
+                font-size: 2.1rem;
+                font-weight: 800;
+                font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+                color: #f8fafc;
+                letter-spacing: 0.04em;
+            }
+            .kiosk-info-grid {
+                display: grid;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 10px;
+                margin-bottom: 12px;
+            }
+            .kiosk-info-item {
+                background: rgba(15, 23, 42, 0.86);
+                border: 1px solid rgba(148, 163, 184, 0.20);
+                border-radius: 12px;
+                padding: 11px 14px;
+                transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+            }
+            .kiosk-info-item:hover {
+                transform: translateY(-2px);
+                border-color: rgba(56, 189, 248, 0.55);
+                background: rgba(30, 41, 59, 0.92);
+            }
+            .kiosk-info-lbl {
+                font-size: 0.74rem;
+                color: #94a3b8;
+                font-weight: 600;
+                margin-bottom: 3px;
+            }
+            .kiosk-info-val {
+                font-size: 0.90rem;
+                color: #f1f5f9;
+                font-weight: 700;
+            }
+            .kiosk-guide-box {
+                background: rgba(56, 189, 248, 0.10);
+                border: 1px solid rgba(56, 189, 248, 0.28);
+                border-radius: 12px;
+                padding: 11px 14px;
+                font-size: 0.84rem;
+                color: #e2e8f0;
+                line-height: 1.45;
+                margin-bottom: 10px;
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
         if yonetici_yetkisi:
             nokta_listesi = _kiosk_okutma_noktalari_yonetimi_goster(
                 kurum_kodu=kurum_kodu,
