@@ -63,7 +63,7 @@ def mal_alimi_sayfasi(
             st,
             [
                 ("🧾", "Toplam Alım Kalemi", toplam_kalem_sayisi, "Sisteme işlenen fatura satırları", "#38bdf8"),
-                ("💰", "Toplam Alım Tutarı", f"{toplam_alim_tutari:,.2f} ₺", "Kümülatif mal alım bedeli", "#10b981"),
+                ("💰", "Toplam Alım Tutarı", f"{toplam_alim_tutari:,.2f} ₺".replace(",", "X").replace(".", ",").replace("X", "."), "Kümülatif mal alım bedeli", "#10b981"),
                 ("📦", "Ürün Çeşidi", cesit_sayisi, "Farklı stok kalemi sayısı", "#f59e0b"),
                 ("🏢", "Aktif Tedarikçi", aktif_ted_sayisi, "Rehberde seçilebilir firma", "#a855f7"),
             ],
