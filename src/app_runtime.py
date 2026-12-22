@@ -1591,13 +1591,17 @@ if not st.session_state.oturum_aktif:
         _cerez_demo_kod = aday_token.split(":", 1)[1].strip().upper()
         aday_token = ""
 
+    _qp_oturum_token = str(st.query_params.get("oturum", "") or "").strip()
+    if not aday_token and _qp_oturum_token:
+        aday_token = _qp_oturum_token
+
     _qp_demo_kod = str(st.query_params.get("demo", "")).strip().upper() or _cerez_demo_kod or _yerel_demo_oturum_kodu_oku()
     if (
         not aday_token
         and not _qp_demo_kod
         and not _oturum_cerezi_hazir
         and not st.session_state.get("_cerez_beklemesi_yapildi")
-    ):
+    ):        
         _cerez_okuma_deneme = int(st.session_state.get("_cerez_okuma_deneme", 0))
         if _cerez_okuma_deneme < 6:
             st.session_state["_cerez_okuma_deneme"] = _cerez_okuma_deneme + 1
