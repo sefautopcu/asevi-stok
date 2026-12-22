@@ -1086,9 +1086,9 @@ def pdks_yonetim_paneli_goster(
     st.markdown(
         """
         <style>
-        /* PDKS panelindeki secondary/primary butonlari kibar ve kompakt yap */
-        div[data-testid="stTabs"] button[kind="secondary"],
-        div[data-testid="stTabs"] button[kind="primary"] {
+        /* PDKS panelindeki secondary/primary butonlari kesin olarak kibar ve kompakt yap */
+        div[data-testid="stTabs"] div[data-testid="stButton"] > button[kind="secondary"],
+        div[data-testid="stTabs"] div[data-testid="stButton"] > button[kind="primary"] {
             min-height: 38px !important;
             height: 38px !important;
             padding: 0 16px !important;
@@ -1101,18 +1101,19 @@ def pdks_yonetim_paneli_goster(
             box-shadow: none !important;
             transition: all 0.18s ease !important;
         }
-        div[data-testid="stTabs"] button[kind="secondary"] p,
-        div[data-testid="stTabs"] button[kind="primary"] p {
+        div[data-testid="stTabs"] div[data-testid="stButton"] > button[kind="secondary"] p,
+        div[data-testid="stTabs"] div[data-testid="stButton"] > button[kind="primary"] p {
             font-size: 0.85rem !important;
             font-weight: 600 !important;
             text-align: center !important;
             white-space: nowrap !important;
+            line-height: 1.2 !important;
         }
-        div[data-testid="stTabs"] button[kind="secondary"]:hover {
+        div[data-testid="stTabs"] div[data-testid="stButton"] > button[kind="secondary"]:hover {
             transform: translateY(-1px) !important;
             border-color: rgba(56, 189, 248, 0.55) !important;
             background: rgba(30, 41, 59, 0.92) !important;
-        }
+        }        
         div[data-testid="stTabs"] div[data-testid="stVerticalBlockBorderWrapper"] {
             background: rgba(15, 23, 42, 0.65) !important;
             border: 1px solid rgba(148, 163, 184, 0.18) !important;
