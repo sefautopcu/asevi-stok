@@ -137,6 +137,7 @@ Bu aydınlatma metni, **6698 sayılı Kişisel Verilerin Korunması Kanunu'nun (
   * *Kimlik ve İletişim Verileri:* İhtiyaç sahibi ve hane halkı ad-soyad, T.C. Kimlik / Hane Numarası, telefon numarası, açık adres ve bölge bilgisi.
   * *Sosyal Yardım ve Dağıtım Verileri:* Hane birey sayısı, günlük/haftalık sıcak yemek ve erzak teslimat kayıtları, rota teyit bilgileri (KVKK m.6 kapsamında hassasiyet arz eden yardım/durum kayıtları dahil).
   * *Personel ve Özlük Verileri:* Personel ad-soyad, T.C. Kimlik Numarası, görev unvanı, işe başlama tarihi, izin ve çalışma süresi kayıtları.
+  * *PDKS (Personel Devam Kontrol) ve Mesai Verileri:* Dinamik QR kod, kişisel PIN veya personel kartı (RFID/NFC) ile oluşturulan giriş/çıkış tarih ve saatleri, okutma noktası, vardiya, fazla/eksik mesai, otomatik puantaj ve kurum tarafından tanımlanması halinde opsiyonel saatlik ücret / tahmini hak ediş verileri. **Sistemde yüz tanıma, parmak izi veya retina taraması gibi hiçbir biyometrik (KVKK m.6) veri işlenmemektedir.**
   * *İşlem Güvenliği Verileri:* Sistem kullanıcı hesapları, rol/yetki tanımları ve denetim izi (Audit Log) kayıtları.
 * **Yazılım Sağlayıcı Tarafından İşlenen Veriler (Lisans & Destek Kapsamında):**
   * Kurum yetkilisinin Ad-Soyadı, Kurum/Firma Unvanı, Kurumsal E-Posta Adresi, Telefon Numarası ve lisans doğrulama kayıtları.
@@ -203,6 +204,7 @@ def _gizlilik_dialog_goster(bilgi: dict) -> None:
 
 #### 3. Oturum Güvenliği, Çerezler ve Denetim İzi
 * **Zorunlu Oturum Belirteçleri:** Sistem yalnızca kullanıcı oturumunun doğrulanması, arayüz tercihi ve kaba kuvvet (brute-force) saldırılarına karşı hız sınırlama güvenliği amacıyla zorunlu teknik oturum belirteçleri kullanır; reklam veya üçüncü taraf izleme çerezi kullanmaz.
+* **Biyometrik Veri Bulunmaması:** PDKS süreçleri QR kod, PIN ve isteğe bağlı personel kartı (RFID/NFC) yöntemleriyle yürütülür; hiçbir biyometrik veri (parmak izi, yüz tanıma vb.) toplanmaz.
 * **Denetim İzi (Audit Log):** Kritik veri ekleme, güncelleme ve silme işlemleri kullanıcı, zaman damgası ve işlem detayıyla kayıt altına alınır.
 * **Canlı Demo Ortamı:** Demo erişim kodu ile başlatılan tanıtım oturumlarında yapılan hiçbir işlem kalıcı veritabanına yazılmaz; oturum sonlandığında geçici bellek tamamen temizlenir.
         """
