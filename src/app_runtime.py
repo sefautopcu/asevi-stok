@@ -3126,8 +3126,12 @@ for grup_adi, alt_menuler in menu_gruplari.items():
             continue
         if not kurum_admin_modu and m in yasakli_menuler_listesi:
             continue
-        if not saas_super_admin_modu and not menu_lisans_izni_var_mi(m, _kurum_lisans):
-            continue
+        if (
+            not saas_super_admin_modu
+            and m not in ("QR ile Giriş/Çıkış Yap", "QR Kodlu PDKS Takibi")
+            and not menu_lisans_izni_var_mi(m, _kurum_lisans)
+        ):
+            continue        
         if (
             not sidebar_arama
             or sidebar_arama in gorunen_adi.lower()
@@ -3338,8 +3342,11 @@ menu = st.session_state.aktif_menu
 
 if not saas_super_admin_modu and (
     menu == "SaaS Lisans & Müşteri Yönetimi"
-    or not menu_lisans_izni_var_mi(menu, _kurum_lisans)
-):
+    or (
+        menu not in ("QR ile Giriş/Çıkış Yap", "QR Kodlu PDKS Takibi")
+        and not menu_lisans_izni_var_mi(menu, _kurum_lisans)
+    )
+):    
     izinli_sayfalar = [
         m for m in gecerli_menuler
         if m != "SaaS Lisans & Müşteri Yönetimi"
