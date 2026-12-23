@@ -1698,3 +1698,236 @@ def pdks_ucret_haritasi_kaydet(
             return True, f"Ücret ayarları yerele kaydedildi (Supabase uyarısı: {exc})"
 
     return True, "Personel ücret ayarları başarıyla kaydedildi."
+
+# =========================================================================
+# KARTLI GİRİŞ (RFID / NFC UID) — SQLITE + SUPABASE AYNA YAPISI
+# =========================================================================
+
+def _pdks_kart_tablosu_hazirla(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS pdks_kartlar (
+            kurum_kodu TEXT NOT NULL,
+            personel_id TEXT NOT NULL,
+            kart_uid TEXT NOT NULL,
+            PRIMARY KEY (kurum_kodu, personel_id)
+        )
+        """
+    )
+
+
+def pdks_kart_haritasi_getir(kurum_kodu: str = "aziziye-asevi") -> Dict[str, str]:
+    """Kurumdaki personellerin kayıtlı RFID/NFC kart UID numaralarını (personel_id -> kart_uid) getirir."""
+    kid = str(kurum_kodu or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+    hedef_id = _izole_kv_anahtari(kid, "pdks_kartlar")
+    sb = _supabase_istemcisi()
+    if sb is not None:
+        try:
+            res = (
+                sb.table("asevi_veritabani")
+                .select("veri")
+                .eq("id", hedef_id)
+                .limit(1)
+                .execute()
+            )
+            if res.data and isinstance(res.data[0].get("veri"), dict):
+                return {str(k).strip(): str(v).strip().upper() for k, v in res.data[0]["veri"].items() if str(v).strip()}
+        except Exception:
+            pass
+
+    conn = _sqlite_baglanti()
+    try:
+        _pdks_kart_tablosu_hazirla(conn)
+        satirlar = conn.execute(
+            "SELECT personel_id, kart_uid FROM pdks_kartlar WHERE kurum_kodu = ?",
+            (kid,),
+        ).fetchall()
+        return {str(s["personel_id"]).strip(): str(s["kart_uid"]).strip().upper() for s in satirlar if str(s["kart_uid"]).strip()}
+    finally:
+        conn.close()
+
+
+def pdks_kart_kaydet(kurum_kodu: str, kart_haritasi: Dict[str, str]) -> Tuple[bool, str]:
+    """Personel kart UID haritasını hem yerel SQLite'a hem de varsa Supabase'e kaydeder."""
+    kid = str(kurum_kodu or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+    temiz: Dict[str, str] = {}
+    kullanilan_uidler: Dict[str, str] = {}
+
+    for pid, raw_uid in (kart_haritasi or {}).items():
+        pid_t = str(pid).strip()
+        uid_t = str(raw_uid or "").strip().upper()
+        if not pid_t or not uid_t:
+            continue
+        if uid_t in kullanilan_uidler and kullanilan_uidler[uid_t] != pid_t:
+            return False, f"'{uid_t}' kart numarası birden fazla personele ({kullanilan_uidler[uid_t]} ve {pid_t}) atanamaz."
+        kullanilan_uidler[uid_t] = pid_t
+        temiz[pid_t] = uid_t
+
+    hedef_id = _izole_kv_anahtari(kid, "pdks_kartlar")
+    sb_uyari = ""
+    sb = _supabase_istemcisi()
+    if sb is not None:
+        try:
+            sb.table("asevi_veritabani").upsert(
+                {"id": hedef_id, "veri": temiz}, on_conflict="id"
+            ).execute()
+        except Exception as exc:
+            sb_uyari = f" (Supabase uyarısı: {exc})"
+
+    conn = _sqlite_baglanti()
+    try:
+        _pdks_kart_tablosu_hazirla(conn)
+        conn.execute("DELETE FROM pdks_kartlar WHERE kurum_kodu = ?", (kid,))
+        for pid_t, uid_t in temiz.items():
+            conn.execute(
+                """
+                INSERT INTO pdks_kartlar (kurum_kodu, personel_id, kart_uid)
+                VALUES (?, ?, ?)
+                ON CONFLICT(kurum_kodu, personel_id) DO UPDATE SET kart_uid = excluded.kart_uid
+                """,
+                (kid, pid_t, uid_t),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+    if sb_uyari:
+        return True, f"Kart tanımları yerele kaydedildi{sb_uyari}"
+    return True, "Personel kart tanımları başarıyla kaydedildi."
+
+
+def pdks_kiosk_kart_ile_okutma_isle(
+    kurum_kodu: str,
+    kart_uid: str,
+    nokta: str = "Ana Giriş (Kiosk)",
+) -> Tuple[bool, str]:
+    """Bluetooth/USB HID okuyucudan gelen kart UID'si ile otomatik Giriş veya Çıkış kaydı işler."""
+    uid_temiz = str(kart_uid or "").strip().upper()
+    if not uid_temiz:
+        return False, "Kart numarası okunamadı."
+
+    kid = str(kurum_kodu or "aziziye-asevi").strip().lower() or "aziziye-asevi"
+    kart_haritasi = pdks_kart_haritasi_getir(kid)
+    personel_id = next((pid for pid, uid in kart_haritasi.items() if uid == uid_temiz), "")
+    if not personel_id:
+        return False, f"Tanımsız kart ({uid_temiz}). Lütfen yöneticiden bu kartı bir personele tanımlamasını isteyin."
+
+    personeller = pdks_aktif_personelleri_getir(kurum_kodu=kid)
+    personel_adi = next(
+        (str(p.get("ad_soyad", "")).strip() for p in personeller if str(p.get("id", "")).strip() == personel_id),
+        personel_id,
+    )
+
+    ayarlar = pdks_ayarlarini_getir(kid)
+    simdi = _istanbul_simdi()
+    bugun_str = simdi.strftime("%Y-%m-%d")
+    saat_str = simdi.strftime("%H:%M:%S")
+    mod = ayarlar.get("calisma_modu", "online_gps")
+
+    mevcut_kayitlar = pdks_gunluk_kayitlari_getir(kurum_kodu=kid, tarih=bugun_str)
+    acik_kayit = next(
+        (
+            k
+            for k in mevcut_kayitlar
+            if str(k.get("personel_id")) == str(personel_id) and not k.get("cikis_saati")
+        ),
+        None,
+    )
+
+    sb = _supabase_istemcisi()
+    sb_uyari = ""
+
+    if acik_kayit:
+        toplam_dk = _dakika_farki(str(acik_kayit.get("giris_saati", saat_str)), saat_str)
+        yeni_konum = f"{acik_kayit.get('konum_bilgisi', '')} -> Çıkış: Kart (Kiosk)"
+        if sb is not None:
+            try:
+                guncelle_veri = {
+                    "cikis_saati": saat_str,
+                    "toplam_dakika": toplam_dk,
+                    "konum_bilgisi": yeni_konum,
+                }
+                if acik_kayit.get("id"):
+                    sb.table("pdks_hareketleri").update(guncelle_veri).eq("id", acik_kayit["id"]).execute()
+                else:
+                    (
+                        sb.table("pdks_hareketleri")
+                        .update(guncelle_veri)
+                        .eq("kurum_kodu", kid)
+                        .eq("personel_id", str(personel_id))
+                        .eq("tarih", bugun_str)
+                        .is_("cikis_saati", "null")
+                        .execute()
+                    )
+            except Exception as exc:
+                sb_uyari = f" (Supabase uyarısı: {exc})"
+
+        conn = _sqlite_baglanti()
+        try:
+            conn.execute(
+                """
+                UPDATE pdks_hareketleri
+                SET cikis_saati = ?, toplam_dakika = ?, konum_bilgisi = ?
+                WHERE kurum_kodu = ? AND personel_id = ? AND tarih = ? AND cikis_saati IS NULL
+                """,
+                (saat_str, toplam_dk, yeni_konum, kid, str(personel_id), bugun_str),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        return True, f"✅ {personel_adi} — ÇIKIŞ kaydedildi ({saat_str}) • Süre: {toplam_dk} dk{sb_uyari}"
+
+    yeni_kayit = {
+        "kurum_kodu": kid,
+        "personel_id": str(personel_id),
+        "personel_adi": str(personel_adi),
+        "tarih": bugun_str,
+        "giris_saati": saat_str,
+        "cikis_saati": None,
+        "toplam_dakika": 0,
+        "calisma_modu": mod,
+        "dogrulama_tipi": "Kart (RFID/NFC)",
+        "konum_bilgisi": f"Kart (Kiosk • {uid_temiz})",
+        "okutma_noktasi": nokta,
+        "cihaz_imzasi": f"kart-{uid_temiz}",
+        "olusturma_zamani": simdi.isoformat(),
+    }
+
+    if sb is not None:
+        try:
+            sb.table("pdks_hareketleri").insert(yeni_kayit).execute()
+        except Exception as exc:
+            sb_uyari = f" (Supabase uyarısı: {exc})"
+
+    conn = _sqlite_baglanti()
+    try:
+        conn.execute(
+            """
+            INSERT INTO pdks_hareketleri (
+                kurum_kodu, personel_id, personel_adi, tarih, giris_saati,
+                cikis_saati, toplam_dakika, calisma_modu, dogrulama_tipi,
+                konum_bilgisi, okutma_noktasi, cihaz_imzasi, olusturma_zamani
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                yeni_kayit["kurum_kodu"],
+                yeni_kayit["personel_id"],
+                yeni_kayit["personel_adi"],
+                yeni_kayit["tarih"],
+                yeni_kayit["giris_saati"],
+                yeni_kayit["cikis_saati"],
+                yeni_kayit["toplam_dakika"],
+                yeni_kayit["calisma_modu"],
+                yeni_kayit["dogrulama_tipi"],
+                yeni_kayit["konum_bilgisi"],
+                yeni_kayit["okutma_noktasi"],
+                yeni_kayit["cihaz_imzasi"],
+                yeni_kayit["olusturma_zamani"],
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    return True, f"✅ {personel_adi} — GİRİŞ kaydedildi ({saat_str}){sb_uyari}"

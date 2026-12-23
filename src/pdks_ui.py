@@ -35,6 +35,9 @@ from src.pdks_yonetimi import (
     pdks_puantaj_ozeti_hesapla,
     pdks_ucret_haritasi_getir,
     pdks_ucret_haritasi_kaydet,
+    pdks_kart_haritasi_getir,
+    pdks_kart_kaydet,
+    pdks_kiosk_kart_ile_okutma_isle,
 )
 
 
@@ -887,7 +890,38 @@ def _kiosk_qr_paneli_render(kurum_kodu: str, nokta: str, yenileme_sn: int) -> No
         with st.expander("🔗 Test / Doğrudan Okutma Bağlantısı"):
             st.code(tam_url, language="text")            
     st.divider()
-    with st.expander("🔑 Telefonum Yok / Şarjım Bitti — 4 Haneli PIN ile Giriş/Çıkış", expanded=False):
+    with st.expander("🪪 Kartlı Giriş / Çıkış (RFID / NFC Kart Okuyucu)", expanded=True):
+        st.caption(
+            "Bluetooth veya USB kart okuyucu bağlıyken aşağıdaki kutuya bir kez dokunun. "
+            "Personel kartını/anahtarlığını okuttuğunda sistem otomatik Giriş veya Çıkış kaydını oluşturur."
+        )
+        with st.form(f"kiosk_kart_form_{kurum_kodu}_{nokta}", clear_on_submit=True):
+            c_k_in, c_k_btn = st.columns([3, 1.2])
+            with c_k_in:
+                okunan_kart_uid = st.text_input(
+                    "Kart Okutunuz",
+                    placeholder="Kartı okuyucuya dokundurun...",
+                    label_visibility="collapsed",
+                    key=f"kiosk_kart_uid_{kurum_kodu}_{nokta}",
+                )
+            with c_k_btn:
+                kart_gonder = st.form_submit_button(
+                    "🪪 Kart İşle",
+                    type="primary",
+                    use_container_width=True,
+                )
+            if kart_gonder:
+                ok_kart, msg_kart = pdks_kiosk_kart_ile_okutma_isle(
+                    kurum_kodu=kurum_kodu,
+                    kart_uid=okunan_kart_uid,
+                    nokta=nokta,
+                )
+                if ok_kart:
+                    st.success(msg_kart)
+                else:
+                    st.error(msg_kart)
+
+    with st.expander("🔑 Telefonum Yok / Şarjım Bitti — 4 Haneli PIN ile Giriş/Çıkış", expanded=False):        
         personeller = pdks_aktif_personelleri_getir(kurum_kodu=kurum_kodu)
         if not personeller:
             st.info("PIN ile işlem yapabilmek için aktif personel kaydı bulunamadı.")
@@ -1748,3 +1782,51 @@ def pdks_yonetim_paneli_goster(
                         st.rerun()
                     else:
                         st.error(msg_p)
+
+        with st.expander("🪪 Personel Kart (RFID / NFC) Tanımlama (Görüntüle / Ata / Sil)", expanded=False):
+            aktif_p_kart = pdks_aktif_personelleri_getir(
+                kurum_kodu=kurum_kodu,
+                session_personeller=personel_listesi,
+            )
+            kart_haritasi = pdks_kart_haritasi_getir(kurum_kodu=kurum_kodu)
+
+            if not aktif_p_kart:
+                st.info("Kart tanımlanacak aktif personel kaydı bulunamadı.")
+            else:
+                st.caption(
+                    "Kartı tanımlamak için ilgili personelin kutusuna tıklayıp boş kartı okuyucuya dokundurun "
+                    "(veya kart üzerindeki numarayı elle yazın) ve alttaki **Kart Tanımlarını Kaydet** butonuna basın."
+                )
+                guncel_kartlar: Dict[str, str] = {}
+                for idx, p in enumerate(aktif_p_kart):
+                    pid = str(p["id"]).strip()
+                    pad = str(p["ad_soyad"]).strip()
+                    kayitli_uid = str(kart_haritasi.get(pid) or "").strip()
+
+                    col_k_ad, col_k_uid, col_k_durum = st.columns([2.2, 1.5, 1.3])
+                    with col_k_ad:
+                        st.markdown(f"**{pad}** (`{pid}`)")
+                        if p.get("gorev"):
+                            st.caption(p["gorev"])
+                    with col_k_uid:
+                        yeni_uid = st.text_input(
+                            "Kart UID",
+                            value=kayitli_uid,
+                            placeholder="Kartı okutun veya yazın",
+                            label_visibility="collapsed",
+                            key=f"admin_kart_in_{kurum_kodu}_{pid}_{idx}",
+                        ).strip().upper()
+                        guncel_kartlar[pid] = yeni_uid
+                    with col_k_durum:
+                        if kayitli_uid:
+                            st.markdown(f"Kayıtlı: **`{kayitli_uid}`**")
+                        else:
+                            st.caption("Kart atanmadı")
+
+                if st.button("💾 Personel Kart Tanımlarını Kaydet", type="primary", key=f"admin_kart_kaydet_btn_{kurum_kodu}"):
+                    ok_k, msg_k = pdks_kart_kaydet(kurum_kodu=kurum_kodu, kart_haritasi=guncel_kartlar)
+                    if ok_k:
+                        st.success(msg_k)
+                        st.rerun()
+                    else:
+                        st.error(msg_k)
