@@ -10,13 +10,14 @@ from src.ui_kartlar import (
 )
 
 _MASKE_GRUP_IKONLARI = {
-    "Kurumsal Dashboard": ("rapor", "#38bdf8"),
-    "Güncel Stok / Fire / Fiyat": ("stok", "#10b981"),
-    "Günlük Yemek Üretimi": ("mutfak", "#f59e0b"),
-    "Hazır Yemek Reçeteleri": ("mutfak", "#10b981"),
-    "İhtiyaç Sahipleri Listesi": ("kullanici", "#a855f7"),
-    "Yemek Dağıtımları": ("takvim", "#38bdf8"),
-    "Dağıtım Sayaç Raporu": ("liste", "#fbbf24"),
+    "Genel Bakış (Dashboard & Özet)": ("rapor", "#38bdf8"),
+    "Depo & Stok Yönetimi": ("stok", "#10b981"),
+    "Üretim & Mutfak — Günlük Yemek Üretimi": ("mutfak", "#f59e0b"),
+    "Üretim & Mutfak — Hazır Yemek Reçeteleri": ("mutfak", "#10b981"),
+    "Sosyal & İnsan Kaynakları — İhtiyaç Sahipleri": ("kullanici", "#a855f7"),
+    "Sosyal & İnsan Kaynakları — Yemek Dağıtımları": ("takvim", "#38bdf8"),
+    "Sosyal & İnsan Kaynakları — Dağıtım Sayaç Raporu": ("liste", "#fbbf24"),
+    "Raporlama & Analiz — Ürün Birim Fiyatları": ("rapor", "#38bdf8"),
 }
 
 
@@ -111,7 +112,7 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
         )
 
         MASKE_SECENEKLERI = {
-            "Kurumsal Dashboard": [
+            "Genel Bakış (Dashboard & Özet)": [
                 ("Ürün Çeşidi", "1. Sayfa: Ürün Çeşidi"),
                 ("Toplam Fire", "1. Sayfa: Toplam Fire"),
                 ("Stok Değeri", "1. Sayfa: Stok Değeri"),
@@ -121,40 +122,42 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
                 ("Depo Doluluk Tablosu", "1. Sayfa: Depo Doluluk"),
                 ("Operasyonel Sağlık Tablosu", "1. Sayfa: Operasyonel Sağlık"),
             ],
-            "Güncel Stok / Fire / Fiyat": [
+            "Depo & Stok Yönetimi": [
                 ("Stok - Kalan Miktar", "2. Sayfa: Güncel Stok Durumu - Kalan Miktar"),
                 ("Kayıtlı Fire ve Zayiat Listesi", "2. Sayfa: Kayıtlı Fire ve Zayiatlar Listesi"),
-                ("Birim Fiyat Sütunu", "2. Sayfa: Ürün Birim Fiyatları - Fiyat Sütunu"),
             ],
-            "Günlük Yemek Üretimi": [
+            "Üretim & Mutfak — Günlük Yemek Üretimi": [
                 ("Üretim ve Maliyet Arşivi", "3. Sayfa: Yemek Üretim ve Maliyet Arşivi"),
             ],
-            "İhtiyaç Sahipleri Listesi": [
+            "Üretim & Mutfak — Hazır Yemek Reçeteleri": [
+                ("Reçete Maliyet Bilgileri", "3. Sayfa: Hazır Yemek Reçeteleri - Maliyet"),
+                ("Reçete Kalori Bilgileri", "3. Sayfa: Hazır Yemek Reçeteleri - Kalori"),
+                ("Kayıtlı Reçete Listesi", "3. Sayfa: Hazır Yemek Reçeteleri - Liste"),
+            ],
+            "Sosyal & İnsan Kaynakları — İhtiyaç Sahipleri": [
                 ("T.C./Hane No", "4. Sayfa: İhtiyaç Sahipleri - T.C./Hane No"),
                 ("Adı Soyadı", "4. Sayfa: İhtiyaç Sahipleri - Adı Soyadı"),
                 ("Telefon", "4. Sayfa: İhtiyaç Sahipleri - Telefon"),
                 ("Adres", "4. Sayfa: İhtiyaç Sahipleri - Adres"),
                 ("Birey Sayısı", "4. Sayfa: İhtiyaç Sahipleri - Birey Sayısı"),
             ],
-            "Yemek Dağıtımları": [
+            "Sosyal & İnsan Kaynakları — Yemek Dağıtımları": [
                 ("Tarih/Saat", "4. Sayfa: Yemek Dağıtımları - Tarih/Saat"),
                 ("Kişi/Hane", "4. Sayfa: Yemek Dağıtımları - Kişi/Hane"),
                 ("Menü", "4. Sayfa: Yemek Dağıtımları - Menü"),
                 ("Porsiyon", "4. Sayfa: Yemek Dağıtımları - Porsiyon"),
             ],
-            "Dağıtım Sayaç Raporu": [
+            "Sosyal & İnsan Kaynakları — Dağıtım Sayaç Raporu": [
                 ("T.C./Hane No", "4. Sayfa: Sayaç Raporu - T.C./Hane No"),
                 ("İhtiyaç Sahibi", "4. Sayfa: Sayaç Raporu - İhtiyaç Sahibi"),
                 ("Günlük Alım", "4. Sayfa: Sayaç Raporu - Günlük Alım"),
                 ("Haftalık Alım", "4. Sayfa: Haftalık Alım"),
                 ("Aylık Alım", "4. Sayfa: Sayaç Raporu - Aylık Alım"),
             ],
-            "Hazır Yemek Reçeteleri": [
-                ("Reçete Maliyet Bilgileri", "3. Sayfa: Hazır Yemek Reçeteleri - Maliyet"),
-                ("Reçete Kalori Bilgileri", "3. Sayfa: Hazır Yemek Reçeteleri - Kalori"),
-                ("Kayıtlı Reçete Listesi", "3. Sayfa: Hazır Yemek Reçeteleri - Liste"),
+            "Raporlama & Analiz — Ürün Birim Fiyatları": [
+                ("Birim Fiyat Sütunu", "2. Sayfa: Ürün Birim Fiyatları - Fiyat Sütunu"),
             ],
-        }
+        }        
         _bilinen_maskeler = {a for liste in MASKE_SECENEKLERI.values() for _, a in liste}
 
         yonetilebilir_kullanicilar = [k for k in kullanici_db.keys() if k != "admin"]
@@ -238,14 +241,78 @@ def kullanici_yonetim_sekmesini_goster(sekme_k, st, kullanici_db, ESKI_VARSAYILA
                     "Kullanıcının sol menüde görmesini istemediğiniz modülleri işaretleyin",
                     vurgu_renk="#f43f5e",
                 )
+                MENU_YASAK_GRUPLARI = [
+                    ("🏠 Genel Bakış", ["Kurumsal Dashboard & Özet"]),
+                    ("📦 Depo & Stok Yönetimi", [
+                        "Güncel Stok Durumu",
+                        "Yeni Mal Alımı / Fatura Ekle",
+                        "Ürün Sil / Düzenle",
+                        "Fire / Zayiat Girişi",
+                        "Depo Yönetimi",
+                    ]),
+                    ("🛠️ Demirbaş Yönetimi", ["Demirbaş Yönetimi"]),
+                    ("🏢 Tedarikçi ve Firma Yönetimi", ["Tedarikçi ve Firma Rehberi"]),
+                    ("🍲 Üretim & Mutfak", [
+                        "Günlük Yemek Üretimi & Maliyet Raporu",
+                        "Hazır Yemek Reçeteleri",
+                        "Haftalık Menü Planlama",
+                        "Gıda Güvenliği & Şahit Numune",
+                        "QR Kod ile Hızlı Sarfiyat",
+                        "Toplu Stok Düşümü & Sarfiyat",
+                    ]),
+                    ("🔥 Kalori Hesaplama Aracı", ["Kalori Hesaplama Aracı"]),
+                    ("👥 Sosyal & İnsan Kaynakları", ["İhtiyaç Sahibi & Yemek Dağıtım Takibi"]),
+                    ("🏷️ Barkod & Etiket Merkezi", ["Barkod & Etiket Merkezi"]),
+                    ("🪪 Personel ve PDKS Yönetimi", [
+                        "Personel & Çalışma Süresi Takibi",
+                        "QR ile Giriş/Çıkış Yap",
+                        "QR Kodlu PDKS Takibi",
+                    ]),
+                    ("🚐 Araç ve Rota Takibi Yönetimi", [
+                        "Sıcak Yemek Dağıtım Araç ve Sefer Takibi",
+                        "Rota & Teslimat Takibi",
+                    ]),
+                    ("📈 Raporlama & Analiz", [
+                        "Gün Sonu Yönetici Özeti",
+                        "Operasyonel Analiz ve Uç Değer Raporları",
+                        "Kullanım Takibi",
+                        "Denetim İzi (Audit Log)",
+                        "Kapsamlı Envanter ve Hareket Raporu",
+                        "Ürün Birim Fiyatları & Ay Analizi",
+                    ]),
+                    ("🌅 Kritik Uyarı Merkezi & Sabah Brifingi", ["Kritik Uyarı Merkezi & Sabah Brifingi"]),
+                    ("⚙️ Sistem Ayarları", ["SaaS Lisans & Müşteri Yönetimi"]),
+                ]
+
                 tum_menu_ogeleri = [m for m in gecerli_menuler if m != "Kullanıcı Ayarları"]
+                gruplanmis_menuler = {m for _, liste in MENU_YASAK_GRUPLARI for m in liste}
+                diger_menuler = [m for m in tum_menu_ogeleri if m not in gruplanmis_menuler]
+                if diger_menuler:
+                    MENU_YASAK_GRUPLARI.append(("🧩 Özel / Diğer Sayfalar", diger_menuler))
+
                 mevcut_yasaklar = k_obj.get("yasakli_menuler", [])
                 yeni_yasaklar = [m for m in mevcut_yasaklar if m not in tum_menu_ogeleri]
-                y_cols = st.columns(2)
-                for idx, m_item in enumerate(tum_menu_ogeleri):
-                    with y_cols[idx % 2]:
-                        if st.checkbox(m_item, value=(m_item in mevcut_yasaklar), key=f"ozel_yasak_{secilen_k_adi}_{idx}"):
-                            yeni_yasaklar.append(m_item)
+                y_sayac = 0
+                for g_baslik, g_listesi in MENU_YASAK_GRUPLARI:
+                    gecerli_g = [m for m in g_listesi if m in tum_menu_ogeleri]
+                    if not gecerli_g:
+                        continue
+                    st.markdown(
+                        f'<div style="font-size:0.86rem;font-weight:700;color:#f8fafc;margin:10px 0 4px 0;'
+                        f'padding:4px 10px;background:rgba(15,23,42,0.52);border-left:3px solid #f43f5e;'
+                        f'border-radius:0 8px 8px 0;">{html.escape(g_baslik)}</div>',
+                        unsafe_allow_html=True,
+                    )
+                    y_cols = st.columns(2)
+                    for idx, m_item in enumerate(gecerli_g):
+                        with y_cols[idx % 2]:
+                            if st.checkbox(
+                                m_item,
+                                value=(m_item in mevcut_yasaklar),
+                                key=f"ozel_yasak_{secilen_k_adi}_{y_sayac}",
+                            ):
+                                yeni_yasaklar.append(m_item)
+                        y_sayac += 1                            
 
                 if st.button("Değişiklikleri Kaydet / Uygula", type="primary", key=f"btn_ozel_kaydet_{secilen_k_adi}"):
                     if kullaniciyi_sil:
