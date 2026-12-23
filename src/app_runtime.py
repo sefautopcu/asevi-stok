@@ -878,601 +878,63 @@ subtext_color = _tema_paleti["subtext_color"]
 accent_color = _tema_paleti["accent_color"]
 
 
-def silme_onay_kutusu(anahtar):
-    return st.checkbox(
-        "⚠️ Bu işlemin geri alınamayacağını anlıyorum, silmeyi onaylıyorum.", key=anahtar
-    )
-
-
-ARAYUZ_SAYFA_AYARLARI_ID = "arayuz_sayfa_ayarlari"
-SAYFA_GRUPLARI = (
-    "🏠 Genel Bakış",
-    "📦 Depo & Stok Yönetimi",
-    "🛠️ Demirbaş Yönetimi",
-    "🏢 Tedarikçi ve Firma Yönetimi",
-    "🍲 Üretim & Mutfak",
-    "🔥 Kalori Hesaplama Aracı",
-    "👥 Sosyal & İnsan Kaynakları",
-    "🏷️ Barkod & Etiket Merkezi",
-    "🪪 Personel ve PDKS Yönetimi",
-    "🚐 Araç ve Rota Takibi Yönetimi",
-    "📈 Raporlama & Analiz",
-    "🌅 Kritik Uyarı Merkezi & Sabah Brifingi",
-    "⚙️ Sistem Ayarları",
+from src.tablo_export import (
+    ortak_indirme_alani,
+    ozel_html_tablo_goster,
+    silme_onay_kutusu,
+    tablo_to_excel_bytes,
+    tablo_to_html_pdf_bytes as _tablo_to_html_pdf_bytes_fn,
 )
-VARSAYILAN_BASLIK_RENKLERI = ("#F4F4F5", "#10B981", "#94A3B8", "#38BDF8")
-SAYFA_VARSAYILAN_BASLIKLARI = {
-    "Kurumsal Dashboard & Özet": "Genel Bakış & Operasyonel Özet",
-    "Genel Bakış": "Genel Bakış & Operasyonel Özet",
-    "Güncel Stok Durumu": "📦 Güncel Depo Envanteri ve Kritik Stoklar",
-    "Yeni Mal Alımı / Fatura Ekle": "📝 Yeni Fatura ve Mal Alımı Girişi",
-    "Depo Yönetimi": "🏢 Depo ve Kategori Yönetimi",
-    "Demirbaş Yönetimi": "🛠️ Aşevi Demirbaş ve Ekipman Yönetimi",
-    "QR Kod ile Hızlı Sarfiyat": "📷 QR Kod ile Hızlı Stok Düşümü",
-    "Ürün Sil / Düzenle": "🗑️ Sistemden Ürün veya Kayıt Silme",
-    "Fire / Zayiat Girişi": "🗑️ Fire / Zayiat Bildirimi",
-    "Toplu Stok Düşümü & Sarfiyat": "🔄 Toplu Stok Düşümü ve Kullanılan Ürünler",
-    "Günlük Yemek Üretimi & Maliyet Raporu": (
-        "🍲 Günlük Yemek Üretimi, Kullanımı ve Tarih Aralığı Takibi"
-    ),
-    "Hazır Yemek Reçeteleri": "🍲 Hazır Yemek Reçeteleri ve Porsiyon Hesabı",
-    "Haftalık Menü Planlama": "📅 Haftalık Menü Planlama ve Malzeme İhtiyaç Listesi",
-    "Gıda Güvenliği & Şahit Numune": "🧪 Gıda Güvenliği, Soğuk Zincir & 72 Saat Şahit Numune Defteri",
-    "Barkod & Etiket Merkezi": "🏷️ Barkod & QR Kodlu Sefer Tası ve Depo Raf Etiketi Merkezi",
-    "Kalori Hesaplama Aracı": "🔥 Reçete ve Kalori Analiz Merkezi",
-    "İhtiyaç Sahibi & Yemek Dağıtım Takibi": (
-        "👥 İhtiyaç Sahibi ve Yemek Dağıtım Takibi"
-    ),
-    "Sıcak Yemek Dağıtım Araç ve Sefer Takibi": (
-        "🚐 Sıcak Yemek Dağıtım Araç ve Sefer Takibi"
-    ),
-    "Rota & Teslimat Takibi": (
-        "🗺 İhtiyaç Sahibi Haneleri: Rota, Teslimat Teyidi ve Hanehalkı Güncelleme",
-    ),
-    "Personel & Çalışma Süresi Takibi": "👥 Personel ve Çalışma Süresi Takibi",
-    "QR Kodlu PDKS Takibi": "🪪 QR Kodlu PDKS (Giriş / Çıkış & Lokasyon Takibi)",
-    "QR ile Giriş/Çıkış Yap": "📲 QR ile Personel Giriş / Çıkış Yap",
-    "Kullanım Takibi": "📈 Tüm Sistem Kullanım Logları ve Hareket Arşivi",
-    "Denetim İzi (Audit Log)": "🕵️ Gelişmiş Denetim İzi (Audit Log) ve İşlem Geçmişi",
-    "Kritik Uyarı Merkezi & Sabah Brifingi": "🌅 Kritik Uyarı Merkezi ve Günlük Sabah Brifingi",
-    "Operasyonel Analiz ve Uç Değer Raporları": (
-        "📊 Operasyonel Analiz ve Uç Değer Raporları"
-    ),
-    "Kapsamlı Envanter ve Hareket Raporu": (
-        "📋 Kapsamlı Envanter ve Hareket Raporu"
-    ),
-    "Ürün Birim Fiyatları & Ay Analizi": (
-        "💰 Ürün Birim Fiyatları ve Ay Bazlı Maliyet Analizi"
-    ),
-    "Tedarikçi ve Firma Rehberi": "🏢 Tedarikçi ve Firma Rehberi",
-    "Kullanıcı Ayarları": "⚙️ Kullanıcı Yönetimi, Güvenlik ve Yedekleme",
-    "Gün Sonu Yönetici Özeti": "🌙 Gün Sonu Yönetici Kapanış Özeti & WhatsApp / E-Posta Bildirimi",
-}
 
-
-def _arayuz_renk_kodu_gecerli_mi(deger):
-    return (
-        isinstance(deger, str)
-        and len(deger) == 7
-        and deger[0] == "#"
-        and all(karakter in "0123456789abcdefABCDEF" for karakter in deger[1:])
-    )
-
-
-def _arayuz_sayisini_sinirla(deger, varsayilan, en_az, en_cok):
-    try:
-        sayi = int(deger)
-    except (TypeError, ValueError):
-        sayi = varsayilan
-    return max(en_az, min(sayi, en_cok))
-
-
-def arayuz_sayfa_ayarlarini_duzenle(veri):
-    if not isinstance(veri, dict):
-        veri = {}
-
-    sayfalar = {}
-    ham_sayfalar = veri.get("sayfalar", {})
-    if isinstance(ham_sayfalar, dict):
-        for sayfa_id, ham_ayar in ham_sayfalar.items():
-            if not isinstance(sayfa_id, str) or not isinstance(ham_ayar, dict):
-                continue
-            grup = ham_ayar.get("grup")
-            renkler = ham_ayar.get("baslik_renkleri")
-            if not isinstance(renkler, (list, tuple)) or len(renkler) != 4:
-                renkler = VARSAYILAN_BASLIK_RENKLERI
-            renkler = tuple(
-                renk if _arayuz_renk_kodu_gecerli_mi(renk) else varsayilan
-                for renk, varsayilan in zip(renkler, VARSAYILAN_BASLIK_RENKLERI)
-            )
-            sayfalar[sayfa_id] = {
-                "etiket": str(ham_ayar.get("etiket", ""))[:100],
-                "baslik_metni": str(ham_ayar.get("baslik_metni", ""))[:160],
-                "grup": grup if grup in SAYFA_GRUPLARI else "",
-                "sira": _arayuz_sayisini_sinirla(
-                    ham_ayar.get("sira", 0), 0, 0, 999
-                ),
-                "gorunur": bool(ham_ayar.get("gorunur", True)),
-                "baslik_renkleri": list(renkler),
-                "baslik_puntosu": _arayuz_sayisini_sinirla(
-                    ham_ayar.get("baslik_puntosu", 30), 30, 16, 56
-                ),
-            }
-
-    ozel_sayfalar = []
-    ham_ozel_sayfalar = veri.get("ozel_sayfalar", [])
-    if isinstance(ham_ozel_sayfalar, list):
-        kullanilan_idler = set()
-        for ham_sayfa in ham_ozel_sayfalar[:50]:
-            if not isinstance(ham_sayfa, dict):
-                continue
-            sayfa_id = ham_sayfa.get("id")
-            if (
-                not isinstance(sayfa_id, str)
-                or not sayfa_id.startswith("ozel-")
-                or not sayfa_id[5:].isalnum()
-                or sayfa_id in kullanilan_idler
-            ):
-                continue
-            baslik = str(ham_sayfa.get("baslik", "")).strip()[:100]
-            if not baslik:
-                continue
-            bloklar = []
-            ham_bloklar = ham_sayfa.get("bloklar", [])
-            if isinstance(ham_bloklar, list):
-                for blok in ham_bloklar[:100]:
-                    if not isinstance(blok, dict):
-                        continue
-                    tur = blok.get("tur")
-                    metin = blok.get("metin")
-                    if tur not in ("baslik", "metin") or not isinstance(metin, str):
-                        continue
-                    bloklar.append({"tur": tur, "metin": metin[:4000]})
-            grup = ham_sayfa.get("grup")
-            ozel_sayfalar.append(
-                {
-                    "id": sayfa_id,
-                    "baslik": baslik,
-                    "grup": grup if grup in SAYFA_GRUPLARI[:-1] else SAYFA_GRUPLARI[0],
-                    "sira": _arayuz_sayisini_sinirla(
-                        ham_sayfa.get("sira", 0), 0, 0, 999
-                    ),
-                    "gorunur": bool(ham_sayfa.get("gorunur", True)),
-                    "bloklar": bloklar,
-                }
-            )
-            kullanilan_idler.add(sayfa_id)
-
-    return {"sayfalar": sayfalar, "ozel_sayfalar": ozel_sayfalar}
+from src.arayuz_sayfa_ayarlari import (
+    ARAYUZ_SAYFA_AYARLARI_ID,
+    SAYFA_GRUPLARI,
+    SAYFA_VARSAYILAN_BASLIKLARI,
+    VARSAYILAN_BASLIK_RENKLERI,
+    _arayuz_renk_kodu_gecerli_mi,
+    _arayuz_sayisini_sinirla,
+    admin_sayfa_duzenleyici,
+    arayuz_sayfa_ayari_al,
+    arayuz_sayfa_ayarlarini_duzenle,
+    arayuz_sayfa_ayarlarini_kaydet as _arayuz_sayfa_ayarlarini_kaydet_fn,
+    arayuz_sayfa_ayarlarini_yukle as _arayuz_sayfa_ayarlarini_yukle_fn,
+    sayfa_baslik_metnini_al,
+)
 
 
 def arayuz_sayfa_ayarlarini_yukle(okuyucu_fn=None):
-    okuyucu = okuyucu_fn or supabase_veri_oku
-    ham_veri = okuyucu(ARAYUZ_SAYFA_AYARLARI_ID, {}, kritik=False)
-    return arayuz_sayfa_ayarlarini_duzenle(ham_veri)
+    return _arayuz_sayfa_ayarlarini_yukle_fn(okuyucu_fn or supabase_veri_oku)
 
 
 def arayuz_sayfa_ayarlarini_kaydet(veri, kaydedici_fn=None):
-    kaydedici = kaydedici_fn or supabase_veri_kaydet
-    temiz_veri = arayuz_sayfa_ayarlarini_duzenle(veri)
-    kaydedici(ARAYUZ_SAYFA_AYARLARI_ID, temiz_veri)
-    return temiz_veri
+    return _arayuz_sayfa_ayarlarini_kaydet_fn(veri, kaydedici_fn or supabase_veri_kaydet)
 
 
-def arayuz_sayfa_ayari_al(ayarlar, sayfa_id):
-    sayfalar = ayarlar.get("sayfalar", {}) if isinstance(ayarlar, dict) else {}
-    ayar = sayfalar.get(sayfa_id, {}) if isinstance(sayfalar, dict) else {}
-    renkler = ayar.get("baslik_renkleri", VARSAYILAN_BASLIK_RENKLERI)
-    if not isinstance(renkler, (list, tuple)) or len(renkler) != 4:
-        renkler = VARSAYILAN_BASLIK_RENKLERI
-    temiz_renkler = [
-        renk if _arayuz_renk_kodu_gecerli_mi(renk) else varsayilan
-        for renk, varsayilan in zip(renkler, VARSAYILAN_BASLIK_RENKLERI)
-    ]
-    return {
-        "etiket": str(ayar.get("etiket", "")),
-        "baslik_metni": str(ayar.get("baslik_metni", "")),
-        "grup": ayar.get("grup", ""),
-        "sira": _arayuz_sayisini_sinirla(ayar.get("sira", 0), 0, 0, 999),
-        "gorunur": bool(ayar.get("gorunur", True)),
-        "baslik_renkleri": temiz_renkler,
-        "baslik_puntosu": _arayuz_sayisini_sinirla(
-            ayar.get("baslik_puntosu", 30), 30, 16, 56
-        ),
-    }
+from src.temizlik_ui import (
+    EK_TEST_VERISI_SAYFA_KOLEKSIYONLARI,
+    _HARIC_SESSION_LISTELERI,
+    _uretim_kayitlari_ayni_islem_mi,
+    dinamik_test_verisi_koleksiyonlarini_al as _dinamik_test_verisi_koleksiyonlarini_al_fn,
+    test_verisi_kayit_etiketi_olustur,
+    test_verisi_kayit_uygun_mu,
+    test_verisi_sayfa_koleksiyonlari,
+)
 
-
-def sayfa_baslik_metnini_al(ayarlar, sayfa_id):
-    sayfalar = ayarlar.get("sayfalar", {}) if isinstance(ayarlar, dict) else {}
-    sayfa = sayfalar.get(sayfa_id, {}) if isinstance(sayfalar, dict) else {}
-    duzenlenmis = str(sayfa.get("baslik_metni", "")).strip()
-    return duzenlenmis or SAYFA_VARSAYILAN_BASLIKLARI.get(sayfa_id, sayfa_id)
-
-
-def admin_sayfa_duzenleyici(
-    st,
-    gecerli_menuler,
-    menu_gorunen_etiketler,
-    menu_varsayilan_gruplari,
-    menu_varsayilan_siralari,
-    supabase_url,
-    supabase_key,
-    supabase_veri_kaydet,
-):
-    st.markdown("### 🧩 Kod Yazmadan Sayfa Düzenleyici")
-    st.caption(
-        "Mevcut iş akışlarının kodunu değiştirmeden sayfa menülerini ve başlık görünümünü "
-        "yönetin; özel metin sayfaları oluşturun. Yerleşik sayfalar silinmez, menüden gizlenir. "
-        "Python kodu veya HTML çalıştırılamaz."
-    )
-    arayuz = json.loads(
-        json.dumps(st.session_state.arayuz_sayfa_ayarlari, ensure_ascii=False)
-    )
-    ozel_sayfalar = arayuz["ozel_sayfalar"]
-    yerlesik_sayfalar = [
-        sayfa_id for sayfa_id in gecerli_menuler
-        if not sayfa_id.startswith("ozel-")
-    ]
-    sayfa_secenekleri = yerlesik_sayfalar + [
-        sayfa["id"] for sayfa in ozel_sayfalar
-    ]
-    gorunen_etiketler = dict(menu_gorunen_etiketler)
-    gorunen_etiketler.update(
-        {sayfa["id"]: sayfa["baslik"] for sayfa in ozel_sayfalar}
-    )
-    secici_surumu = hashlib.sha256(
-        "|".join(sayfa_secenekleri).encode("utf-8")
-    ).hexdigest()[:10]
-    secilen_sayfa_id = st.selectbox(
-        "Düzenlenecek sayfa",
-        sayfa_secenekleri,
-        format_func=lambda sayfa_id: gorunen_etiketler.get(sayfa_id, sayfa_id),
-        key=f"arayuz_sayfa_sec_{secici_surumu}",
-    )
-    sayfa_ayari = arayuz_sayfa_ayari_al(arayuz, secilen_sayfa_id)
-    ozel_sayfa = next(
-        (sayfa for sayfa in ozel_sayfalar if sayfa["id"] == secilen_sayfa_id),
-        None,
-    )
-    varsayilan_grup = (
-        sayfa_ayari["grup"]
-        or (
-            ozel_sayfa["grup"]
-            if ozel_sayfa
-            else menu_varsayilan_gruplari.get(secilen_sayfa_id, SAYFA_GRUPLARI[0])
-        )
-    )
-    if varsayilan_grup not in SAYFA_GRUPLARI:
-        varsayilan_grup = SAYFA_GRUPLARI[0]
-    grup_secenekleri = SAYFA_GRUPLARI[:-1] if ozel_sayfa else SAYFA_GRUPLARI
-    sayfa_basligi = (
-        ozel_sayfa["baslik"] if ozel_sayfa
-        else sayfa_baslik_metnini_al(arayuz, secilen_sayfa_id)
-    )
-    varsayilan_sira = sayfa_ayari["sira"]
-    if secilen_sayfa_id not in arayuz["sayfalar"]:
-        varsayilan_sira = menu_varsayilan_siralari.get(secilen_sayfa_id, 0)
-
-    with st.form(f"arayuz_sayfa_duzenle_{secilen_sayfa_id}"):
-        yeni_menu_etiketi = st.text_input(
-            "Menüde görünen sayfa adı",
-            value=sayfa_ayari["etiket"] or gorunen_etiketler.get(
-                secilen_sayfa_id, secilen_sayfa_id
-            ),
-            max_chars=100,
-        )
-        yeni_baslik = st.text_input(
-            "Özel sayfanın ana başlığı" if ozel_sayfa else "Sayfa içerik başlığı",
-            value=sayfa_basligi,
-            max_chars=100 if ozel_sayfa else 160,
-        )
-        grup_secimi = st.selectbox(
-            "Menü grubu",
-            grup_secenekleri,
-            index=(
-                grup_secenekleri.index(varsayilan_grup)
-                if varsayilan_grup in grup_secenekleri else 0
-            ),
-        )
-        yeni_sira = st.number_input(
-            "Menü sırası (küçük sayı üstte)",
-            min_value=0,
-            max_value=999,
-            value=varsayilan_sira,
-            step=1,
-        )
-        gorunur = st.checkbox(
-            "Menüde göster",
-            value=sayfa_ayari["gorunur"],
-            disabled=secilen_sayfa_id == "Kullanıcı Ayarları",
-        )
-        yeni_punto = st.slider(
-            "Başlık punto boyutu",
-            min_value=16,
-            max_value=56,
-            value=sayfa_ayari["baslik_puntosu"],
-            step=1,
-        )
-        renk_sutunlari = st.columns(4)
-        yeni_renkler = []
-        renk_adlari = ("Başlangıç rengi", "Yeşil", "Gri", "Mavi")
-        for indeks, sutun in enumerate(renk_sutunlari):
-            with sutun:
-                yeni_renkler.append(
-                    st.color_picker(
-                        renk_adlari[indeks],
-                        value=sayfa_ayari["baslik_renkleri"][indeks],
-                    )
-                )
-
-        duzenlenmis_bloklar = None
-        if ozel_sayfa:
-            st.markdown("**Sayfa satırları**")
-            st.caption("Satır eklemek için tablo altındaki + düğmesini, silmek için satır seçimini kullanın.")
-            blok_tablosu = pd.DataFrame(
-                ozel_sayfa["bloklar"], columns=["tur", "metin"]
-            )
-            duzenlenmis_bloklar = st.data_editor(
-                blok_tablosu,
-                num_rows="dynamic",
-                use_container_width=True,
-                hide_index=True,
-                column_config={
-                    "tur": st.column_config.SelectboxColumn(
-                        "Satır türü", options=["baslik", "metin"], required=True
-                    ),
-                    "metin": st.column_config.TextColumn(
-                        "İçerik", width="large", max_chars=4000
-                    ),
-                },
-                key=f"ozel_sayfa_satirlari_{secilen_sayfa_id}",
-            )
-        kaydet = st.form_submit_button("Sayfa ayarlarını kaydet", type="primary")
-
-    if kaydet:
-        if not supabase_url or not supabase_key:
-            st.error("Sayfa ayarlarını kalıcı kaydetmek için Supabase bağlantısı gereklidir.")
-        else:
-            arayuz["sayfalar"][secilen_sayfa_id] = {
-                "etiket": yeni_menu_etiketi.strip(),
-                "baslik_metni": yeni_baslik.strip(),
-                "grup": grup_secimi,
-                "sira": int(yeni_sira),
-                "gorunur": gorunur,
-                "baslik_renkleri": yeni_renkler,
-                "baslik_puntosu": yeni_punto,
-            }
-            if ozel_sayfa:
-                ozel_sayfa["baslik"] = yeni_baslik.strip() or "Yeni Sayfa"
-                ozel_sayfa["grup"] = grup_secimi
-                ozel_sayfa["sira"] = int(yeni_sira)
-                ozel_sayfa["gorunur"] = gorunur
-                ozel_sayfa["bloklar"] = duzenlenmis_bloklar.to_dict("records")
-            st.session_state.arayuz_sayfa_ayarlari = arayuz_sayfa_ayarlarini_kaydet(
-                arayuz, supabase_veri_kaydet
-            )
-            st.success("Sayfa ayarları kaydedildi.")
-            st.rerun()
-
-    st.markdown("---")
-    with st.form("ozel_sayfa_olustur"):
-        st.markdown("**Yeni metin sayfası oluştur**")
-        yeni_sayfa_adi = st.text_input(
-            "Sayfa adı", max_chars=100, key="yeni_ozel_sayfa_adi"
-        )
-        yeni_sayfa_grubu = st.selectbox(
-            "Sayfa grubu",
-            SAYFA_GRUPLARI[:-1],
-            key="yeni_ozel_sayfa_grubu",
-        )
-        olustur = st.form_submit_button("Özel sayfa ekle")
-    if olustur:
-        if not supabase_url or not supabase_key:
-            st.error("Özel sayfa oluşturmak için kalıcı Supabase bağlantısı gereklidir.")
-        elif not yeni_sayfa_adi.strip():
-            st.error("Özel sayfa için bir ad girin.")
-        else:
-            yeni_id = f"ozel-{secrets.token_hex(8)}"
-            arayuz["ozel_sayfalar"].append(
-                {
-                    "id": yeni_id,
-                    "baslik": yeni_sayfa_adi.strip(),
-                    "grup": yeni_sayfa_grubu,
-                    "sira": 999,
-                    "gorunur": True,
-                    "bloklar": [],
-                }
-            )
-            arayuz["sayfalar"][yeni_id] = {
-                "etiket": yeni_sayfa_adi.strip(),
-                "grup": yeni_sayfa_grubu,
-                "sira": 999,
-                "gorunur": True,
-                "baslik_renkleri": list(VARSAYILAN_BASLIK_RENKLERI),
-                "baslik_puntosu": 30,
-            }
-            st.session_state.arayuz_sayfa_ayarlari = arayuz_sayfa_ayarlarini_kaydet(
-                arayuz, supabase_veri_kaydet
-            )
-            st.success("Özel sayfa oluşturuldu.")
-            st.rerun()
-
-    if arayuz["ozel_sayfalar"]:
-        with st.form("ozel_sayfa_sil"):
-            st.markdown("**Özel sayfa sil**")
-            silinecek_id = st.selectbox(
-                "Silinecek özel sayfa",
-                [sayfa["id"] for sayfa in arayuz["ozel_sayfalar"]],
-                format_func=lambda sayfa_id: next(
-                    sayfa["baslik"]
-                    for sayfa in arayuz["ozel_sayfalar"]
-                    if sayfa["id"] == sayfa_id
-                ),
-            )
-            silme_onayi = st.checkbox(
-                "Bu özel sayfanın kalıcı olarak silinmesini onaylıyorum."
-            )
-            sil = st.form_submit_button("Özel sayfayı sil")
-        if sil:
-            if not silme_onayi:
-                st.error("Silmek için önce onay kutusunu işaretleyin.")
-            elif not supabase_url or not supabase_key:
-                st.error("Sayfa silmek için kalıcı Supabase bağlantısı gereklidir.")
-            else:
-                arayuz["ozel_sayfalar"] = [
-                    sayfa for sayfa in arayuz["ozel_sayfalar"]
-                    if sayfa["id"] != silinecek_id
-                ]
-                arayuz["sayfalar"].pop(silinecek_id, None)
-                st.session_state.arayuz_sayfa_ayarlari = arayuz_sayfa_ayarlarini_kaydet(
-                    arayuz, supabase_veri_kaydet
-                )
-                st.success("Özel sayfa silindi.")
-                st.rerun()
-
-
-def test_verisi_kayit_uygun_mu(kayit, kapsam, girisler):
-    if kapsam == "fire":
-        return str(kayit.get("tur", "")).strip().casefold() == "fire/zayiat"
-    if kapsam == "iade":
-        tur = str(kayit.get("tur", "")).strip().lower()
-        return tur in {
-            "iade", "i̇ade", "iade edilen",
-            "ürün iadesi", "urun iadesi",
-            "tedarikçi iadesi", "tedarikci iadesi",
-        }
-    if kapsam == "yemek_kullanim":
-        return str(kayit.get("tur", "")).strip().casefold().startswith(
-            "günlük kullanım"
-        )
-    if kapsam == "kullanilmayan_depo":
-        return not any(g.get("depo") == kayit for g in girisler)
-    if kapsam == "kullanilmayan_kategori":
-        return not any(
-            str(g.get("kategori", "")).strip().upper()
-            == str(kayit).strip().upper()
-            for g in girisler
-        )
-    return True
-
-
-def test_verisi_kayit_etiketi_olustur(koleksiyon, kayit, indeks):
-    if not isinstance(kayit, dict):
-        return f"{indeks + 1}. {kayit}"
-
-    alanlar = {
-        "stok": ("id", "urun", "fatura_no", "tarih", "kalan"),
-        "faturalar": ("id", "urun", "fatura_no", "tarih", "kalan"),
-        "silinen_urunler": ("kayit_id", "urun", "tarih", "neden"),
-        "fire": ("urun", "tarih", "miktar", "aciklama"),
-        "iade": ("urun", "tarih", "miktar", "aciklama"),
-        "yemek_arsivi": ("yemek_adi", "tarih", "kisi_sayisi", "islem_yapan"),
-        "yemek_kullanim": ("urun", "tur", "tarih", "miktar"),
-        "demirbaslar": ("id", "ad", "kategori", "durum"),
-        "ihtiyac_sahipleri": ("id", "ad_soyad", "hane", "eklenme_tarihi"),
-        "dagitimlar": ("id", "tarih", "kisi", "menu", "porsiyon"),
-        "personeller": ("id", "ad_soyad", "gorev", "baslama_tarihi"),
-        "personel_izinleri": ("id", "personel_ad", "izin_turu", "baslangic", "bitis"),
-    }.get(koleksiyon, ())
-    detay = " | ".join(
-        f"{alan}: {kayit[alan]}"
-        for alan in alanlar
-        if kayit.get(alan) not in (None, "")
-    )
-    return f"{indeks + 1}. {detay or 'Detay yok'}"
-
-
-def test_verisi_sayfa_koleksiyonlari():
-    return {
-        "Güncel Stok Durumu": [("stok", "girisler", "verileri_kaydet", "tum")],
-        "Yeni Mal Alımı / Fatura Ekle": [("faturalar", "girisler", "verileri_kaydet", "tum")],
-        "Ürün Sil / Düzenle": [
-            ("stok", "girisler", "verileri_kaydet", "tum"),
-            ("silinen_urunler", "silinen_urun_loglari", "silinen_urun_loglarini_kaydet", "tum"),
-        ],
-        "Fire / Zayiat Girişi": [("fire", "kullanim_loglari", "loglari_kaydet", "fire")],
-        "Depo Yönetimi": [
-            ("depolar", "depolar", "depoları_kaydet", "kullanilmayan_depo"),
-            ("kategoriler", "kategoriler", "supabase_veri_kaydet", "kullanilmayan_kategori"),
-        ],
-        "Demirbaş Yönetimi": [("demirbaslar", "demirbaslar", "demirbasları_kaydet", "tum")],
-        "Tedarikçi ve Firma Rehberi": [("tedarikciler", "tedarikciler", "tedarikcileri_kaydet", "tum")],
-        "Günlük Yemek Üretimi & Maliyet Raporu": [
-            ("yemek_arsivi", "yemek_uretim_arsivi", "yemek_uretim_arsivini_kaydet", "tum"),
-            ("yemek_kullanim", "kullanim_loglari", "loglari_kaydet", "yemek_kullanim"),
-        ],
-        "İhtiyaç Sahibi & Yemek Dağıtım Takibi": [
-            ("ihtiyac_sahipleri", "ihtiyac_sahipleri", "ihtiyac_sahiplerini_kaydet", "tum"),
-            ("dagitimlar", "dagitim_loglari", "dagitim_loglarini_kaydet", "tum"),
-        ],
-        "Personel & Çalışma Süresi Takibi": [
-            ("personeller", "personeller", "personelleri_kaydet", "tum"),
-            ("personel_izinleri", "personel_izinleri", "personel_izinlerini_kaydet", "tum"),
-        ],
-    }
 
 def _sahit_numune_kaydet_wrapper(liste):
     supabase_veri_kaydet("sahit_numune_kayitlari", liste)
 
+
 def _etiket_gecmisi_kaydet_wrapper(liste):
     supabase_veri_kaydet("etiket_uretim_gecmisi", liste)
+
 
 def _aksam_ozet_kaydet_wrapper(liste):
     supabase_veri_kaydet("aksam_kapanis_ozetleri", liste)
 
-EK_TEST_VERISI_SAYFA_KOLEKSIYONLARI = {
-    "Sıcak Yemek Dağıtım Araç ve Sefer Takibi": [("arac_seferleri", "arac_seferleri", "arac_seferlerini_kaydet", "tum")],
-    "İade Edilen Ürünler": [("iade", "kullanim_loglari", "loglari_kaydet", "iade")],
-    "Hazır Yemek Reçeteleri": [("yemek_receteleri", "yemek_receteleri", "yemek_receteleri_listesini_kaydet", "tum")],
-    "Haftalık Menü Planlama": [("haftalik_menu", "haftalik_menu", "haftalik_menu_kaydet", "tum")],
-    "Rota & Teslimat Takibi": [("rota_teslimat", "rota_teslimat", "rota_teslimat_kaydet", "tum")],
-    "Denetim İzi (Audit Log)": [("denetim_izi", "denetim_izi", "denetim_izi_kaydet", "tum")],
-    "Kritik Uyarı Merkezi & Sabah Brifingi": [("sabah_brifingi_uyarilari", "sabah_brifingi_uyarilari", "sabah_brifingi_kaydet", "tum")],
-    "Gıda Güvenliği & Şahit Numune": [("sahit_numuneler", "sahit_numune_kayitlari", "_sahit_numune_kaydet_wrapper", "tum")],
-    "Barkod & Etiket Merkezi": [("etiket_gecmisi", "etiket_uretim_gecmisi", "_etiket_gecmisi_kaydet_wrapper", "tum")],
-    "Gün Sonu Yönetici Özeti": [("aksam_ozetleri", "aksam_kapanis_ozetleri", "_aksam_ozet_kaydet_wrapper", "tum")],
-}
-
-_HARIC_SESSION_LISTELERI = {
-    "kalori_sepeti",
-    "resmi_tatiller",
-    "dashboard_widgets",
-}
-
 
 def dinamik_test_verisi_koleksiyonlarini_al():
-    birlesik = dict(test_verisi_sayfa_koleksiyonlari())
-    birlesik.update(EK_TEST_VERISI_SAYFA_KOLEKSIYONLARI)
-
-    arayuz_ayarlari = st.session_state.get("arayuz_sayfa_ayarlari", {})
-    for ozel in arayuz_ayarlari.get("ozel_sayfalar", []):
-        baslik = str(ozel.get("baslik") or "").strip()
-        sayfa_id = str(ozel.get("id") or "").strip()
-        if baslik and sayfa_id and baslik not in birlesik:
-            birlesik[baslik] = [
-                ("bloklar", f"ozel_bloklar_{sayfa_id}", "supabase_veri_kaydet", "tum")
-            ]
-
-    tanimli_state_anahtarlari = {
-        state_key
-        for koleksiyonlar in birlesik.values()
-        for _, state_key, _, _ in koleksiyonlar
-    }
-    for anahtar, deger in st.session_state.items():
-        if (
-            anahtar.startswith("_")
-            or anahtar in _HARIC_SESSION_LISTELERI
-            or anahtar in tanimli_state_anahtarlari
-            or not isinstance(deger, list)
-        ):
-            continue
-        kaydet_fn_adi = f"{anahtar}_kaydet"
-        if kaydet_fn_adi in globals() and callable(globals()[kaydet_fn_adi]):
-            okunabilir_ad = anahtar.replace("_", " ").title()
-            birlesik[okunabilir_ad] = [(anahtar, anahtar, kaydet_fn_adi, "tum")]
-
-    return birlesik
-
+    return _dinamik_test_verisi_koleksiyonlarini_al_fn(globals())
 
 def _uretim_kayitlari_ayni_islem_mi(arsiv_kayit, log_kayit):
     if not isinstance(arsiv_kayit, dict) or not isinstance(log_kayit, dict):
@@ -3212,148 +2674,17 @@ if saas_super_admin_modu:
             st.rerun()
 
 
-def tablo_to_excel_bytes(veri_listesi, baslik_str):
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Rapor"
-    ws.views.sheetView[0].showGridLines = True
-    header_fill = PatternFill(
-        start_color="10B981", end_color="10B981", fill_type="solid"
-    )
-    header_font = Font(name="Calibri", size=11, bold=True, color="04110C")
-    title_font = Font(name="Calibri", size=14, bold=True, color="000000")
-    regular_font = Font(name="Calibri", size=11)
-    thin_border = Border(
-        left=Side(style="thin", color="e2e8f0"),
-        right=Side(style="thin", color="e2e8f0"),
-        top=Side(style="thin", color="e2e8f0"),
-        bottom=Side(style="thin", color="e2e8f0"),
-    )
-
-    ws.cell(row=1, column=1, value=baslik_str).font = title_font
-    ws.cell(
-        row=2,
-        column=1,
-        value=f"Rapor Tarihi ve Saati: {simdi_tr_str('%Y-%m-%d %H:%M:%S')}",
-    ).font = Font(name="Calibri", size=11, italic=True, color="6b7280")
-
-    if not veri_listesi:
-        excel_buffer = io.BytesIO()
-        wb.save(excel_buffer)
-        return excel_buffer.getvalue()
-
-    headers = list(veri_listesi[0].keys())
-    for col_idx, h in enumerate(headers, 1):
-        cell = ws.cell(row=4, column=col_idx, value=h)
-        cell.fill = header_fill
-        cell.font = header_font
-        cell.alignment = Alignment(horizontal="center", vertical="center")
-
-    row_idx = 5
-    for item in veri_listesi:
-        for col_idx, h in enumerate(headers, 1):
-            val = item.get(h, "")
-            c = ws.cell(row=row_idx, column=col_idx, value=val)
-            if c.data_type == "f":
-                c.data_type = "s"
-            c.font = regular_font
-            c.border = thin_border
-        row_idx += 1
-
-    excel_buffer = io.BytesIO()
-    wb.save(excel_buffer)
-    return excel_buffer.getvalue()
-
-
 def tablo_to_html_pdf_bytes(baslik, veri_listesi):
-    tr_zaman = simdi_tr_str("%Y-%m-%d %H:%M:%S")
-
-    html_str = f"""
-    <!DOCTYPE html>
-    <html>
-    <head>
-        <meta charset="utf-8">
-        <title>{html_escape(str(baslik))}</title>
-        <style>
-            body {{ font-family: 'Plus Jakarta Sans', sans-serif; margin: 30px; color: {text_color}; background: {bg_color}; }}
-            h2 {{ color: {text_color}; margin-bottom: 5px; }}
-            p {{ color: {subtext_color}; font-size: 14px; margin-top: 0; }}
-            table {{ width: 100%; border-collapse: collapse; margin-top: 20px; background: {card_bg}; }}
-            th {{ background-color: #10B981; color: #04110C; padding: 12px; text-align: left; font-size: 13px; }}
-            td {{ border: 1px solid {border_color}; padding: 10px 12px; font-size: 13px; color: {subtext_color}; }}
-            tr:nth-child(even) {{ background-color: {sidebar_bg}; }}
-        </style>
-    </head>
-    <body>
-        <h2>{html_escape(str(baslik))}</h2>
-        <p>Rapor Tarihi ve Saati: {tr_zaman}</p>
-        <hr style="border: 0; border-top: 1px solid {border_color};"/>
-    """
-    if veri_listesi:
-        headers = list(veri_listesi[0].keys())
-        html_str += "<table><tr>"
-        for h in headers:
-            html_str += f"<th>{html_escape(str(h))}</th>"
-        html_str += "</tr>"
-        for item in veri_listesi:
-            html_str += "<tr>"
-            for h in headers:
-                html_str += f"<td>{html_escape(str(item.get(h, '')))}</td>"
-            html_str += "</tr>"
-        html_str += "</table>"
-    else:
-        html_str += "<p>Kayıt bulunamadı.</p>"
-    html_str += "</body></html>"
-    return html_str.encode("utf-8")
-
-
-def ortak_indirme_alani(excel_veri, pdf_veri, dosya_adi_koku, unique_key):
-    col_sec, col_btn = st.columns([2, 1])
-    with col_sec:
-        format_secimi = st.selectbox(
-            "İndirilecek Formatı Seçin",
-            ["Excel (.xlsx)", "PDF / HTML (.html)"],
-            key=f"sel_{unique_key}",
-        )
-    with col_btn:
-        st.markdown("<div style='margin-top: 28px;'></div>", unsafe_allow_html=True)
-        if "Excel" in format_secimi:
-            st.download_button(
-                label="📥 Raporu İndir",
-                data=excel_veri,
-                file_name=f"{dosya_adi_koku}.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                key=f"btn_{unique_key}",
-            )
-        else:
-            st.download_button(
-                label="📥 Raporu İndir",
-                data=pdf_veri,
-                file_name=f"{dosya_adi_koku}.html",
-                mime="text/html",
-                key=f"btn_{unique_key}",
-            )
-
-
-def ozel_html_tablo_goster(veri_listesi):
-    if not veri_listesi:
-        st.info("Gösterilecek veri bulunmuyor.")
-        return
-
-    headers = list(veri_listesi[0].keys())
-    html_str = "<table class='custom-table'><thead><tr>"
-    for h in headers:
-        html_str += f"<th>{html_escape(str(h))}</th>"
-    html_str += "</tr></thead><tbody>"
-
-    for row in veri_listesi:
-        html_str += "<tr>"
-        for h in headers:
-            html_str += f"<td>{html_escape(str(row.get(h, '')))}</td>"
-        html_str += "</tr>"
-    html_str += "</tbody></table>"
-    st.markdown(html_str, unsafe_allow_html=True)
-
+    return _tablo_to_html_pdf_bytes_fn(
+        baslik,
+        veri_listesi,
+        text_color=text_color,
+        bg_color=bg_color,
+        subtext_color=subtext_color,
+        card_bg=card_bg,
+        border_color=border_color,
+        sidebar_bg=sidebar_bg,
+    )
 
 if saas_super_admin_modu and SUPABASE_URL and supabase_anahtar_rolu() == "anon":
     st.warning(

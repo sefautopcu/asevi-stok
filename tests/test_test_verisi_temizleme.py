@@ -12,18 +12,21 @@ class _SessionState(dict):
 
 
 def _temizleme_fonksiyonlarini_yukle(state):
-    app_path = Path(__file__).resolve().parents[1] / "src" / "app_runtime.py"
-    tree = ast.parse(app_path.read_text(encoding="utf-8"))
+    kok = Path(__file__).resolve().parents[1] / "src"
     hedefler = {
         "test_verisi_kayit_uygun_mu",
         "test_verisi_kayit_etiketi_olustur",
         "test_verisi_sayfa_koleksiyonlari",
         "test_verilerini_temizle",
     }
-    fonksiyonlar = [
-        node for node in tree.body
-        if isinstance(node, ast.FunctionDef) and node.name in hedefler
-    ]
+    fonksiyonlar = []
+    for dosya_adi in ("temizlik_ui.py", "app_runtime.py"):
+        dosya_yolu = kok / dosya_adi
+        tree = ast.parse(dosya_yolu.read_text(encoding="utf-8"))
+        fonksiyonlar.extend(
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name in hedefler
+        )
     module = ast.fix_missing_locations(
         ast.Module(body=fonksiyonlar, type_ignores=[])
     )
@@ -41,7 +44,7 @@ def _temizleme_fonksiyonlarini_yukle(state):
         "personelleri_kaydet": Mock(),
         "personel_izinlerini_kaydet": Mock(),
     }
-    exec(compile(module, str(app_path), "exec"), namespace)
+    exec(compile(module, str(kok / "app_runtime.py"), "exec"), namespace)
     return namespace
 
 
