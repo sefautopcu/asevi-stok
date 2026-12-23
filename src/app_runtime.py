@@ -888,9 +888,16 @@ ARAYUZ_SAYFA_AYARLARI_ID = "arayuz_sayfa_ayarlari"
 SAYFA_GRUPLARI = (
     "🏠 Genel Bakış",
     "📦 Depo & Stok Yönetimi",
+    "🛠️ Demirbaş Yönetimi",
+    "🏢 Tedarikçi ve Firma Yönetimi",
     "🍲 Üretim & Mutfak",
+    "🔥 Kalori Hesaplama Aracı",
     "👥 Sosyal & İnsan Kaynakları",
-    "📈 Raporlar & Arşiv",
+    "🏷️ Barkod & Etiket Merkezi",
+    "🪪 Personel ve PDKS Yönetimi",
+    "🚐 Araç ve Rota Takibi Yönetimi",
+    "📈 Raporlama & Analiz",
+    "🌅 Kritik Uyarı Merkezi & Sabah Brifingi",
     "⚙️ Sistem Ayarları",
 )
 VARSAYILAN_BASLIK_RENKLERI = ("#F4F4F5", "#10B981", "#94A3B8", "#38BDF8")
@@ -3026,13 +3033,14 @@ menu_gruplari = {
     "📦 Depo & Stok Yönetimi": [
         ("Güncel Stok Durumu", str(toplam_aktif_stok_sayisi)),
         ("Yeni Mal Alımı / Fatura Ekle", ""),
-        ("QR Kod ile Hızlı Sarfiyat", ""),
         ("Ürün Sil / Düzenle", ""),
         ("Fire / Zayiat Girişi", ""),
-        ("Toplu Stok Düşümü & Sarfiyat", ""),
-        ("Ürün Birim Fiyatları & Ay Analizi", ""),
         ("Depo Yönetimi", str(len(st.session_state.depolar))),
+    ],
+    "🛠️ Demirbaş Yönetimi": [
         ("Demirbaş Yönetimi", str(len(st.session_state.demirbaslar))),
+    ],
+    "🏢 Tedarikçi ve Firma Yönetimi": [
         ("Tedarikçi ve Firma Rehberi", str(len(st.session_state.tedarikciler))),
     ],
     "🍲 Üretim & Mutfak": [
@@ -3040,25 +3048,37 @@ menu_gruplari = {
         ("Hazır Yemek Reçeteleri", ""),
         ("Haftalık Menü Planlama", str(len(st.session_state.haftalik_menu))),
         ("Gıda Güvenliği & Şahit Numune", ""),
+        ("QR Kod ile Hızlı Sarfiyat", ""),
+        ("Toplu Stok Düşümü & Sarfiyat", ""),
+    ],
+    "🔥 Kalori Hesaplama Aracı": [
         ("Kalori Hesaplama Aracı", ""),
     ],
     "👥 Sosyal & İnsan Kaynakları": [
         ("İhtiyaç Sahibi & Yemek Dağıtım Takibi", ""),
+    ],
+    "🏷️ Barkod & Etiket Merkezi": [
         ("Barkod & Etiket Merkezi", ""),
-        ("Sıcak Yemek Dağıtım Araç ve Sefer Takibi", str(len([s for s in st.session_state.arac_seferleri if s.get("durum") == "Devam Ediyor"]))),
-        ("Rota & Teslimat Takibi", str(len([k for k in st.session_state.rota_teslimat if k.get("teslim_durumu") == "Bekliyor"]))),
+    ],
+    "🪪 Personel ve PDKS Yönetimi": [
         ("Personel & Çalışma Süresi Takibi", str(len(st.session_state.personeller))),
         ("QR ile Giriş/Çıkış Yap", "QR"),
         ("QR Kodlu PDKS Takibi", "QR"),
+    ],
+    "🚐 Araç ve Rota Takibi Yönetimi": [
+        ("Sıcak Yemek Dağıtım Araç ve Sefer Takibi", str(len([s for s in st.session_state.arac_seferleri if s.get("durum") == "Devam Ediyor"]))),
+        ("Rota & Teslimat Takibi", str(len([k for k in st.session_state.rota_teslimat if k.get("teslim_durumu") == "Bekliyor"]))),
     ],
     "📈 Raporlama & Analiz": [
         ("Gün Sonu Yönetici Özeti", ""),
         ("Operasyonel Analiz ve Uç Değer Raporları", ""),
         ("Kullanım Takibi", ""),
         ("Denetim İzi (Audit Log)", str(len(st.session_state.denetim_izi))),
-        ("Kritik Uyarı Merkezi & Sabah Brifingi", str(len([u for u in st.session_state.get("sabah_brifingi_uyarilari", []) if isinstance(u, dict) and str(u.get("durum") or "Aktif") != "Okundu"]))),
         ("Kapsamlı Envanter ve Hareket Raporu", ""),
         ("Ürün Birim Fiyatları & Ay Analizi", ""),
+    ],
+    "🌅 Kritik Uyarı Merkezi & Sabah Brifingi": [
+        ("Kritik Uyarı Merkezi & Sabah Brifingi", str(len([u for u in st.session_state.get("sabah_brifingi_uyarilari", []) if isinstance(u, dict) and str(u.get("durum") or "Aktif") != "Okundu"]))),
     ],
 }
 
@@ -3147,6 +3167,23 @@ for grup_adi, alt_menuler in menu_gruplari.items():
         filtrelenmis_gruplar[grup_adi] = uygun_menuler
 
 for grup_adi, alt_menuler in filtrelenmis_gruplar.items():
+    if len(alt_menuler) == 1:
+        m, badge = alt_menuler[0]
+        if m == "Yeni Mal Alımı / Fatura Ekle" and salt_okunur_modu:
+            continue
+        btn_label = f"{grup_adi}  [{badge}]" if badge and badge != "0" else grup_adi
+        btn_type = "primary" if st.session_state.aktif_menu == m else "secondary"
+        if st.sidebar.button(
+            btn_label,
+            width="stretch",
+            type=btn_type,
+            key=f"menu_btn_{grup_adi}_{hashlib.sha256(f'{grup_adi}|{btn_label}'.encode('utf-8')).hexdigest()[:12]}",
+        ):
+            st.session_state.aktif_menu = m
+            st.query_params["menu"] = m
+            st.rerun()
+        continue
+
     grup_aktif_mu = any(st.session_state.aktif_menu == m for m, _ in alt_menuler)
     with st.sidebar.expander(
         grup_adi, expanded=grup_aktif_mu or bool(sidebar_arama)
@@ -3165,7 +3202,7 @@ for grup_adi, alt_menuler in filtrelenmis_gruplar.items():
             ):
                 st.session_state.aktif_menu = m
                 st.query_params["menu"] = m
-                st.rerun()
+                st.rerun()                
 
 st.sidebar.markdown("<div style='margin-top: 24px;'></div>", unsafe_allow_html=True)
 
