@@ -651,7 +651,47 @@ def _kiosk_okutma_noktalari_yonetimi_goster(
     return noktalar
 
 def _kiosk_cevrimdisi_tampon_bileseni_goster(kurum_kodu: str, nokta: str) -> None:
-    """İnternet kesintisinde Kiosk hareketlerini tarayıcı localStorage'ında tutar."""
+    """İnternet kesintisinde Kiosk hareketlerini tarayıcı localStorage'ında tutar ve tek tıkla sisteme aktarır."""
+    import json
+
+    # URL üzerinden gelen çevrimdışı aktarım paketini işle
+    ham_sync = str(st.query_params.get("pdks_off_sync", "") or "").strip()
+    if ham_sync:
+        try:
+            kuyruk_verisi = json.loads(ham_sync)
+            if isinstance(kuyruk_verisi, list) and kuyruk_verisi:
+                personeller = pdks_aktif_personelleri_getir(kurum_kodu=kurum_kodu)
+                ad_map = {str(p.get("id", "")).strip(): str(p.get("ad_soyad", "")).strip() for p in personeller}
+                basarili_sayisi = 0
+                hatali_mesajlar = []
+                for item in kuyruk_verisi:
+                    if not isinstance(item, dict):
+                        continue
+                    pid = str(item.get("personel_id", "")).strip()
+                    pin = str(item.get("pin", "")).strip()
+                    nkt = str(item.get("nokta") or nokta or "Ana Giriş").strip()
+                    pad = ad_map.get(pid, pid)
+                    ok_s, msg_s = pdks_kiosk_pin_ile_okutma_isle(
+                        kurum_kodu=kurum_kodu,
+                        personel_id=pid,
+                        personel_adi=pad,
+                        girilen_pin=pin,
+                        nokta=nkt,
+                    )
+                    if ok_s:
+                        basarili_sayisi += 1
+                    else:
+                        hatali_mesajlar.append(f"{pid}: {msg_s}")
+                if basarili_sayisi:
+                    st.success(f"✅ Çevrimdışı tampondan {basarili_sayisi} kayıt yönetici onay kuyruğuna aktarıldı.")
+                for h_msg in hatali_mesajlar:
+                    st.warning(f"⚠️ Aktarılamadı — {h_msg}")
+        except Exception as e:
+            st.error(f"Çevrimdışı tampon verisi okunamadı: {e}")
+        finally:
+            if "pdks_off_sync" in st.query_params:
+                del st.query_params["pdks_off_sync"]
+
     safe_kurum = str(kurum_kodu or "").replace('"', "")
     safe_nokta = str(nokta or "").replace('"', "")
     components.html(
@@ -670,6 +710,10 @@ def _kiosk_cevrimdisi_tampon_bileseni_goster(kurum_kodu: str, nokta: str) -> Non
                 <button id="off-kaydet-btn" type="button"
                         style="padding:6px 12px;border-radius:6px;border:none;background:#f59e0b;color:#0f172a;font-weight:700;cursor:pointer;">
                     💾 Tampona Kaydet
+                </button>
+                <button id="off-aktar-btn" type="button"
+                        style="padding:6px 12px;border-radius:6px;border:none;background:#10b981;color:#04110c;font-weight:700;cursor:pointer;">
+                    🔄 Sisteme Aktar
                 </button>
                 <button id="off-temizle-btn" type="button"
                         style="padding:6px 10px;border-radius:6px;border:1px solid #475569;background:transparent;color:#cbd5e1;cursor:pointer;">
@@ -735,8 +779,24 @@ def _kiosk_cevrimdisi_tampon_bileseni_goster(kurum_kodu: str, nokta: str) -> Non
                 }});
                 kuyrukYaz(liste);
                 document.getElementById("off-pin").value = "";
-                mesajEl.textContent = "✅ Hareket çevrimdışı tampona kaydedildi (" + pid + "). Bağlantı gelince işleyin.";
+                mesajEl.textContent = "✅ Hareket çevrimdışı tampona kaydedildi (" + pid + "). Bağlantı gelince 'Sisteme Aktar' butonuna basın.";
                 ekraniGuncelle();
+            }});
+
+            document.getElementById("off-aktar-btn").addEventListener("click", function() {{
+                if (!navigator.onLine) {{
+                    mesajEl.textContent = "⚠️ İnternet bağlantısı yok. Bağlantı geldiğinde tekrar deneyin.";
+                    return;
+                }}
+                const liste = kuyrukOku();
+                if (!liste.length) {{
+                    mesajEl.textContent = "Aktarılacak bekleyen kayıt bulunmuyor.";
+                    return;
+                }}
+                const params = new URLSearchParams(window.parent.location.search);
+                params.set("pdks_off_sync", JSON.stringify(liste));
+                kuyrukYaz([]);
+                window.parent.location.replace(window.parent.location.pathname + "?" + params.toString());
             }});
 
             document.getElementById("off-temizle-btn").addEventListener("click", function() {{
@@ -751,8 +811,9 @@ def _kiosk_cevrimdisi_tampon_bileseni_goster(kurum_kodu: str, nokta: str) -> Non
         }})();
         </script>
         """,
-        height=170,
+        height=180,
     )
+
 
 def _kiosk_qr_paneli_render(kurum_kodu: str, nokta: str, yenileme_sn: int) -> None:
     ayarlar = pdks_ayarlarini_getir(kurum_kodu)
