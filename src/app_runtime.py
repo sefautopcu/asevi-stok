@@ -3167,27 +3167,10 @@ for grup_adi, alt_menuler in menu_gruplari.items():
         filtrelenmis_gruplar[grup_adi] = uygun_menuler
 
 for grup_adi, alt_menuler in filtrelenmis_gruplar.items():
-    if len(alt_menuler) == 1:
-        m, badge = alt_menuler[0]
-        if m == "Yeni Mal Alımı / Fatura Ekle" and salt_okunur_modu:
-            continue
-        btn_label = f"{grup_adi}  [{badge}]" if badge and badge != "0" else grup_adi
-        btn_type = "primary" if st.session_state.aktif_menu == m else "secondary"
-        if st.sidebar.button(
-            btn_label,
-            width="stretch",
-            type=btn_type,
-            key=f"menu_btn_{grup_adi}_{hashlib.sha256(f'{grup_adi}|{btn_label}'.encode('utf-8')).hexdigest()[:12]}",
-        ):
-            st.session_state.aktif_menu = m
-            st.query_params["menu"] = m
-            st.rerun()
-        continue
-
     grup_aktif_mu = any(st.session_state.aktif_menu == m for m, _ in alt_menuler)
     with st.sidebar.expander(
         grup_adi, expanded=grup_aktif_mu or bool(sidebar_arama)
-    ):
+    ):        
         for m, badge in alt_menuler:
             if m == "Yeni Mal Alımı / Fatura Ekle" and salt_okunur_modu:
                 continue
