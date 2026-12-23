@@ -64,8 +64,9 @@ def test_donanim_kilidi_baska_bilgisayara_kopyalamayi_engeller(monkeypatch):
     ozel_pem, acik_pem = _ed25519_pem_cifti_uret()
     monkeypatch.setenv("SEFAASEVI_LISANS_IMZALAMA_OZEL_ANAHTAR", ozel_pem)
     monkeypatch.setenv("SEFAASEVI_LISANS_DOGRULAMA_ACIK_ANAHTAR", acik_pem)
+    monkeypatch.setattr(offline_lisans.st, "secrets", {"MASTER_KEY": "test-master-key-donanim-kilidi"})
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
-
+    
     sahte_depo: dict[str, dict] = {}
     monkeypatch.setattr(
         "src.supabase_db._supabase_ham_oku",

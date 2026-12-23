@@ -69,7 +69,9 @@ def _donanim_kilidi_dogrula_veya_bagla(kurum_id: str) -> tuple[bool, str]:
             master_key = str(st.secrets.get("MASTER_KEY") or "").strip()
         except Exception:
             pass
-        imza_tuzu = (master_key or f"sefaasevi-hw-{temiz_id}").encode("utf-8")
+        if not master_key:
+            return False, "Donanım kilidi doğrulaması için MASTER_KEY yapılandırılmalıdır."
+        imza_tuzu = master_key.encode("utf-8")
         mevcut_hw = cihaz_donanim_kimligi_al()
         depo_id = f"{DONANIM_KILIDI_DEPO_ANAHTARI}_{temiz_id}"
 

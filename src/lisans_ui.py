@@ -1,3 +1,17 @@
+# src/lisans_ui.py
+import datetime
+import io
+import json
+import os
+import py_compile
+import re
+import secrets as random_secrets
+import tempfile
+import zipfile
+from typing import Any, Dict, List, Tuple
+import streamlit as st
+import hashlib
+
 
 def _secrets_metninden_master_key_oku(secrets_metni: str) -> str:
     import tomllib
@@ -57,20 +71,6 @@ def _kaynak_kod_paketle_bayt(ham_bayt: bytes, dosya_adi: str) -> bytes:
         "yerel yapılandırma okunmaz."
     )
     return stub
-
-# src/lisans_ui.py
-import datetime
-import io
-import json
-import os
-import py_compile
-import re
-import secrets as random_secrets
-import tempfile
-import zipfile
-from typing import Any, Dict, List, Tuple
-import streamlit as st
-import hashlib
 
 from src.lisans_db import (
     MODUL_ETIKETLERI,
@@ -1511,7 +1511,9 @@ def _super_admin_rapor_mail_gonder(
     from email.mime.multipart import MIMEMultipart
     from email.mime.text import MIMEText
 
-    alici = "sefaunaltopcu@gmail.com"
+    alici = str(st.secrets.get("MAIL_RECIPIENT") or st.secrets.get("DESTEK_EPOSTA") or "").strip()
+    if not alici:
+        return False, "Alıcı e-posta adresi (secrets.toml -> MAIL_RECIPIENT) tanımlı değil."
     gonderen = str(st.secrets.get("MAIL_SENDER") or st.secrets.get("SMTP_USER") or "").strip()
     sifre = str(st.secrets.get("MAIL_PASSWORD") or st.secrets.get("SMTP_PASS") or "").strip()
     smtp_host = str(st.secrets.get("SMTP_HOST") or st.secrets.get("MAIL_SERVER") or "smtp.gmail.com").strip()

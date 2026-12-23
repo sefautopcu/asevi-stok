@@ -69,22 +69,20 @@ MODUL_ETIKETLERI: Dict[str, str] = {
 }
 
 PAKET_MODUL_GRUPLARI: Dict[str, List[str]] = {
-    "🏠 Genel Bakış & Sistem Özellikleri": [
+    "🏠 Genel Bakış": [
         "sayfa_dashboard",
-        "sayfa_kullanici_ayarlari",
-        "otomatik_rapor",
-        "alan_maskeleme",
     ],
     "📦 Depo & Stok Yönetimi": [
         "sayfa_guncel_stok",
         "sayfa_mal_alimi",
-        "sayfa_qr_sarfiyat",
         "sayfa_urun_sil_duzenle",
         "sayfa_fire_zayiat",
-        "sayfa_toplu_sarfiyat",
-        "sayfa_birim_fiyat",
         "sayfa_depo_yonetimi",
+    ],
+    "🛠️ Demirbaş Yönetimi": [
         "sayfa_demirbas_yonetimi",
+    ],
+    "🏢 Tedarikçi ve Firma Yönetimi": [
         "sayfa_tedarikci_rehberi",
     ],
     "🍲 Üretim & Mutfak": [
@@ -92,23 +90,41 @@ PAKET_MODUL_GRUPLARI: Dict[str, List[str]] = {
         "sayfa_yemek_receteleri",
         "sayfa_haftalik_menu",
         "sayfa_gida_guvenligi",
+        "sayfa_qr_sarfiyat",
+        "sayfa_toplu_sarfiyat",
+    ],
+    "🔥 Kalori Hesaplama Aracı": [
         "sayfa_kalori_hesaplama",
     ],
     "👥 Sosyal & İnsan Kaynakları": [
         "sayfa_ihtiyac_dagitim",
+    ],
+    "🏷️ Barkod & Etiket Merkezi": [
         "sayfa_barkod_etiket",
-        "sayfa_arac_sefer",
-        "sayfa_rota_teslimat",
+    ],
+    "🪪 Personel ve PDKS Yönetimi": [
         "sayfa_personel_takip",
         "sayfa_pdks_qr",
+    ],
+    "🚐 Araç ve Rota Takibi Yönetimi": [
+        "sayfa_arac_sefer",
+        "sayfa_rota_teslimat",
     ],
     "📈 Raporlama & Analiz": [
         "sayfa_gun_sonu_ozeti",
         "sayfa_operasyonel_analiz",
         "sayfa_kullanim_takibi",
         "sayfa_denetim_izi",
-        "sayfa_sabah_brifingi",
         "sayfa_kapsamli_envanter",
+        "sayfa_birim_fiyat",
+    ],
+    "🌅 Kritik Uyarı Merkezi & Sabah Brifingi": [
+        "sayfa_sabah_brifingi",
+    ],
+    "⚙️ Sistem Ayarları & Özellikler": [
+        "sayfa_kullanici_ayarlari",
+        "otomatik_rapor",
+        "alan_maskeleme",
     ],
 }
 

@@ -8,6 +8,7 @@ import sys
 from unittest.mock import MagicMock
 from cryptography.fernet import Fernet
 import pytest
+import os
 
 
 class _SessionStateDict(dict):
@@ -102,3 +103,9 @@ _guvenli_oturum_olustur_kur()
 
 # ---- Supabase ağ çağrılarını engelle (requests zaten var, sadece bastır) ----
 # app.py import edilirken SUPABASE_URL boş olacağı için zaten bağlantı kurmaz.
+
+
+@pytest.fixture(autouse=True)
+def _test_lisans_imza_anahtari(monkeypatch):
+    if not os.getenv("LISANS_IMZA_ANAHTARI"):
+        monkeypatch.setenv("LISANS_IMZA_ANAHTARI", "test-lisans-imza-anahtari-2026")

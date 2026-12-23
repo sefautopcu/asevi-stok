@@ -188,6 +188,8 @@ def _imza_anahtari_coz(gizli_anahtar: Optional[str] = None) -> str:
 def _imza_hesapla(veri_metni: str, gizli_anahtar: Optional[str] = None) -> str:
     """Verilen metin için 8 karakterlik büyük harf HMAC-SHA256 doğrulama kodu üretir."""
     anahtar_str = _imza_anahtari_coz(gizli_anahtar)
+    if not anahtar_str:
+        raise ValueError("LISANS_IMZA_ANAHTARI yapılandırılmadan HMAC imzası hesaplanamaz.")
     anahtar_bytes = anahtar_str.encode("utf-8")
     ozet = hmac.new(anahtar_bytes, veri_metni.encode("utf-8"), hashlib.sha256).hexdigest().upper()
     return ozet[:8]
@@ -244,8 +246,9 @@ def lisans_anahtari_dogrula(
     if not anahtar:
         return False, "Lisans anahtarı boş olamaz."
 
-    if anahtar == "SEFA-2026-AZIZIYE-MASTER" and kurum_kodu_temizle(kurum_id) == "aziziye-asevi":
-        return True, "Ana yönetici kurumsal lisansı doğrulandı."
+    env_master = _imza_anahtari_coz(gizli_anahtar)
+    if env_master and anahtar == "SEFA-2026-AZIZIYE-MASTER" and kurum_kodu_temizle(kurum_id) == "aziziye-asevi":
+        return True, "Ana yönetici kurumsal lisansı doğrulandı."    
 
     parcalar = anahtar.split("-")
     if len(parcalar) != 5 or parcalar[0] != "SEFA":
@@ -257,11 +260,14 @@ def lisans_anahtari_dogrula(
 
     temiz_kurum = kurum_kodu_temizle(kurum_id)
     cekirdek = f"{temiz_kurum}:{paket_kodu}:{periyot_kodu}:{rastgele_parca}"
-    beklenen_imza = _imza_hesapla(cekirdek, gizli_anahtar=gizli_anahtar)
+    try:
+        beklenen_imza = _imza_hesapla(cekirdek, gizli_anahtar=gizli_anahtar)
+    except ValueError:
+        return False, "Lisans doğrulama anahtarı (LISANS_IMZA_ANAHTARI) yapılandırılmamış."
 
     if not hmac.compare_digest(verilen_imza, beklenen_imza):
         return False, "Lisans anahtarı imzası bu kurum için doğrulanamadı."
-
+    
     return True, "Lisans anahtarı geçerli."
 
 
