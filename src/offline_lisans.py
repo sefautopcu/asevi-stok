@@ -66,11 +66,15 @@ def _donanim_kilidi_dogrula_veya_bagla(kurum_id: str) -> tuple[bool, str]:
 
         master_key = ""
         try:
-            master_key = str(st.secrets.get("MASTER_KEY") or "").strip()
+            master_key = str(
+                st.secrets.get("DONANIM_KILIDI_ANAHTARI")
+                or st.secrets.get("MASTER_KEY")
+                or ""
+            ).strip()
         except Exception:
             pass
         if not master_key:
-            return False, "Donanım kilidi doğrulaması için MASTER_KEY yapılandırılmalıdır."
+            return False, "Donanım kilidi doğrulaması için DONANIM_KILIDI_ANAHTARI veya MASTER_KEY yapılandırılmalıdır."
         imza_tuzu = master_key.encode("utf-8")
         mevcut_hw = cihaz_donanim_kimligi_al()
         depo_id = f"{DONANIM_KILIDI_DEPO_ANAHTARI}_{temiz_id}"
@@ -96,8 +100,14 @@ def _donanim_kilidi_dogrula_veya_bagla(kurum_id: str) -> tuple[bool, str]:
                 "baglanma_zamani": datetime.datetime.now().isoformat(timespec="seconds"),
             },
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        import logging
+
+        logging.getLogger("sefaasevi").warning(
+            "Donanım kilidi kontrolünde beklenmeyen hata (%s): %s",
+            temiz_id,
+            type(exc).__name__,
+        )
     return True, ""
 
 def offline_lisans_anahtari_uret(

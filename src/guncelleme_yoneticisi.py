@@ -649,8 +649,19 @@ def _bayt_sifrele_xor(veri: bytes, anahtar: bytes) -> bytes:
     return bytes(a ^ b for a, b in zip(veri, akis[:uzunluk]))
 
 
+_PAKET_AEAD_BASLIK = b"SFAG1\x00"
+
+
+def _bayt_sifrele_aead(veri: bytes, anahtar: bytes) -> bytes:
+    import os as _os
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    nonce = _os.urandom(12)
+    return _PAKET_AEAD_BASLIK + nonce + AESGCM(anahtar).encrypt(nonce, veri, _PAKET_AEAD_BASLIK)
+
+
 def src_sifreli_pakete_donustur(src_dizin: str, kurum_id: str, master_key: str = "") -> None:
-    """src/ icindeki tum .py dosyalarini siler, yerine kurum_id ve MASTER_KEY'e kilitli sifreli cekirdek_paket.bin koyar."""
+    """src/ icindeki tum .py dosyalarini siler, yerine kurum_id ve anahtara kilitli AES-256-GCM sifreli cekirdek_paket.bin koyar."""
     import json
     import zlib
 
@@ -670,7 +681,7 @@ def src_sifreli_pakete_donustur(src_dizin: str, kurum_id: str, master_key: str =
 
     ham_json = json.dumps(moduller, ensure_ascii=False).encode("utf-8")
     sikisik = zlib.compress(ham_json, level=9)
-    sifreli = _bayt_sifrele_xor(sikisik, _kurum_anahtari_uret(kurum_id, master_key=master_key))
+    sifreli = _bayt_sifrele_aead(sikisik, _kurum_anahtari_uret(kurum_id, master_key=master_key))
 
     with open(os.path.join(src_dizin, "cekirdek_paket.bin"), "wb") as f:
         f.write(sifreli)
@@ -686,6 +697,7 @@ import zlib
 
 _PAKET_DIZIN = os.path.dirname(os.path.abspath(__file__))
 _BIN_YOL = os.path.join(_PAKET_DIZIN, "cekirdek_paket.bin")
+_PAKET_AEAD_BASLIK = b"SFAG1\\x00"
 _MODUL_ONBELLEK = None
 
 
@@ -699,14 +711,14 @@ def _aktif_kurum_ve_master_bul() -> tuple[str, str]:
                 with open(aday, "rb") as f:
                     v = tomllib.load(f)
                 kurum = ""
-                master = str(v.get("MASTER_KEY") or "").strip()
+                master = str(v.get("PAKET_SIFRE_ANAHTARI") or v.get("MASTER_KEY") or "").strip()
                 for k, val in v.items():
                     if str(k).lower() in ("kurum_id", "kurum_kodu") and isinstance(val, str) and val.strip():
                         kurum = val.strip().lower()
                 for val in v.values():
                     if isinstance(val, dict):
-                        if not master and val.get("MASTER_KEY"):
-                            master = str(val.get("MASTER_KEY")).strip()
+                        if not master and (val.get("PAKET_SIFRE_ANAHTARI") or val.get("MASTER_KEY")):
+                            master = str(val.get("PAKET_SIFRE_ANAHTARI") or val.get("MASTER_KEY")).strip()
                         for k2, val2 in val.items():
                             if not kurum and str(k2).lower() in ("kurum_id", "kurum_kodu") and isinstance(val2, str) and val2.strip():
                                 kurum = val2.strip().lower()
@@ -730,12 +742,20 @@ def _modulleri_coz():
     anahtar = hashlib.pbkdf2_hmac("sha256", parola, tuz, 100_000, dklen=32)
     with open(_BIN_YOL, "rb") as f:
         sifreli = f.read()
-    akis = bytearray()
-    sayac = 0
-    while len(akis) < len(sifreli):
-        akis.extend(hashlib.sha256(anahtar + sayac.to_bytes(4, "big")).digest())
-        sayac += 1
-    cozulmus = bytes(a ^ b for a, b in zip(sifreli, akis[:len(sifreli)]))
+    if sifreli.startswith(_PAKET_AEAD_BASLIK):
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        baslik_uz = len(_PAKET_AEAD_BASLIK)
+        nonce = sifreli[baslik_uz:baslik_uz + 12]
+        govde = sifreli[baslik_uz + 12:]
+        cozulmus = AESGCM(anahtar).decrypt(nonce, govde, _PAKET_AEAD_BASLIK)
+    else:
+        akis = bytearray()
+        sayac = 0
+        while len(akis) < len(sifreli):
+            akis.extend(hashlib.sha256(anahtar + sayac.to_bytes(4, "big")).digest())
+            sayac += 1
+        cozulmus = bytes(a ^ b for a, b in zip(sifreli, akis[:len(sifreli)]))
     _MODUL_ONBELLEK = json.loads(zlib.decompress(cozulmus).decode("utf-8"))
     return _MODUL_ONBELLEK
 

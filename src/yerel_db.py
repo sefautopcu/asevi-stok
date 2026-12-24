@@ -277,18 +277,35 @@ def yerel_lisans_kaydet(kayit: Dict[str, Any]) -> Dict[str, Any]:
         return yeni_kayit
 
 
+_LISANS_GUNCELLENEBILIR_ALANLAR = frozenset({
+    "kurum_id",
+    "lisans_anahtari",
+    "paket_tipi",
+    "periyot",
+    "baslangic_tarihi",
+    "bitis_tarihi",
+    "maks_kullanici",
+    "maks_arac",
+    "durum",
+    "notlar",
+    "guncelleme_tarihi",
+})
+
+
 def yerel_lisans_guncelle(lisans_id: str, alanlar: Dict[str, Any]) -> bool:
     with _LOCK:
         try:
-            conn = _baglanti_al()
             set_parcalari = []
             degerler = []
             for k, v in alanlar.items():
-                set_parcalari.append(f"{k} = ?")
+                kolon = str(k)
+                if kolon not in _LISANS_GUNCELLENEBILIR_ALANLAR:
+                    return False
+                set_parcalari.append(f"{kolon} = ?")
                 degerler.append(v)
             if not set_parcalari:
-                conn.close()
                 return True
+            conn = _baglanti_al()
             degerler.append(str(lisans_id))
             with conn:
                 cur = conn.execute(

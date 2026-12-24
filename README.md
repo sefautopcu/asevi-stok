@@ -76,8 +76,8 @@ Sistem arka planda **Ed25519 asimetrik imza doğrulama, donanım kilidi (Machine
 ### 1. Depoyu Klonlayın ve Bağımlılıkları Kurun
 
 ```bash
-git clone https://github.com/sefaunaltpc/sefaasevi.git
-cd sefaasevi
+git clone https://github.com/sefautopcu/asevi-stok.git
+cd asevi-stok
 python -m venv .venv
 
 # Windows:
@@ -86,25 +86,32 @@ python -m venv .venv
 source .venv/bin/activate
 
 pip install -r requirements.txt
+```
 
-2. Kurulum ve Yapılandırma Kontrolünü Çalıştırın
+### 2. Kurulum ve Yapılandırma Kontrolünü Çalıştırın
 
-Uygulamayı başlatmadan önce .streamlit/secrets.toml dosyasındaki zorunlu güvenlik anahtarlarını (FERNET_KEY, MASTER_KEY, LISANS_IMZA_ANAHTARI, KURUM_ID), Ed25519 anahtarlarını, veritabanı modunu ve SMTP ayarlarını doğrulayın:
+Uygulamayı başlatmadan önce `.streamlit/secrets.toml` dosyasındaki zorunlu güvenlik anahtarlarını (`FERNET_KEY`, `MASTER_KEY`, `LISANS_IMZA_ANAHTARI`, `KURUM_ID`), isteğe bağlı ayrılmış güvenlik anahtarlarını (`KURTARMA_ANAHTARI`, `DONANIM_KILIDI_ANAHTARI`, `PAKET_SIFRE_ANAHTARI`), Ed25519 anahtarlarını, veritabanı modunu ve SMTP ayarlarını doğrulayın:
 
-"python kurulum_kontrol.py"
+```bash
+python kurulum_kontrol.py
+```
 
-3. Uygulamayı Başlatın
+### 3. Uygulamayı Başlatın
 
-"streamlit run app.py"
+```bash
+streamlit run app.py
+```
 
+### 4. Otomatik Testleri Çalıştırın
 
-4. Otomatik Testleri Çalıştırın
+```bash
+python -m pytest
+```
 
-"python -m pytest"
+## 🏗️ Proje Mimarisi (Dosya Yapısı)
 
- 🏗️ Proje Mimarisi (Dosya Yapısı)
-
-sefaasevi/
+```text
+asevi-stok/
 ├── app.py                          # Streamlit ana giriş noktası (runpy başlatıcı)
 ├── kurulum_kontrol.py              # Kurulum öncesi secrets, güvenlik ve ortam doğrulama aracı
 ├── requirements.txt                # Uygulama ve test bağımlılıkları
@@ -132,7 +139,8 @@ sefaasevi/
 │   ├── veri_yonetimi.py            # Standart veri okuma/yazma ve audit işlemleri
 │   ├── ui_kartlar.py               # Kurumsal üst bar, güvenlik rozetleri ve KPI kartları
 │   └── *_ui.py                     # Sayfalara özel modüler arayüz dosyaları
-└── tests/                          # Otomatik birim testleri (pytest - 227 test)
+└── tests/                          # Otomatik birim testleri (pytest)
+```
 
 Bu yazılım tescilli ticari lisans altındadır. İzinsiz kopyalanamaz, çoğaltılamaz veya dağıtılamaz. Detaylar için LICENSE dosyasına bakınız.
 

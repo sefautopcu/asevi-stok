@@ -1,13 +1,18 @@
 # Gizli Anahtarlar ve Yerel Yapılandırma
 .streamlit/secrets.toml
+secrets.toml
 .secrets_yedek.toml
 *.env
 
-# Yerel Veritabanları ve Yedekler
+# Yerel Veritabanları, Anahtarlar ve Yedekler
 *.sqlite
 *.sqlite3
 *.db
 data/
+data/*.sqlite
+data/*.sqlite.bak
+data/.fernet_key
+data/*.lic
 yedekler/
 sefaasevi_yerel/
 sefaasevi_admin_yerel/
@@ -18,21 +23,11 @@ Satis_Dosyasi*/
 Demo_Dosyasi*/
 Admin_Dosyasi*/
 *.zip
+build/
+dist/
 
 # Python Önbellek ve Test Artıkları
 __pycache__/
 *.py[cod]
-.pytest_cache/
-secrets.toml
-.streamlit/secrets.toml
-
-.streamlit/secrets.toml
-data/*.sqlite
-data/*.sqlite.bak
-data/.fernet_key
-data/*.lic
-build/
-dist/
-__pycache__/
 *.pyd
-*.pyc
+.pytest_cache/

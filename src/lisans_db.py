@@ -427,7 +427,7 @@ def lisans_ve_urun_bilgilendirme_maili_gonder(
         str(lisans_kaydi.get("paket_tipi") or "Profesyonel"),
         PAKET_TANIMLARI["Profesyonel"],
     )
-    app_url = _secret_deger_oku("APP_URL", "https://sefaasevi.streamlit.app")
+    app_url = _secret_deger_oku("APP_URL", "https://aziziyeasevitakip.streamlit.app")
     urun_adi = _secret_deger_oku("URUN_ADI", "sefaasevi — Kurumsal Aşevi, Stok & Mutfak Yönetim Sistemi")
     destek_eposta = _secret_deger_oku("DESTEK_EPOSTA", ayarlar["MAIL_SENDER"])
     destek_telefon = _secret_deger_oku("DESTEK_TELEFON", "")

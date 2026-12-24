@@ -103,7 +103,13 @@ def metni_coz(sifreli_metin):
         if motor is None:
             return str(sifreli_metin)
         return motor.decrypt(str(sifreli_metin).encode("utf-8")).decode("utf-8")
-    except Exception:
+    except Exception as exc:
+        import logging
+
+        logging.getLogger("sefaasevi").warning(
+            "Fernet şifre çözme başarısız (%s); ham değer döndürüldü.",
+            type(exc).__name__,
+        )
         return str(sifreli_metin)
 
 

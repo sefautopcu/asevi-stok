@@ -87,8 +87,9 @@ def cerez_oku(anahtar="aziziye_oturum"):
             return cerezler[anahtar]
     except Exception:
         pass
+    if cerez_kontrol is None:
+        return ""
     try:
-        cerez_kontrol = _SessionCookieManager()
         deger = cerez_kontrol.get(anahtar)
         return deger or ""
     except Exception:
@@ -97,20 +98,19 @@ def cerez_oku(anahtar="aziziye_oturum"):
 def oturum_suresi_sn():
     try:
         import os
-        deger = int(os.environ.get("OTURUM_SURESI_SN", "86400"))
-        return deger if deger > 0 else 86400
+        deger = int(os.environ.get("OTURUM_SURESI_SN", str(OTURUM_SURESI_SN)))
+        return deger if deger > 0 else OTURUM_SURESI_SN
     except Exception:
-        return 86400
+        return OTURUM_SURESI_SN
 
 
 def cerez_yaz(deger, max_age=None, anahtar="aziziye_oturum"):
-    if not deger:
+    if not deger or cerez_kontrol is None:
         return
     if max_age is None:
         max_age = oturum_suresi_sn()
     bitis = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=int(max_age))
     try:
-        cerez_kontrol = _SessionCookieManager()
         cerez_kontrol.set(anahtar, deger, expires_at=bitis, path="/")
     except Exception:
         pass
@@ -120,12 +120,9 @@ def cerez_sil(anahtar=COOKIE_ADI):
     if cerez_kontrol is None:
         return
     try:
-        cerez_kontrol.remove(anahtar)
+        cerez_kontrol.delete(anahtar)
     except Exception:
-        try:
-            cerez_kontrol.delete(anahtar)
-        except Exception:
-            pass
+        pass
 
 def istemci_ip_bilgisi():
     try:

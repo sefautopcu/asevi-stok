@@ -14,8 +14,6 @@ import zipfile
 import zlib
 from typing import Any, Dict, List
 
-import streamlit as st
-
 from src.lisans_db import MODUL_ETIKETLERI
 from src.lisans_yonetimi import kurum_kodu_temizle
 
@@ -65,10 +63,6 @@ def _kaynak_kod_paketle_bayt(ham_bayt: bytes, dosya_adi: str) -> bytes:
         b"# sefaasevi korumali modul\n"
         b"import base64, zlib\n"
         b"exec(compile(zlib.decompress(base64.b64decode(" + repr(sikisik).encode("ascii") + b")), __file__, 'exec'))\n"
-    )
-    st.caption(
-        "İçerik listesi kayıtlı paket tanımından gelir; müşterinin bilgisayarındaki "
-        "yerel yapılandırma okunmaz."
     )
     return stub
 

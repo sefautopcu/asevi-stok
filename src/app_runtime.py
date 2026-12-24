@@ -245,8 +245,11 @@ def _kurum_icin_kullanicilari_getir(kurum_id: str | None) -> dict:
                 return k_varsayilan
         except Exception:
             pass
-    mevcut = st.session_state.get("kullanicilar")
-    return mevcut if isinstance(mevcut, dict) else {}
+    aktif_kid = _kurum_kodu_normalize(st.session_state.get("aktif_kurum_id") or "")
+    if aktif_kid == kid:
+        mevcut = st.session_state.get("kullanicilar")
+        return mevcut if isinstance(mevcut, dict) else {}
+    return {}
 
 
 def _yetki_bayraklarini_hesapla() -> dict:

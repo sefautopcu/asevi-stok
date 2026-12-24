@@ -31,17 +31,20 @@ def login_sayfasi_stillerini_uygula(accent_color, card_bg, border_color, text_co
                 box-shadow: 0 22px 60px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
                 backdrop-filter: blur(14px);
             }}
-            .st-key-login-card h2 {{
-                margin: 0;
+            .stApp .st-key-login-card h2,
+            .stApp .st-key-login-card h2:not([data-testid]) {{
+                display: block !important;
+                width: 100% !important;
+                margin: 0 !important;
                 padding: 0 !important;
-                text-align: center;
+                text-align: center !important;
                 color: {text_color} !important;
                 background: none !important;
                 background-image: none !important;
                 -webkit-background-clip: border-box !important;
                 background-clip: border-box !important;
                 -webkit-text-fill-color: {text_color} !important;
-                font-size: 1.55rem;
+                font-size: 1.55rem !important;
                 letter-spacing: -0.04em;
             }}
             .st-key-login-card .login-subtitle {{

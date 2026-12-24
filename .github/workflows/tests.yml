@@ -23,4 +23,4 @@ jobs:
       - name: Run tests
         run: python -m pytest -q
       - name: Compile Python files
-        run: python -m compileall -q app.py cekirdek.py tests
+        run: python -m compileall -q app.py src tests

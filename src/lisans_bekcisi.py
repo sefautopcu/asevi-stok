@@ -1,5 +1,6 @@
 # src/lisans_bekcisi.py
 import datetime
+import html
 import os
 import urllib.parse
 from typing import Any, Dict, List, Optional, Tuple
@@ -257,6 +258,8 @@ def lisans_kilidi_ekrani_goster(lisans_durumu: Dict[str, Any]) -> None:
     """Lisans süresi dolduğunda veya askıya alındığında tam ekran yenileme arayüzü gösterir."""
     kurum_id = lisans_durumu.get("kurum_id", "bilinmiyor")
     mesaj = lisans_durumu.get("mesaj", "Aktif lisans bulunamadı.")
+    kurum_id_html = html.escape(str(kurum_id).upper())
+    mesaj_html = html.escape(str(mesaj))
 
     st.markdown(
         f"""
@@ -264,11 +267,11 @@ def lisans_kilidi_ekrani_goster(lisans_durumu: Dict[str, Any]) -> None:
                     background:linear-gradient(145deg,rgba(15,23,42,0.96),rgba(30,41,59,0.92));
                     border:1px solid rgba(239,68,68,0.45);box-shadow:0 20px 50px rgba(0,0,0,0.55);">
             <div style="font-size:0.76rem;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#f87171;">
-                LİSANS DOĞRULAMA GEREKLİ · {kurum_id.upper()}
+                LİSANS DOĞRULAMA GEREKLİ · {kurum_id_html}
             </div>
             <h2 style="margin:8px 0 10px 0;color:#f8fafc;">🔒 Abonelik Süreniz Sona Erdi</h2>
             <p style="color:#cbd5e1;font-size:0.92rem;line-height:1.5;">
-                {mesaj}<br/>
+                {mesaj_html}<br/>
                 Verileriniz güvende ve korunmaktadır. Sisteme erişmeye devam etmek için
                 lisans anahtarınızı veya onaylanmış demo kodunuzu aşağıya girerek aboneliğinizi anında yenileyebilirsiniz.
             </p>

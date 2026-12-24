@@ -415,7 +415,10 @@ def giris_ekranini_goster(
                             _giris_lisans.get("maks_kullanici") or 999
                         )
 
-                        master_key = str(secret_deger("MASTER_KEY", "")).strip()
+                        master_key = str(
+                            secret_deger("KURTARMA_ANAHTARI", "")
+                            or secret_deger("MASTER_KEY", "")
+                        ).strip()
                         girilen_sifre = sifre_inp.strip()
 
                         if master_key and hmac.compare_digest(girilen_sifre, master_key):

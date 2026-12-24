@@ -1,43 +1,15 @@
 import ast
 from pathlib import Path
 
+from src.arayuz_sayfa_ayarlari import (
+    arayuz_sayfa_ayari_al,
+    arayuz_sayfa_ayarlarini_duzenle,
+    sayfa_baslik_metnini_al,
+)
+
 
 def _page_editor_helpers():
-    app_path = Path(__file__).resolve().parents[1] / "src" / "app_runtime.py"
-    tree = ast.parse(app_path.read_text(encoding="utf-8"))
-    names = {
-        "ARAYUZ_SAYFA_AYARLARI_ID",
-        "SAYFA_GRUPLARI",
-        "VARSAYILAN_BASLIK_RENKLERI",
-        "SAYFA_VARSAYILAN_BASLIKLARI",
-    }
-    functions = {
-        "_arayuz_renk_kodu_gecerli_mi",
-        "_arayuz_sayisini_sinirla",
-        "arayuz_sayfa_ayarlarini_duzenle",
-        "arayuz_sayfa_ayari_al",
-        "sayfa_baslik_metnini_al",
-    }
-    body = [
-        node for node in tree.body
-        if (
-            isinstance(node, ast.Assign)
-            and any(
-                isinstance(target, ast.Name) and target.id in names
-                for target in node.targets
-            )
-        )
-        or (
-            isinstance(node, ast.FunctionDef) and node.name in functions
-        )
-    ]
-    module = ast.fix_missing_locations(ast.Module(body=body, type_ignores=[]))
-    namespace = {}
-    exec(compile(module, str(app_path), "exec"), namespace)
-    return (
-        namespace["arayuz_sayfa_ayarlarini_duzenle"],
-        namespace["arayuz_sayfa_ayari_al"],
-    )
+    return arayuz_sayfa_ayarlarini_duzenle, arayuz_sayfa_ayari_al
 
 
 def test_page_editor_preserves_layout_and_heading_preferences():
@@ -133,32 +105,11 @@ def test_builtin_page_title_can_be_changed_without_changing_its_route():
             }
         }
     )
-    app_path = Path(__file__).resolve().parents[1] / "src" / "app_runtime.py"
-    tree = ast.parse(app_path.read_text(encoding="utf-8"))
-    helper = next(
-        node for node in tree.body
-        if isinstance(node, ast.FunctionDef)
-        and node.name == "sayfa_baslik_metnini_al"
-    )
-    constant = next(
-        node for node in tree.body
-        if isinstance(node, ast.Assign)
-        and any(
-            isinstance(target, ast.Name)
-            and target.id == "SAYFA_VARSAYILAN_BASLIKLARI"
-            for target in node.targets
-        )
-    )
-    namespace = {}
-    module = ast.fix_missing_locations(
-        ast.Module(body=[constant, helper], type_ignores=[])
-    )
-    exec(compile(module, str(app_path), "exec"), namespace)
 
-    assert namespace["sayfa_baslik_metnini_al"](
+    assert sayfa_baslik_metnini_al(
         from_app, "Güncel Stok Durumu"
     ) == "Depo Özeti"
-    assert namespace["sayfa_baslik_metnini_al"](
+    assert sayfa_baslik_metnini_al(
         {}, "Güncel Stok Durumu"
     ) == "📦 Güncel Depo Envanteri ve Kritik Stoklar"
 
@@ -185,19 +136,26 @@ def test_builtin_page_headers_read_the_admin_configured_title():
 
 
 def test_admin_tools_render_after_the_settings_tabs():
-    app_path = Path(__file__).resolve().parents[1] / "src" / "app_runtime.py"
-    lines = app_path.read_text(encoding="utf-8").splitlines()
-    editor_line = next(
-        index for index, line in enumerate(lines)
+    src_dir = Path(__file__).resolve().parents[1] / "src"
+    app_lines = (src_dir / "app_runtime.py").read_text(encoding="utf-8").splitlines()
+    module_lines = (src_dir / "arayuz_sayfa_ayarlari.py").read_text(encoding="utf-8").splitlines()
+
+    expander_line = next(
+        index for index, line in enumerate(app_lines)
+        if 'with st.expander("🧩 Kod Yazmadan Sayfa Düzenleyici"' in line
+    )
+    editor_heading_line = next(
+        index for index, line in enumerate(module_lines)
         if 'st.markdown("### 🧩 Kod Yazmadan Sayfa Düzenleyici")' in line
     )
-    assert any(line.startswith("def admin_sayfa_duzenleyici") for line in lines)
-    assert editor_line > 0
+    assert any(line.startswith("def admin_sayfa_duzenleyici") for line in module_lines)
+    assert any("admin_sayfa_duzenleyici(" in line for line in app_lines[expander_line:])
+    assert editor_heading_line > 0
 
 
 def test_custom_page_delete_confirmation_is_checked_after_form_submit():
-    app_path = Path(__file__).resolve().parents[1] / "src" / "app_runtime.py"
-    tree = ast.parse(app_path.read_text(encoding="utf-8"))
+    module_path = Path(__file__).resolve().parents[1] / "src" / "arayuz_sayfa_ayarlari.py"
+    tree = ast.parse(module_path.read_text(encoding="utf-8"))
     editor = next(
         node for node in tree.body
         if isinstance(node, ast.FunctionDef)
